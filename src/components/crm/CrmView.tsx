@@ -112,6 +112,7 @@ import CrmBezKlientaScreen from './CrmBezKlientaScreen'
 import CrmStatystykiScreen from './CrmStatystykiScreen'
 import CrmZamowieniaScreen from './CrmZamowieniaScreen'
 import CrmKorespondencja from './CrmKorespondencja'
+import CrmHistoria, { OpisRozwijany } from './CrmHistoria'
 import { ZADANIE_RODZAJE, ZADANIE_RODZAJ_KROTKO, terminZadania, zadaniePoCo, zadanieRodzaj, type ZadanieRodzaj } from '../../lib/crmZadania'
 import { telHref, zadzwonDo } from '../../lib/crmTelefon'
 import { etapyKlienta, zamowilBezMontazu } from '../../lib/crmKarta'
@@ -1762,114 +1763,6 @@ function OfertaOficjalnaSekcja({ oferta, onOpenDokument }: { oferta: CrmOferta; 
 
 // ---- HISTORIA KLIENTA (brief pkt 20): jedna oś czasu ze zdarzeń, rozmów i maili ----
 
-type HistoriaWpis = { key: string; at: string; typ: string; cls: string; kto: string; opis: string; onOpen?: () => void }
-
-function HistoriaKlienta({ zdarzenia, rozmowy, maile, names, mode, onOpenMail, onOpenOferta, onOpenPlik }: {
-  zdarzenia: CrmZdarzenie[]
-  rozmowy: CrmRozmowa[]
-  maile: CrmMail[]
-  names: Map<string, string>
-  mode: CrmMode
-  onOpenMail: (id: string) => void
-  onOpenOferta: (id: string) => void
-  /** zdarzenie `dokument` (brief pkt 22): otwórz PDF z dane.plik_pdf */
-  onOpenPlik?: (sciezka: string) => void
-}) {
-  const wpisy = useMemo<HistoriaWpis[]>(() => {
-    const out: HistoriaWpis[] = []
-    for (const z of zdarzenia) {
-      // rozmowy i maile mają własne wpisy niżej — zdarzenie „rozmowa” z ingestu pomijamy, żeby nie dublować
-      if (z.typ === 'rozmowa' && rozmowy.length > 0) continue
-      const zr = typeof z.dane?.zrodlo === 'string' ? CRM_ZRODLO_LABEL[z.dane.zrodlo] : null
-      // „klik” = ktoś kliknął w aplikacji; bez profilu nie piszemy „system”, bo to nie automat
-      const kto = z.kto ? names.get(z.kto) ?? '…' : z.dane?.zrodlo === 'klik' ? '' : 'system'
-      out.push({
-        key: `z${z.id}`,
-        at: z.created_at,
-        typ: zdarzenieLabel(z.typ, z.dane),
-        cls: `crm-timeline-item--${z.typ}`,
-        kto: `${kto}${zr ? `${kto ? ' ' : ''}(${zr})` : ''}`,
-        opis: z.opis ?? '',
-        onOpen:
-          z.typ === 'dokument' && typeof z.dane?.plik_pdf === 'string' && onOpenPlik
-            ? () => onOpenPlik(z.dane?.plik_pdf as string)
-            : z.oferta_id
-              ? () => onOpenOferta(z.oferta_id as string)
-              : undefined,
-      })
-    }
-    for (const r of rozmowy) {
-      out.push({
-        key: `r${r.id}`,
-        at: r.data_rozmowy ?? r.created_at,
-        typ: r.kierunek === 'wychodzaca' ? 'Rozmowa od nas' : r.odebrana === false ? 'Nieodebrana' : 'Rozmowa od klienta',
-        cls: r.odebrana === false ? 'crm-timeline-item--nieodebrana' : 'crm-timeline-item--rozmowa',
-        kto: r.odebrana === false ? '' : fmtDuration(r.czas_s),
-        opis: r.podsumowanie ?? (r.status_przetwarzania === 'blad' ? `błąd: ${r.blad ?? ''}` : ''),
-      })
-    }
-    for (const m of maile) {
-      out.push({
-        key: `m${m.id}`,
-        at: m.data ?? m.created_at,
-        typ: m.kierunek === 'wychodzacy' ? 'Mail od nas' : m.kanal === 'formularz' ? 'Formularz ze strony' : 'Mail od klienta',
-        cls: 'crm-timeline-item--mail',
-        kto: m.kierunek === 'wychodzacy' ? (m.do_adresy ?? []).join(', ') : m.od_adres ?? '',
-        opis: `${m.temat ? `${m.temat} — ` : ''}${m.podsumowanie ?? ''}`.replace(/ — $/, ''),
-        onOpen: () => onOpenMail(m.id),
-      })
-    }
-    return out.sort((a, b) => b.at.localeCompare(a.at))
-  }, [zdarzenia, rozmowy, maile, names, onOpenMail, onOpenOferta, onOpenPlik])
-
-  if (wpisy.length === 0) return <p className="crm-muted">Jeszcze nic się nie wydarzyło.</p>
-  // tryb handlowca: bez wpisów diagnostycznych systemu (analiza, przeliczono…)
-  const widoczne = mode === 'pelny' ? wpisy : wpisy.filter((w) => !/^(Analiza|Przeliczono|Błąd)/i.test(w.typ))
-  return (
-    <ul className="crm-timeline">
-      {widoczne.map((w) => (
-        <li key={w.key} className={`crm-timeline-item ${w.cls}`}>
-          <span className="crm-timeline-when">{fmtDateTime(w.at)}</span>
-          <span className="crm-timeline-typ">{w.typ}</span>
-          <span className="crm-timeline-kto" title={w.kto || undefined}>{w.kto}</span>
-          <span className="crm-timeline-opis">
-            <OpisRozwijany tekst={w.opis} />
-            {w.onOpen && <button type="button" className="crm-link crm-timeline-open" onClick={w.onOpen}>otwórz</button>}
-          </span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-const OPIS_KROTKI_MAX = 160
-
-/** Długi opis (np. zadanie_zrobione z całą analizą maila): pierwsza linia + „więcej” (zgłoszenie 15.11) */
-function OpisRozwijany({ tekst }: { tekst: string }) {
-  const [open, setOpen] = useState(false)
-  const t = tekst.trim()
-  const nl = t.indexOf('\n')
-  const pierwsza = nl >= 0 ? t.slice(0, nl) : t
-  const dlugi = nl >= 0 || t.length > OPIS_KROTKI_MAX
-  if (!t) return null
-  if (!dlugi) return <>{t}</>
-  if (open) {
-    return (
-      <>
-        <span className="crm-timeline-opis-pelny">{t}</span>
-        <button type="button" className="crm-link crm-timeline-open" onClick={() => setOpen(false)}>zwiń</button>
-      </>
-    )
-  }
-  const skrot = pierwsza.length > OPIS_KROTKI_MAX ? `${pierwsza.slice(0, OPIS_KROTKI_MAX).trimEnd()}…` : nl >= 0 ? `${pierwsza} …` : pierwsza
-  return (
-    <>
-      {skrot}
-      <button type="button" className="crm-link crm-timeline-open" onClick={() => setOpen(true)}>więcej</button>
-    </>
-  )
-}
-
 function Timeline({ items, names }: { items: CrmZdarzenie[]; names: Map<string, string> }) {
   if (items.length === 0) return <p className="crm-muted">Brak zdarzeń.</p>
   return (
@@ -2884,7 +2777,7 @@ function LeadScreen({
           )}
           {tab === 'wszystko' && (
             <div className="crm-history">
-              <HistoriaKlienta zdarzenia={zdarzenia} rozmowy={rozmowy} maile={maile} names={names} mode={mode} onOpenMail={onOpenMail} onOpenOferta={onOpenOferta} onOpenPlik={(s) => void handleOpenDokument(s)} />
+              <CrmHistoria zdarzenia={zdarzenia} rozmowy={rozmowy} maile={maile} names={names} mode={mode} onOpenMail={onOpenMail} onOpenOferta={onOpenOferta} onOpenPlik={(s) => void handleOpenDokument(s)} />
             </div>
           )}
         </section>

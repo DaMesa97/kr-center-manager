@@ -27,6 +27,11 @@ const CZASOWNIK: Record<string, string> = {
   montaz: 'Montaż',
 }
 
+/** „Zapytaj o decyzję” dla akcji `follow_up`; nieznana akcja → null. */
+export function zadanieCzasownik(akcja: string | null | undefined): string | null {
+  return (akcja && CZASOWNIK[akcja]) || null
+}
+
 /** „Oddzwoń: Anna Kowalczyk” — co i z kim w jednym zdaniu. */
 export function zadanieTytul(akcja: string | null | undefined, klient: string, label?: string): string {
   const co = (akcja && CZASOWNIK[akcja]) || label || 'Zadanie'

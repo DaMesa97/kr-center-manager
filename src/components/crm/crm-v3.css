@@ -282,3 +282,47 @@
 .crm-view .crm-stat-card summary { cursor: pointer; font-weight: 600; }
 .crm-view .crm-stat-card h4 { margin-bottom: 8px; }
 .crm-view .crm-stat-pasek > span { background: var(--crm-accent); }
+
+/* ---- Historia klienta (28.11, makieta „Historia klienta — propozycja”): wiersz na zdarzenie, dni jako nagłówki ---- */
+.crm-hist { display: flex; flex-direction: column; gap: 4px; }
+.crm-hist-pasek { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 24px; background: #f7f8fa; border: 1px solid var(--crm-line2); border-radius: 10px; padding: 10px 14px; margin-bottom: 4px; }
+.crm-hist-kroki { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.crm-hist-krok { display: inline-flex; align-items: center; gap: 10px; }
+.crm-hist-krok-sep { color: #9aa3ad; font-size: 1.1rem; }
+.crm-hist-krok-col { display: inline-flex; flex-direction: column; }
+.crm-hist-krok-t { font-weight: 600; }
+.crm-hist-krok-k { font-size: 0.78rem; color: var(--crm-muted); }
+.crm-hist-krok--kamien .crm-hist-krok-t { color: var(--crm-ok-text); }
+.crm-hist-krok--nieodebrana .crm-hist-krok-t { color: #a14b00; }
+.crm-hist-liczniki { font-size: 0.82rem; color: var(--crm-muted); }
+.crm-hist-dzien-t { margin: 12px 0 2px; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--crm-muted); }
+.crm-hist-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.crm-hist-wpis { display: grid; grid-template-columns: 44px 24px minmax(0, 1fr); gap: 10px; padding: 8px 10px; border-radius: 10px; }
+.crm-hist-godz { color: var(--crm-muted); font-variant-numeric: tabular-nums; padding-top: 2px; }
+.crm-hist-ikona { width: 24px; height: 24px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: var(--crm-pill); color: var(--crm-muted); }
+.crm-hist-tresc { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-top: 2px; }
+.crm-hist-glowa { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; min-width: 0; }
+.crm-hist-typ { font-weight: 600; }
+.crm-hist-meta { color: var(--crm-muted); font-size: 0.86rem; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crm-hist-akcje { margin-left: auto; display: inline-flex; gap: 10px; font-size: 0.86rem; }
+.crm-hist-opis { margin: 0; color: var(--crm-text2); overflow-wrap: anywhere; }
+.crm-hist-plakietki { display: flex; flex-wrap: wrap; gap: 6px; }
+.crm-hist-plakietka { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 500; background: #f1f3f6; color: var(--crm-text2); }
+.crm-hist-plakietka--cena { background: #e8effd; color: #1d4bb8; }
+.crm-hist-plakietka--oferta { background: #fdf3dc; color: #7a4a06; }
+.crm-hist-dokl { list-style: none; margin: 4px 0 0; padding: 8px 12px; background: #f7f8fa; border-radius: 8px; display: flex; flex-direction: column; gap: 2px; font-size: 0.8rem; color: var(--crm-muted); overflow-wrap: anywhere; }
+.crm-hist-wpis--kamien { background: #eef7f0; }
+.crm-hist-wpis--kamien .crm-hist-ikona { background: #d6efdd; color: var(--crm-ok-text); }
+.crm-hist-wpis--kamien .crm-hist-typ { color: var(--crm-ok-text); font-weight: 700; }
+.crm-hist-wpis--nieodebrana .crm-hist-ikona { background: #fdf0e3; color: #a14b00; }
+.crm-hist-wpis--nieodebrana .crm-hist-typ { color: #a14b00; }
+.crm-hist-wpis--blad { background: #fbf3f2; }
+.crm-hist-wpis--blad .crm-hist-ikona { background: #f6dedb; color: #a8321f; }
+.crm-hist-wpis--blad .crm-hist-typ { color: #a8321f; }
+.crm-hist-wpis--zdarzenie .crm-hist-typ { font-weight: 500; }
+.crm-hist-wpis--tech { opacity: 0.8; }
+.crm-hist-tech { align-self: flex-start; margin-top: 8px; font-size: 0.86rem; }
+@media (max-width: 720px) {
+  .crm-hist-wpis { grid-template-columns: 40px minmax(0, 1fr); }
+  .crm-hist-ikona { display: none; }
+}
