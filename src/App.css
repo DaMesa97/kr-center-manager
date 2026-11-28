@@ -221,6 +221,30 @@
   --form-label-color: var(--color-primary);
 }
 
+/* 28.11 (Tymek: „tego typu dropdowny ostylować jak wszystkie inne”): gołe <select> bez własnej klasy
+   (filtry Magazynu, Inwentaryzacji, Ruchów…) wyglądały jak systemowe. Ten sam wygląd co pole „Szukaj”
+   (.search-input / .day-filter). :where() = zerowa siła — każda istniejąca reguła z klasą nadal wygrywa. */
+:where(select:not([multiple])) {
+  min-height: var(--input-height);
+  padding: var(--input-padding-y) var(--input-padding-x);
+  border: var(--input-border);
+  border-radius: var(--input-radius);
+  background-color: var(--input-bg);
+  color: var(--color-text);
+  font-size: var(--input-font-size);
+  font-family: inherit;
+  box-sizing: border-box;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+:where(select:not([multiple]):hover:not(:disabled)) { border-color: #b8c2cf; }
+:where(select:not([multiple]):focus) {
+  outline: none;
+  border-color: var(--input-focus-border);
+  box-shadow: var(--input-focus-shadow);
+}
+:where(select:not([multiple]):disabled) { background-color: var(--input-disabled-bg); cursor: not-allowed; }
+
 /* --- Base class --- */
 .form-input {
   width: 100%;
