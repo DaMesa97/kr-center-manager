@@ -111,3 +111,21 @@ describe('rezerwacje z otwartych zleceń', () => {
     expect(r.size).toBe(2)
   })
 })
+
+describe('kolorBazowy (28.11: na liście kolorów były szerokości i warianty)', () => {
+  it('zostawia sam kolor', async () => {
+    const { kolorBazowy, distinctValues, matchesDoorFilter, DOOR_FILTER_EMPTY } = await import('../lib/internalWarehouse')
+    expect(kolorBazowy('BIAŁY 60L (szklenie satyna)')).toBe('BIAŁY')
+    expect(kolorBazowy('DĄB WIOSENNY 90 Z SYSTEMEM PRZESUWNYM')).toBe('DĄB WIOSENNY')
+    expect(kolorBazowy('JESION SZARY 70L CZYNNA')).toBe('JESION SZARY')
+    expect(kolorBazowy('BIAŁY 40P BIERNA')).toBe('BIAŁY')
+    expect(kolorBazowy('BIAŁY PRO 90 PRZESUWNE')).toBe('BIAŁY PRO')
+    expect(kolorBazowy('ANTRACYT 100')).toBe('ANTRACYT')
+    expect(kolorBazowy('BIAŁY PRO')).toBe('BIAŁY PRO')
+    expect(kolorBazowy('(566x2000) mechanizm SK2/25KG/830')).toBe('')
+    expect(kolorBazowy('PRZESUWNE')).toBe('')
+    const rows = [{ door_color: 'BIAŁY 60L (szklenie satyna)' }, { door_color: 'BIAŁY' }, { door_color: 'ANTRACYT 90' }]
+    expect(distinctValues(rows, 'door_color')).toEqual(['ANTRACYT', 'BIAŁY'])
+    expect(matchesDoorFilter(rows[0], { ...DOOR_FILTER_EMPTY, color: 'BIAŁY' })).toBe(true)
+  })
+})

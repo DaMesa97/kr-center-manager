@@ -78,11 +78,30 @@ const fold = (s: string) =>
 export function matchesDoorFilter(a: DoorAttrs, f: DoorFilter): boolean {
   if (f.category && a.product_category !== f.category) return false
   if (f.model && (a.door_model ?? '') !== f.model) return false
-  if (f.color && (a.door_color ?? '') !== f.color) return false
+  if (f.color && kolorBazowy(a.door_color) !== f.color) return false
   const terms = fold(f.q).split(/\s+/).filter(Boolean)
   if (terms.length === 0) return true
   const hay = fold([a.code, a.name, a.door_model, a.door_color, a.door_size, a.door_direction].filter(Boolean).join(' '))
   return terms.every((t) => hay.includes(t))
+}
+
+/**
+ * Sam kolor z pola door_color (28.11, Tymek: na liście kolorów były szerokości i warianty). W części kartotek
+ * rozmiar, strona i wariant wpadły do koloru: „BIAŁY 60L (szklenie satyna)”, „DĄB WIOSENNY 90 Z SYSTEMEM
+ * PRZESUWNYM”, „JESION SZARY 70L CZYNNA”, „ANTRACYT 100” → „BIAŁY”, „DĄB WIOSENNY”, „JESION SZARY”, „ANTRACYT”.
+ * Śmieci („(566x2000) mechanizm…”, samo „PRZESUWNE”) → pusty (nie trafiają na listę).
+ */
+export function kolorBazowy(color: string | null | undefined): string {
+  let s = String(color ?? '').replace(/\s+/g, ' ').trim()
+  if (!s || s.startsWith('(')) return ''
+  for (let i = 0; i < 3; i++) {
+    s = s
+      .replace(/\s*\([^)]*\)$/, '')
+      .replace(/(^|\s+)(Z SYSTEMEM PRZESUWNYM|PRZESUWNE|CZYNNA|BIERNA)$/i, '')
+      .replace(/\s+\d{2,3}[LP]?$/i, '')
+      .trim()
+  }
+  return s
 }
 
 /** Wartości do list wyboru modelu / koloru (z bieżącego zakresu kategorii). */
@@ -90,7 +109,7 @@ export function distinctValues(rows: DoorAttrs[], key: 'door_model' | 'door_colo
   const set = new Set<string>()
   for (const r of rows) {
     if (category && r.product_category !== category) continue
-    const v = String(r[key] ?? '').trim()
+    const v = key === 'door_color' ? kolorBazowy(r.door_color) : String(r[key] ?? '').trim()
     if (v) set.add(v)
   }
   return [...set].sort((x, y) => x.localeCompare(y, 'pl'))
