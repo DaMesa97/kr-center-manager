@@ -25,6 +25,10 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie',
     body: (
       <>
+        <h4>Wersja 1.1.16: Magazyn — lista kolorów</h4>
+        <ul>
+          <li><b>Magazyn → Stany / Inwentaryzacja (drzwi wewnętrzne)</b>: na liście „Wszystkie kolory” są same kolory, bez szerokości i wariantów („BIAŁY 60L (szklenie satyna)” to teraz po prostu „BIAŁY”). Wybranie koloru pokazuje wszystkie jego pozycje, także te z rozmiarem zapisanym w kolorze.</li>
+        </ul>
         <h4>Wersja 1.1.15: CRM — czytelniejsza historia klienta</h4>
         <ul>
           <li><b>CRM</b>: historia klienta ma jeden wiersz na zdarzenie. Analiza, cena orientacyjna, „oferta zlecona” i „mail wykryty w poczcie” są małymi plakietkami przy swojej rozmowie albo mailu, a nie osobnymi wierszami. Dni są nagłówkami, najważniejsze wydarzenia (nowy klient, oferta wysłana, zamówił…) są na zielono, a nad historią jest pasek z najważniejszymi krokami i ostatnim kontaktem. Wpisy techniczne pokazuje „pokaż szczegóły techniczne” na dole.</li>
