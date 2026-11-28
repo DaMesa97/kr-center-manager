@@ -25,6 +25,11 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie',
     body: (
       <>
+        <h4>Wersja 1.1.15: CRM — czytelniejsza historia klienta</h4>
+        <ul>
+          <li><b>CRM</b>: historia klienta ma jeden wiersz na zdarzenie. Analiza, cena orientacyjna, „oferta zlecona” i „mail wykryty w poczcie” są małymi plakietkami przy swojej rozmowie albo mailu, a nie osobnymi wierszami. Dni są nagłówkami, najważniejsze wydarzenia (nowy klient, oferta wysłana, zamówił…) są na zielono, a nad historią jest pasek z najważniejszymi krokami i ostatnim kontaktem. Wpisy techniczne pokazuje „pokaż szczegóły techniczne” na dole.</li>
+          <li><b>Wygląd</b>: listy rozwijane w filtrach (Magazyn, Inwentaryzacja i inne) wyglądają jak reszta pól w aplikacji.</li>
+        </ul>
         <h4>Wersja 1.1.14: CRM — nieodebrane połączenia</h4>
         <ul>
           <li><b>CRM</b>: nieodebrane połączenie z nowego numeru nie zakłada już klienta — widać je w Klienci → „Bez potencjału sprzedaży” (powód „Nieodebrana z nowego numeru”). Gdy ten numer zadzwoni później w sprawie zakupu, wcześniejsze nieodebrane dopną się do nowego klienta same.</li>
