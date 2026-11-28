@@ -494,3 +494,40 @@ function kandydaciWewnetrzne(produkty: Kandydat[], analiza: Analiza, tekst: stri
   wyniki.sort((a, b) => b[0] - a[0] || a[1].id - b[1].id)
   return wyniki.slice(0, limit).map(([, p]) => p)
 }
+
+// ---------------------------------------------------------------------------------------------
+// 28.11 (Tymek): nauka na poprawkach — z poprawki handlowca / jego odpowiedzi na pytania systemu wyciągamy OGÓLNĄ
+// zasadę (propozycja do Ustawienia → Zasady), a jednorazowe życzenia klienta pomijamy.
+export const SCHEMA_ZASADA = {
+  type: 'object',
+  properties: {
+    ogolna: { type: 'boolean', description: 'true = z poprawki wynika zasada przydatna także przy ofertach dla INNYCH klientów; false = jednorazowe życzenie tego klienta, poprawka literówki, zasada już istniejąca albo już zaproponowana' },
+    grupa: { type: 'string', enum: ['dobor', 'mail'], description: 'dobor = wybór produktu, opcji, domyślnych wyborów, nazw produktów, ceny, dostawy; mail = treść i ton maila' },
+    tresc: { type: 'string', description: 'Zasada: 1–2 krótkie zdania po polsku, w stylu istniejących zasad, bez imion i danych klienta; pusty tekst, gdy ogolna=false' },
+    uzasadnienie: { type: 'string', description: 'Jedno zdanie: z czego wynika ta zasada (co system zrobił źle); pusty tekst, gdy ogolna=false' },
+  },
+  required: ['ogolna', 'grupa', 'tresc', 'uzasadnienie'],
+  additionalProperties: false,
+} as const
+export type ZasadaZPoprawki = { ogolna: boolean; grupa: 'dobor' | 'mail'; tresc: string; uzasadnienie: string }
+
+export function promptZasady(rodzaj: 'poprawka' | 'odpowiedzi', tekst: string, kontekst: string, zasady: { dobor: string[]; mail: string[] }, oczekujace: string[]) {
+  const lista = (t: string[]) => (t.length ? t.map((z) => `- ${z}`).join('\n') : '(brak)')
+  const system = 'Pracujesz w dziale sprzedaży drzwi Po Drzwi (sklep podrzwi.pl). System AI przygotowuje oferty z rozmów i maili klientów: '
+    + 'dobiera produkt ze sklepu i jego opcje, liczy cenę i pisze mail. Handlowiec poprawia te oferty, gdy system się pomyli.\n\n'
+    + 'Twoje zadanie: ocenić, czy z poprawki (albo odpowiedzi handlowca na pytania systemu) wynika OGÓLNA ZASADA, która pomoże systemowi '
+    + 'przygotowywać lepsze oferty dla INNYCH klientów w przyszłości.\n\n'
+    + 'Ogólna zasada (ogolna=true), np.: jak dobierać opcje domyślnie („osłonki zawiasów w kolorze intarsji, gdy drzwi mają intarsję”), '
+    + 'pod jaką nazwą / jakim produktem jest model w sklepie („Bastion P-110 to produkt Drzwi wewnątrzklatkowe Bastion P-110, ID 48895”), '
+    + 'jak liczyć dostawę („przy kilku miejscowościach dostawa 300 zł osobno do każdej”), czego nie pisać w mailu, jak pokazywać rabat.\n'
+    + 'Jednorazowe (ogolna=false): rabat albo cena dla tego klienta, zmiana koloru / rozmiaru / sztuk, bo klient tak chce, dopisanie konkretnego '
+    + 'zdania do tego maila, poprawka literówki, „policz jeszcze raz”, odpowiedź typu „lewe” / „90” o konkretnym zamówieniu.\n'
+    + 'Jeśli taka zasada już jest wśród obecnych zasad albo oczekujących propozycji (nawet innymi słowami) — ogolna=false.\n'
+    + 'W razie wątpliwości wybierz ogolna=false: lepiej nie zaproponować nic niż zaproponować regułę z jednorazowego życzenia.\n'
+    + 'Zasadę pisz krótko, jak istniejące zasady, bez imion, nazwisk, miejscowości i danych klienta.'
+  const user = `${rodzaj === 'poprawka' ? 'Poprawka handlowca do oferty' : 'Odpowiedzi handlowca na pytania systemu (system nie umiał sam dobrać produktu)'}:\n${tekst}\n\n`
+    + `Kontekst oferty:\n${kontekst.slice(0, 2000)}\n\n`
+    + `Obecne zasady doboru:\n${lista(zasady.dobor)}\n\nObecne zasady maila:\n${lista(zasady.mail)}\n\n`
+    + `Oczekujące propozycje (jeszcze niezatwierdzone):\n${lista(oczekujace)}`
+  return { system, user }
+}

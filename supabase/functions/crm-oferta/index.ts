@@ -13,7 +13,8 @@
 //   * świeża oferta (poprawka pusta): kandydaci (kod) → dobór produktu i opcji (AI) → cena (kod) → koszyk (sklep) → mail (AI);
 //     wynik zapisany w tej samej ofercie, status 'do_sprawdzenia';
 //   * poprawka handlowca (poprawka = tekst): AI mapuje tekst na zmiany pól → cena → koszyk → mail (ton z poprzedniego);
-//     powstaje NOWA wersja (poprzednia_id), stara schodzi do 'robocza'.
+//     oferta jeszcze niewysłana (wyslano_at null) → poprawiana w miejscu, bez nowej wersji (28.11); wysłana → NOWA wersja
+//     (poprzednia_id), stara schodzi do 'robocza'. Po poprawce AI proponuje ogólną zasadę do crm.zasady (propozycja=true, 28.11).
 // Każdy błąd: oferta wraca do 'do_sprawdzenia' z wpisem „BŁĄD systemu” w sprawdz + zdarzenie 'blad'. Nic nie znika po cichu.
 // Oferta z maila klienta (mail_id): zamiast transkrypcji model dostaje treść maila i wie, że odpowiada mailem.
 // Oferta z notatki handlowca (notatka, bez rozmowy i maila; klient z salonu): model dostaje notatkę i wie, że to pierwszy mail.
@@ -29,7 +30,7 @@ import { claudeJson, type Zuzycie } from './ai.ts'
 import { stylHandlowca, stylDoZapisu } from './styl.ts'
 import { SCHEMA_DOBOR, SCHEMA_MAIL, SCHEMA_POPRAWKA, promptDoboru, promptMaila, promptPoprawki, kandydaci, opisDostawy,
   type Analiza, type Dobor, type Mail, type Poprawka, type Dostawa, type Kanal, promptPytan, SCHEMA_PYTANIA, SCHEMA_NAPRAWA, promptNaprawy, type Naprawa,
-  celeWgWzoru, wzorProduktu } from './prompty.ts'
+  celeWgWzoru, wzorProduktu, SCHEMA_ZASADA, promptZasady, type ZasadaZPoprawki } from './prompty.ts'
 
 const JSON_H = { 'Content-Type': 'application/json' }
 const odp = (status: number, dane: unknown) => new Response(JSON.stringify(dane), { status, headers: JSON_H })
@@ -46,6 +47,8 @@ type Oferta = {
   analiza: Analiza | null; dobor: Dobor | null; cena_razem: number | null; mail_do: string | null; mail_temat: string | null; mail_tresc: string | null
   poprawka: string | null; handlowiec: string | null; koszt_ai_usd: number | null; dostawa: 'kurier' | 'odbior_osobisty' | null
   notatka: string | null; pozycje: PozycjaOferty[] | null
+  /** 28.11: kiedy oferta poszła do klienta; null = jeszcze nie wysłana → poprawka bez nowej wersji */
+  wyslano_at?: string | null
 }
 /** Pozycja oferty sklepowej zapisana w `oferty.pozycje` (oferty 'oficjalna' trzymają tam inny kształt, rozróżnia `rodzaj`). */
 type PozycjaOferty = {
@@ -492,7 +495,17 @@ ${notatka.slice(0, 6000)}`
 
   let ofertaId = o.id
   let wersja = o.wersja
-  if (trybPoprawki) {
+  const zdarzeniePoprawki = (opis: string) => zdarzenie(db, { lead_id: o.lead_id, oferta_id: ofertaId, typ: 'poprawka', kto: userId, opis,
+    dane: { zmiany: poprawkaWynik?.zmiany, usun: poprawkaWynik?.usun, pozycja: poprawkaWynik?.pozycja, ilosc: poprawkaWynik?.ilosc, usun_pozycje: poprawkaWynik?.usun_pozycje,
+      nowe_pozycje: poprawkaWynik?.nowe_pozycje?.length ?? 0, niezrozumiane, koszt_usd: koszt, ...(o.wyslano_at ? {} : { przed_wyslaniem: true }) } })
+  if (trybPoprawki && !o.wyslano_at) {
+    // 28.11 (Tymek: „oferta powinna się robić, kiedy ja ją zaakceptuję”): poprawka oferty, która jeszcze NIE poszła do klienta,
+    // poprawia tę samą ofertę — bez nowej wersji (jedna oferta doszła tak do v19). Historia poprawek = zdarzenia 'poprawka'.
+    const { error } = await db.from('oferty').update({ ...pola, poprawka: poprawkaTekst, poprawka_wynik: poprawkaWynik }).eq('id', o.id)
+    if (error) throw new Error('Nie zapisano poprawki: ' + error.message)
+    await zdarzeniePoprawki(`v${o.wersja}, poprawka przed wysłaniem: „${poprawkaTekst.slice(0, 200)}” | ${poprawkaWynik?.streszczenie ?? ''} | cena ${o.cena_razem ?? '-'} → ${razem} zł`)
+  } else if (trybPoprawki) {
+    // oferta już wysłana klientowi → nowa wersja (klient ma porównanie z tym, co dostał)
     wersja = o.wersja + 1
     const { data: nowa, error } = await db.from('oferty').insert({
       ...pola, lead_id: o.lead_id, rozmowa_id: o.rozmowa_id, mail_id: o.mail_id, wersja, poprzednia_id: o.id, handlowiec: o.handlowiec,
@@ -501,10 +514,7 @@ ${notatka.slice(0, 6000)}`
     if (error) throw new Error('Nie zapisano nowej wersji: ' + error.message)
     ofertaId = nowa.id
     await db.from('oferty').update({ status: 'robocza', liczenie_od: null }).eq('id', o.id)
-    await zdarzenie(db, { lead_id: o.lead_id, oferta_id: ofertaId, typ: 'poprawka', kto: userId,
-      opis: `v${o.wersja} → v${wersja}: „${poprawkaTekst.slice(0, 200)}” | ${poprawkaWynik?.streszczenie ?? ''} | cena ${o.cena_razem ?? '-'} → ${razem} zł`,
-      dane: { zmiany: poprawkaWynik?.zmiany, usun: poprawkaWynik?.usun, pozycja: poprawkaWynik?.pozycja, ilosc: poprawkaWynik?.ilosc, usun_pozycje: poprawkaWynik?.usun_pozycje,
-        nowe_pozycje: poprawkaWynik?.nowe_pozycje?.length ?? 0, niezrozumiane, koszt_usd: koszt } })
+    await zdarzeniePoprawki(`v${o.wersja} → v${wersja}: „${poprawkaTekst.slice(0, 200)}” | ${poprawkaWynik?.streszczenie ?? ''} | cena ${o.cena_razem ?? '-'} → ${razem} zł`)
   } else {
     const { error } = await db.from('oferty').update(pola).eq('id', o.id)
     if (error) throw new Error('Nie zapisano oferty: ' + error.message)
@@ -514,6 +524,21 @@ ${notatka.slice(0, 6000)}`
   }
   if (o.lead_id) {
     await db.from('leady').update({ nastepna_akcja: 'przygotuj_oferte', akcja_opis: `Sprawdź i wyślij ofertę: ${(razem + dostawa.koszt).toFixed(0)} zł z dostawą, ${nazwaOferty.slice(0, 80)}`.slice(0, 500) }).eq('id', o.lead_id)
+  }
+  // 28.11 (Tymek: „wykorzystywać wiedzę o korektach, żeby system popełniał mniej błędów”): z poprawki handlowca albo jego
+  // odpowiedzi na pytania systemu AI wyciąga OGÓLNĄ zasadę (nie jednorazowe życzenie klienta) i zapisuje ją jako PROPOZYCJĘ
+  // w crm.zasady (aktywna=false, propozycja=true). Do promptów trafia dopiero po „Dodaj” superadmina w Ustawienia → Zasady.
+  // W tle (waitUntil), błąd nie psuje oferty.
+  const odpowiedzi = String((analiza as unknown as Record<string, unknown>).odpowiedzi_handlowca ?? '').trim()
+  const tekstNauki = trybPoprawki ? poprawkaTekst : odpowiedzi
+  if (tekstNauki) {
+    const nauka = zaproponujZasade(db, {
+      ofertaId, rodzaj: trybPoprawki ? 'poprawka' : 'odpowiedzi', tekst: tekstNauki, zasady,
+      kontekst: `Oferta: ${nazwaOferty}\nPozycje: ${opisPozycji}\nCo zmieniono: ${poprawkaWynik?.streszczenie ?? '(odpowiedzi na pytania systemu, oferta policzona od nowa)'}`,
+    }).catch((e) => console.error('zasada z poprawki:', e instanceof Error ? e.message : String(e)))
+    const er = (globalThis as unknown as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime
+    if (er?.waitUntil) er.waitUntil(nauka)
+    else await nauka
   }
   return { oferta_id: ofertaId, wersja, cena: razem, pozycje: pozycje.length, sztuk, dostawa: dostawa.rodzaj, dostawa_koszt: dostawa.koszt, koszyk_zgodny: koszykZgodny, koszt_usd: Number(koszt.toFixed(4)) }
 }
@@ -636,6 +661,29 @@ async function zaladujZasady(db: SupabaseClient): Promise<{ dobor: string[]; mai
     else out.dobor.push(t)
   }
   return out
+}
+
+/**
+ * 28.11: propozycja zasady z poprawki / odpowiedzi handlowca (crm.zasady, aktywna=false, propozycja=true).
+ * AI dostaje obecne zasady i oczekujące propozycje, żeby nie dublować; jednorazowe życzenie klienta → nic.
+ * Ta sama treść poprawki dla tej samej oferty liczy się raz (ponowne przeliczenie nie robi drugiej propozycji).
+ */
+async function zaproponujZasade(db: SupabaseClient, a: { ofertaId: string; rodzaj: 'poprawka' | 'odpowiedzi'; tekst: string; kontekst: string; zasady: { dobor: string[]; mail: string[] } }) {
+  const tekst = a.tekst.slice(0, 4000)
+  const { data: byla } = await db.from('zasady').select('id').eq('zrodlo_oferta_id', a.ofertaId).eq('zrodlo_tekst', tekst).limit(1)
+  const { data: juzOceniona } = await db.from('zasady_ocenione').select('oferta_id').eq('oferta_id', a.ofertaId).eq('tekst', tekst).limit(1)
+  if (byla?.length || juzOceniona?.length) return
+  const { data: oczekujace } = await db.from('zasady').select('grupa, tresc').eq('propozycja', true).limit(50)
+  const pz = promptZasady(a.rodzaj, tekst, a.kontekst, a.zasady, (oczekujace ?? []).map((z) => `[${z.grupa}] ${z.tresc}`))
+  const r = await claudeJson<ZasadaZPoprawki>(pz.system, pz.user, SCHEMA_ZASADA, 'low', 'zasada')
+  // zapamiętaj, że ten tekst był oceniony (także gdy wyszło „jednorazowe”), żeby kolejne przeliczenie nie płaciło drugi raz
+  await db.from('zasady_ocenione').insert({ oferta_id: a.ofertaId, tekst, ogolna: r.dane.ogolna, koszt_usd: Number(r.koszt_usd.toFixed(4)) })
+  if (!r.dane.ogolna || !r.dane.tresc.trim()) return
+  const { error } = await db.from('zasady').insert({
+    grupa: r.dane.grupa === 'mail' ? 'mail' : 'dobor', tresc: r.dane.tresc.trim().slice(0, 1000), aktywna: false, propozycja: true,
+    zrodlo_oferta_id: a.ofertaId, zrodlo_tekst: tekst, uzasadnienie: r.dane.uzasadnienie.trim().slice(0, 1000), kolejnosc: 100,
+  })
+  if (error) console.error('zasady (propozycja):', error.message)
 }
 
 function sumaKosztu(z: Zuzycie[]): number {

@@ -694,6 +694,12 @@ export type CrmZasada = {
   updated_by: string | null
   created_at: string
   updated_at: string
+  /** 28.11: propozycja AI z poprawki handlowca (aktywna=false) — czeka na „Dodaj” / „Odrzuć” */
+  propozycja?: boolean
+  zrodlo_oferta_id?: string | null
+  /** treść poprawki / odpowiedzi handlowca, z której powstała propozycja */
+  zrodlo_tekst?: string | null
+  uzasadnienie?: string | null
 }
 export const CRM_ZASADA_GRUPA: Record<string, { label: string; hint: string }> = {
   dobor: { label: 'Dobór produktu', hint: 'Co system przyjmuje, gdy klient czegoś nie ustalił (kolor, rozmiar, okucia…). Trafia do „Przyjęte domyślnie” w ofercie, nie na listę „sprawdź tylko to”.' },

@@ -41,6 +41,12 @@ export type WpisHistorii = {
   mailId?: string
   ofertaId?: string
   plikPdf?: string
+  /** typ zdarzenia, z którego powstał samodzielny wiersz (do sklejania przygotowania oferty) */
+  zrodloTyp?: string
+  /** kliknął człowiek (zdarzenie z `kto`) */
+  reczny?: boolean
+  /** ile ręcznych zleceń / poprawek sklejono w wierszu „Oferta przygotowywana” */
+  sklejone?: number
 }
 
 /** Najważniejsze wydarzenia — wyróżnione na liście i w pasku na górze. */
@@ -236,10 +242,50 @@ export function zbudujHistorie(
       kanal,
       ofertaId: z.oferta_id ?? undefined,
       plikPdf: plik ?? undefined,
+      zrodloTyp: z.typ,
+      reczny: !!z.kto,
     })
   }
 
-  return wpisy.sort((a, b) => b.at.localeCompare(a.at))
+  return sklejPrzygotowanieOferty(wpisy.sort((a, b) => b.at.localeCompare(a.at)))
+}
+
+/** Zdarzenia przygotowania jednej oferty (zlecenie, odpowiedzi na pytania, poprawki, przeliczenia). */
+const PRZYGOTOWANIE_OFERTY = new Set(['oferta_zlecona', 'poprawka', 'przeliczono', 'brak_kandydatow', 'szkic'])
+
+/**
+ * 28.11 (Tymek: „te oferty zlecone do przeliczenia 3 razy — to ciągle jedna i ta sama oferta”): kolejne zlecenia,
+ * poprawki i przeliczenia TEJ SAMEJ oferty, jedno po drugim, to jeden wiersz „Oferta przygotowywana · N poprawek”
+ * (najnowszy opis na wierzchu, reszta w szczegółach technicznych).
+ */
+function sklejPrzygotowanieOferty(wpisy: WpisHistorii[]): WpisHistorii[] {
+  const pasuje = (x: WpisHistorii | undefined): x is WpisHistorii => !!x && !!x.ofertaId && !!x.zrodloTyp && PRZYGOTOWANIE_OFERTY.has(x.zrodloTyp)
+  const out: WpisHistorii[] = []
+  for (const w of wpisy) {
+    const ost = out[out.length - 1]
+    if (!pasuje(w) || !pasuje(ost) || ost.ofertaId !== w.ofertaId) {
+      out.push(w)
+      continue
+    }
+    if (ost.sklejone === undefined) {
+      // pierwsze sklejenie: wiersz staje się zbiorczy, jego własny wpis idzie do szczegółów
+      ost.doklejone.unshift({ at: ost.at, typ: ost.typ, opis: ost.opis })
+      ost.sklejone = ost.reczny ? 1 : 0
+      ost.typ = 'Oferta przygotowywana'
+      ost.rodzaj = 'zdarzenie'
+    }
+    // na wierzchu najnowszy RĘCZNY wpis (zlecenie, odpowiedzi, poprawka), nie przeliczenie systemu
+    if (ost.techniczny && !w.techniczny) {
+      ost.opis = w.opis
+      ost.meta = w.meta
+    }
+    ost.techniczny = ost.techniczny && w.techniczny
+    ost.doklejone.push({ at: w.at, typ: w.typ, opis: w.opis })
+    if (w.reczny) ost.sklejone += 1
+    if (!ost.meta && w.meta) ost.meta = w.meta
+    ost.plakietki = ost.sklejone > 1 ? [{ tekst: ileOdm(ost.sklejone, 'poprawka', 'poprawki', 'poprawek'), ton: 'zwykla' }] : []
+  }
+  return out
 }
 
 const DZIEN_TYG = ['niedziela', 'poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota']

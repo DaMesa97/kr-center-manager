@@ -97,7 +97,10 @@ function ZasadySection({ currentUser, pushToast }: Pick<Props, 'currentUser' | '
       pushToast('Wpisz treść zasady', 'error')
       return
     }
-    const ok = edit.id
+    const prop = edit.id ? lista.find((z) => z.id === edit.id && z.propozycja) : undefined
+    const ok = prop
+      ? await przyjmij(prop, tresc)
+      : edit.id
       ? await run(() => updateZasada(edit.id as string, { tresc }, currentUser.id), 'Zasada zapisana')
       : await run(
           () => addZasada(edit.grupa, tresc, (Math.max(0, ...lista.filter((z) => z.grupa === edit.grupa).map((z) => z.kolejnosc)) || 0) + 10, currentUser.id),
@@ -108,7 +111,7 @@ function ZasadySection({ currentUser, pushToast }: Pick<Props, 'currentUser' | '
 
   const move = async (z: CrmZasada, dir: -1 | 1) => {
     if (!currentUser) return
-    const same = lista.filter((x) => x.grupa === z.grupa)
+    const same = lista.filter((x) => x.grupa === z.grupa && !x.propozycja)
     const i = same.findIndex((x) => x.id === z.id)
     const j = i + dir
     if (j < 0 || j >= same.length) return
@@ -130,6 +133,15 @@ function ZasadySection({ currentUser, pushToast }: Pick<Props, 'currentUser' | '
     await run(() => deleteZasada(z.id), 'Zasada usunięta')
   }
 
+  // 28.11: propozycje z poprawek handlowca (crm-oferta) — „Dodaj” włącza zasadę na końcu jej grupy, „Odrzuć” kasuje propozycję
+  const propozycje = lista.filter((z) => z.propozycja)
+  const zasady = lista.filter((z) => !z.propozycja)
+  const nastepnaKolejnosc = (grupa: string) => (Math.max(0, ...zasady.filter((z) => z.grupa === grupa).map((z) => z.kolejnosc)) || 0) + 10
+  const przyjmij = (z: CrmZasada, tresc?: string) =>
+    currentUser
+      ? run(() => updateZasada(z.id, { aktywna: true, propozycja: false, kolejnosc: nastepnaKolejnosc(z.grupa), ...(tresc ? { tresc } : {}) }, currentUser.id), 'Zasada dodana — system stosuje ją od następnej oferty')
+      : Promise.resolve(false)
+
   if (loading) return <Spinner center label="Ładowanie zasad…" />
   if (error) return <div className="crm-box crm-box--bad">{error.message}</div>
 
@@ -139,8 +151,44 @@ function ZasadySection({ currentUser, pushToast }: Pick<Props, 'currentUser' | '
         Gdy klient czegoś nie ustalił, system przyjmuje te zasady, pisze o tym w mailu („przyjęłam…, jeśli ma być inaczej, proszę o sygnał”) i nie wrzuca tego na listę
         „sprawdź tylko to”. Jedna zasada = jedno jasne zdanie; tekst idzie wprost do AI. Wyłączona zasada nie działa, ale zostaje.
       </p>
+      {propozycje.length > 0 && (
+        <section className="crm-box crm-ust-group crm-zasady-prop">
+          <div className="crm-screen-head">
+            <div className="crm-screen-title">
+              <h4>Propozycje z poprawek ofert ({propozycje.length})</h4>
+              <div className="crm-screen-sub">
+                Po każdej poprawce oferty (albo odpowiedzi na pytania systemu) AI sprawdza, czy wynika z niej ogólna zasada na przyszłość. Jednorazowe życzenia klientów
+                pomija. Propozycja nic nie zmienia, dopóki jej nie dodasz.
+              </div>
+            </div>
+          </div>
+          <ol className="crm-zasady">
+            {propozycje.map((z) => (
+              <li key={z.id} className="crm-zasada crm-zasada--prop">
+                {edit && edit.id === z.id ? (
+                  <ZasadaEditor value={edit.tresc} onChange={(t) => setEdit({ ...edit, tresc: t })} onSave={() => void onSave()} onCancel={() => setEdit(null)} busy={busy} />
+                ) : (
+                  <>
+                    <span className="crm-zasada-prop-grupa">{CRM_ZASADA_GRUPA[z.grupa]?.label ?? z.grupa}</span>
+                    <span className="crm-zasada-text">
+                      {z.tresc}
+                      {z.uzasadnienie && <span className="crm-zasada-prop-why">{z.uzasadnienie}</span>}
+                      {z.zrodlo_tekst && <span className="crm-zasada-prop-why">Z poprawki: „{z.zrodlo_tekst.length > 220 ? `${z.zrodlo_tekst.slice(0, 220).trimEnd()}…` : z.zrodlo_tekst}”</span>}
+                    </span>
+                    <span className="crm-zasada-btns crm-zasada-prop-btns">
+                      <button type="button" className="btn btn-sm btn-primary" disabled={busy || !!edit} onClick={() => void przyjmij(z)}>Dodaj</button>
+                      <button type="button" className="btn btn-sm btn-secondary" disabled={busy || !!edit} onClick={() => setEdit({ id: z.id, grupa: z.grupa, tresc: z.tresc })}>Popraw i dodaj</button>
+                      <button type="button" className="crm-link" disabled={busy} onClick={() => void run(() => deleteZasada(z.id), 'Propozycja odrzucona')}>Odrzuć</button>
+                    </span>
+                  </>
+                )}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
       {grupy.map((g) => {
-        const items = lista.filter((z) => z.grupa === g)
+        const items = zasady.filter((z) => z.grupa === g)
         return (
           <section key={g} className="crm-box crm-ust-group">
             <div className="crm-screen-head">

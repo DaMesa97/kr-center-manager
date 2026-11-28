@@ -1218,7 +1218,7 @@ export async function addZasada(grupa: string, tresc: string, kolejnosc: number,
   return crmErrorFrom(error)
 }
 
-export async function updateZasada(id: string, patch: Partial<Pick<CrmZasada, 'tresc' | 'aktywna' | 'kolejnosc'>>, userId: string): Promise<CrmError | null> {
+export async function updateZasada(id: string, patch: Partial<Pick<CrmZasada, 'tresc' | 'aktywna' | 'kolejnosc' | 'propozycja'>>, userId: string): Promise<CrmError | null> {
   const p: Record<string, unknown> = { ...patch, updated_by: userId, updated_at: new Date().toISOString() }
   if (typeof patch.tresc === 'string') p.tresc = patch.tresc.trim()
   const { error } = await crm().from('zasady').update(p).eq('id', id)

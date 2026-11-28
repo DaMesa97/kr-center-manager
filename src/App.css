@@ -10750,3 +10750,12 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
   .pulpit-kolejka > :last-child { grid-column: 2; }
   .pulpit-pasek-pole { border-right: 0; border-bottom: 1px solid var(--p-line); }
 }
+
+/* 28.11: propozycje zasad z poprawek ofert (Ustawienia CRM → Zasady ofert) */
+.crm-zasady-prop { border-color: #f1d9a8; background: #fffaf0; }
+.crm-zasada--prop { flex-wrap: wrap; align-items: center; }
+.crm-zasada--prop:hover { background: #fff4de; }
+.crm-zasada-prop-grupa { flex-shrink: 0; padding: 2px 10px; border-radius: 999px; background: #fdf3dc; color: #7a4a06; font-size: 0.78rem; font-weight: 600; }
+.crm-zasada--prop .crm-zasada-text { min-width: 240px; display: flex; flex-direction: column; gap: 2px; }
+.crm-zasada-prop-why { color: var(--color-text-muted); font-size: 0.82rem; overflow-wrap: anywhere; }
+.crm-zasada-prop-btns { opacity: 1; gap: 8px; align-items: center; }

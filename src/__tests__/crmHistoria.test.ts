@@ -83,6 +83,32 @@ describe('zbudujHistorie', () => {
   })
 })
 
+describe('przygotowanie jednej oferty', () => {
+  it('kolejne zlecenia, odpowiedzi i przeliczenia tej samej oferty = jeden wiersz z liczbą poprawek', () => {
+    const w = zbudujHistorie(
+      [
+        zd({ typ: 'oferta_zlecona', oferta_id: 'o1', kto: 'u1', opis: 'Handlowiec zaakceptował ustalenia — oferta liczy się.', created_at: '2026-11-27T23:56:00' }),
+        zd({ typ: 'brak_kandydatow', oferta_id: 'o1', opis: 'brak', created_at: '2026-11-27T23:57:00' }),
+        zd({ typ: 'oferta_zlecona', oferta_id: 'o1', kto: 'u1', opis: 'odpowiedzi 1', created_at: '2026-11-27T23:58:00' }),
+        zd({ typ: 'oferta_zlecona', oferta_id: 'o1', kto: 'u1', opis: 'odpowiedzi 2', created_at: '2026-11-28T00:03:00' }),
+        zd({ typ: 'przeliczono', oferta_id: 'o1', opis: 'policzona', created_at: '2026-11-28T19:54:00' }),
+        zd({ typ: 'oferta_zlecona', oferta_id: 'o2', kto: 'u1', opis: 'inna oferta', created_at: '2026-11-26T10:00:00' }),
+      ],
+      [],
+      [],
+      new Map([['u1', 'Tymek']]),
+    )
+    expect(w).toHaveLength(2)
+    expect(w[0].typ).toBe('Oferta przygotowywana')
+    expect(w[0].opis).toBe('odpowiedzi 2')
+    expect(w[0].meta).toBe('Tymek')
+    expect(w[0].techniczny).toBe(false)
+    expect(w[0].plakietki[0].tekst).toBe('3 poprawki')
+    expect(w[0].doklejone).toHaveLength(5)
+    expect(w[1].typ).toBe('Oferta zlecona do przeliczenia')
+  })
+})
+
 describe('dni i pasek najważniejszych', () => {
   const teraz = new Date(2026, 10, 28, 22, 0)
   it('etykieta dnia', () => {
