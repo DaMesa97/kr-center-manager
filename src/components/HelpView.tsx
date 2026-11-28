@@ -25,6 +25,12 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie',
     body: (
       <>
+        <h4>Wersja 1.1.17: CRM — oferty bez zbędnych wersji i nauka na poprawkach</h4>
+        <ul>
+          <li><b>CRM — wersje ofert</b>: poprawka oferty, której jeszcze nie wysłałeś klientowi, poprawia tę samą ofertę (zostaje v1). Nowa wersja (v2, v3…) powstaje dopiero, gdy poprawiasz ofertę już wysłaną. Twoje poprawki są w historii klienta.</li>
+          <li><b>CRM — historia klienta</b>: kolejne przeliczenia, odpowiedzi na pytania systemu i poprawki jednej oferty to jeden wiersz „Oferta przygotowywana · N poprawek” (szczegóły pod „pokaż szczegóły techniczne”).</li>
+          <li><b>CRM — nauka na poprawkach</b>: po każdej poprawce oferty AI sprawdza, czy wynika z niej ogólna zasada na przyszłość (np. jak dobierać osłonki czy liczyć dostawę), a jednorazowe życzenia klientów pomija. Propozycje są w Ustawienia CRM → Zasady ofert, na górze: „Dodaj”, „Popraw i dodaj” albo „Odrzuć”. Dopóki ich nie dodasz, nic nie zmieniają.</li>
+        </ul>
         <h4>Wersja 1.1.16: Magazyn — lista kolorów</h4>
         <ul>
           <li><b>Magazyn → Stany / Inwentaryzacja (drzwi wewnętrzne)</b>: na liście „Wszystkie kolory” są same kolory, bez szerokości i wariantów („BIAŁY 60L (szklenie satyna)” to teraz po prostu „BIAŁY”). Wybranie koloru pokazuje wszystkie jego pozycje, także te z rozmiarem zapisanym w kolorze.</li>
