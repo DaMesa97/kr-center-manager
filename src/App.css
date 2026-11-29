@@ -10735,9 +10735,7 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
 .pulpit-tabela tbody th { text-align: left; font-weight: 500; padding-top: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--p-line-soft); }
 .pulpit-tabela td { padding: 12px 16px; border-bottom: 1px solid var(--p-line-soft); }
 .pulpit-tabela tbody tr:last-child th, .pulpit-tabela tbody tr:last-child td { border-bottom: 0; }
-.pulpit-kol-pasek { width: 32%; padding-right: 24px !important; }
-.pulpit-pasek-tlo { height: 6px; background: var(--p-line-soft); border-radius: 3px; overflow: hidden; }
-.pulpit-pasek-wypelnienie { height: 6px; background: #3B4A63; border-radius: 3px; }
+.pulpit-tabela thead th:last-child, .pulpit-tabela td:last-child { padding-right: 24px; }
 .pulpit-prawo { text-align: right; }
 .pulpit-pogrubione { font-weight: 600; }
 .pulpit-czerwony { color: var(--p-red); }

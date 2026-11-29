@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import type { LeadTimeRule } from '../types'
 import { summarizeDashboard, type DashboardRow, type DashboardSummary } from '../lib/dashboardCounts'
@@ -73,7 +73,11 @@ export default function DashboardView({
   /** undefined = jeszcze nie wczytane (nie pokazujemy wiersza), null = brak danych / błąd odczytu */
   const [stanRo, setStanRo] = useState<StanRo | undefined>(undefined)
 
+  // 29.11: reguły terminów dochodzą po pierwszym ładowaniu — starsze ładowanie (bez reguł) kończyło się czasem
+  // później i nadpisywało „Po terminie” zerami. Wynik zapisuje tylko najnowsze ładowanie.
+  const ladowanieNr = useRef(0)
   const load = useCallback(async () => {
+    const nr = ++ladowanieNr.current
     setLoading(true)
     try {
       const [{ data: active, error }, ro] = await Promise.all([
@@ -90,6 +94,7 @@ export default function DashboardView({
         ),
         supabase.from('optima_ro_sync_state').select('last_run_at, last_result').eq('baza', 'KR').maybeSingle(),
       ])
+      if (nr !== ladowanieNr.current) return
       if (error) console.error('[Pulpit]', error)
       setBlad(error ? (error as { message?: string }).message ?? String(error) : null)
       const naKategorie: Record<string, number> = {}
@@ -99,7 +104,7 @@ export default function DashboardView({
       setStanRo(ro.error ? null : ((ro.data as StanRo) ?? null))
       setWczytano(new Date())
     } finally {
-      setLoading(false)
+      if (nr === ladowanieNr.current) setLoading(false)
     }
   }, [leadTimeRules])
 
@@ -147,7 +152,6 @@ export default function DashboardView({
     statusWysylkiErp(erpErrorCount),
   ]
 
-  const maxWierszy = Math.max(1, ...KATEGORIE.map((k) => wiersze[k.key] ?? 0))
   const pctPoTerminie = procent(summary.overdueTotal, summary.inProduction)
   const dzis = new Date().toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
   const imie = currentUserFullName.split(' ')[0]
@@ -252,7 +256,6 @@ export default function DashboardView({
                 <th scope="col" className="pulpit-prawo">W toku</th>
                 {maRegulyTerminow && <th scope="col" className="pulpit-prawo">Po terminie</th>}
                 {maRegulyTerminow && <th scope="col" className="pulpit-prawo">Udział po terminie</th>}
-                <th scope="col" className="pulpit-kol-pasek">Wolumen</th>
               </tr>
             </thead>
             <tbody>
@@ -270,11 +273,6 @@ export default function DashboardView({
                       <td className={`pulpit-prawo ${pct != null && pct >= 50 ? 'pulpit-czerwony pulpit-pogrubione' : ''}`}>{liczba(po)}</td>
                     )}
                     {maRegulyTerminow && <td className="pulpit-prawo pulpit-szary">{loading || pct == null ? '—' : `${pct}%`}</td>}
-                    <td className="pulpit-kol-pasek">
-                      <div className="pulpit-pasek-tlo" aria-hidden="true">
-                        <div className="pulpit-pasek-wypelnienie" style={{ width: `${Math.max(n > 0 ? 1 : 0, Math.round((n * 100) / maxWierszy))}%` }} />
-                      </div>
-                    </td>
                   </tr>
                 )
               })}
