@@ -25,6 +25,10 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie',
     body: (
       <>
+        <h4>Wersja 1.1.18: CRM — tryb próbny ofert bez obsługi</h4>
+        <ul>
+          <li><b>CRM — tryb próbny</b>: przy każdej nowej ofercie system zapisuje, czy wysłałby ją sam (pewny dobór, koszyk zgodny co do grosza, nic do sprawdzenia, znany e-mail, kwota do 20 000 zł). <b>Nic nie wysyła</b> — pracujesz jak dotąd. W Statystykach CRM, na dole, tabela „Tryb próbny: oferty bez obsługi” pokazuje dla każdego rodzaju drzwi, ile razy system miał rację (wysłałeś jego wersję bez poprawek), ile się pomylił i dlaczego się wstrzymywał. Na tej podstawie zdecydujemy, od jakich drzwi włączyć automat.</li>
+        </ul>
         <h4>Wersja 1.1.17: CRM — oferty bez zbędnych wersji i nauka na poprawkach</h4>
         <ul>
           <li><b>CRM — wersje ofert</b>: poprawka oferty, której jeszcze nie wysłałeś klientowi, poprawia tę samą ofertę (zostaje v1). Nowa wersja (v2, v3…) powstaje dopiero, gdy poprawiasz ofertę już wysłaną. Twoje poprawki są w historii klienta.</li>
