@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { supabase } from '../../supabaseClient'
 import Spinner from '../Spinner'
+import ReklamacjeWewStats from './ReklamacjeWewStats'
 import DataTable, { type DataTableColumn } from '../DataTable'
 import { fetchAllPages } from '../../lib/fetchPaged'
 import { localDateStr, minusMonths } from '../../lib/localDates'
@@ -568,6 +569,9 @@ export default function InternalDoorStatsDashboard({ isManager = false }: Props)
           </div>
         </div>
       )}
+
+      {/* 29.11: reklamacje drzwi wewnętrznych (WZ reklamacyjne do zleceń z Optimy) */}
+      <ReklamacjeWewStats />
     </div>
   )
 }

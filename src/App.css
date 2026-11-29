@@ -10765,3 +10765,38 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
 .crm-proba-razem td { font-weight: 600; border-top: 1px solid var(--color-border); }
 .crm-proba-ocena { margin: 8px 0 0; padding: 6px 10px; border-radius: 8px; background: #f4f6f8; color: var(--color-text-muted); font-size: 0.85rem; }
 .crm-proba-ocena--tak { background: #e3f4e8; color: #1a6634; }
+
+/* 29.11: WZ reklamacyjne do zleceń drzwi wewnętrznych (okno zlecenia), logo firmy, statystyki reklamacji */
+.wzr-wew-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.wzr-wew-wpis { padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 8px; background: #fff; display: flex; flex-direction: column; gap: 4px; }
+.wzr-wew-wpis--anulowany { opacity: 0.65; }
+.wzr-wew-glowa { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.wzr-wew-akcje { margin-left: auto; display: inline-flex; gap: 6px; }
+.wzr-wew-powod { padding: 1px 8px; border-radius: 999px; background: #fdf1ef; color: #8a2a1f; font-size: 0.8rem; font-weight: 600; }
+.wzr-wew-anul { color: #b3261e; font-size: 0.85rem; font-weight: 600; }
+.wzr-wew-poz { font-size: 0.88rem; overflow-wrap: anywhere; }
+.wzr-wew-form { margin-top: 10px; padding: 12px; border: 1px dashed var(--color-border); border-radius: 10px; background: #fafbfc; display: flex; flex-direction: column; gap: 10px; }
+.wzr-wew-tabela { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.wzr-wew-tabela th { text-align: left; font-weight: 600; color: var(--color-text-muted); padding: 4px 6px; border-bottom: 1px solid var(--color-border); }
+.wzr-wew-tabela td { padding: 5px 6px; border-bottom: 1px solid #eef0f3; vertical-align: top; }
+.wzr-wew-tabela tr.wzr-wew-on td { background: #fff8eb; }
+.wzr-wew-tabela input[type="text"] { width: 100%; box-sizing: border-box; }
+.wzr-wew-ilosc { width: 70px; }
+.wzr-wew-brak { color: #b3261e; font-weight: 600; }
+.wzr-wew-pola { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.wzr-wew-pola label { display: flex; flex-direction: column; gap: 3px; font-size: 0.85rem; }
+.wzr-wew-pola input, .wzr-wew-pola select { min-height: var(--input-height); padding: var(--input-padding-y) var(--input-padding-x); border: var(--input-border); border-radius: var(--input-radius); font: inherit; background: #fff; }
+.wzr-wew-szeroki { grid-column: 1 / -1; }
+.wzr-wew-przyciski { display: flex; gap: 8px; }
+@media (max-width: 720px) { .wzr-wew-pola { grid-template-columns: 1fr; } }
+.company-logo-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 4px; }
+.company-logo-img { max-height: 60px; max-width: 220px; object-fit: contain; border: 1px solid var(--color-border); border-radius: 6px; padding: 4px; background: #fff; }
+.company-logo-btn { cursor: pointer; }
+.reklamacje-wew { margin-top: 24px; display: flex; flex-direction: column; gap: 12px; }
+.reklamacje-wew-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.reklamacje-wew-head h2 { margin: 0; font-size: 1.15rem; }
+.reklamacje-wew-okres { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.reklamacje-wew-tabela { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.reklamacje-wew-tabela th { text-align: left; color: var(--color-text-muted); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--color-border); }
+.reklamacje-wew-tabela td { padding: 4px 6px; border-bottom: 1px solid #eef0f3; }
+.reklamacje-wew-tabela td:not(:first-child), .reklamacje-wew-tabela th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }

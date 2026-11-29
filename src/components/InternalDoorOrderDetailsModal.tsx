@@ -27,6 +27,7 @@ import { isPicked, pickChanged, pickKey, pickProgress, sigsOf, type OrderPick } 
 import type { InternalDoorItem, Order, ToastVariant, WarehouseComponent } from '../types'
 import { isOrderCancelled, stanSwiezegoOdczytu } from '../lib/orderCancelled'
 import { anulujPotemZwroc } from '../lib/orderCancel'
+import WzrWewSekcja from './WzrWewSekcja'
 
 type DetailsUser = {
   role: 'manager' | 'worker' | 'sprzedawca'
@@ -586,6 +587,16 @@ function InternalDoorOrderDetailsModal({
               ))
             )}
           </div>
+
+          {/* 29.11: WZ reklamacyjne do zlecenia (wybór pozycji, powód, dokument dla klienta z logo KR Center) */}
+          {!isCancelled && order.id != null && (
+            <WzrWewSekcja
+              order={order}
+              items={items}
+              canEdit={isManager || String(currentUser.role) === 'magazynier' || String(currentUser.role) === 'obsluga_klienta' || (currentUser.role === 'worker' && currentUser.department === 'magazyn')}
+              pushToast={pushToast}
+            />
+          )}
 
             {fromOptima && isInProgress && isManager && (
               <p className="muted">Anulowanie: usuń pozycje drzwi z RO w Optimie — import oznaczy zlecenie jako anulowane.</p>

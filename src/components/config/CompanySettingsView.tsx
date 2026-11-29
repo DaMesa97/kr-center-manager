@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../supabaseClient'
 import type { CompanySettings, ToastVariant } from '../../types'
 import Spinner from '../Spinner'
+import { wgrajLogo } from '../../hooks/useWzrWew'
 
 type Props = {
   companySettings: CompanySettings | null
@@ -44,6 +45,61 @@ function mapToForm(settings: CompanySettings | null): FormState {
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/** 29.11: logo na dokumentach dla klientów (WZ reklamacyjny drzwi wewnętrznych) — plik w order-documents/firma/, ścieżka w logo_url. */
+function LogoFirmy({ logoUrl, isManager, onSaved, pushToast }: { logoUrl: string | null; isManager: boolean; onSaved: () => void; pushToast: (m: string, v: ToastVariant) => void }) {
+  const [podglad, setPodglad] = useState<string | null>(null)
+  const [wgrywam, setWgrywam] = useState(false)
+  useEffect(() => {
+    let anulowane = false
+    let url: string | null = null
+    if (logoUrl && !/^https?:/i.test(logoUrl)) {
+      void supabase.storage.from('order-documents').download(logoUrl).then(({ data }) => {
+        if (anulowane || !data) return
+        url = URL.createObjectURL(data)
+        setPodglad(url)
+      })
+    } else setPodglad(null)
+    return () => {
+      anulowane = true
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [logoUrl])
+
+  const wybierz = async (plik: File | undefined) => {
+    if (!plik) return
+    setWgrywam(true)
+    const r = await wgrajLogo(plik)
+    if ('blad' in r) {
+      setWgrywam(false)
+      pushToast(`Logo: ${r.blad}`, 'error')
+      return
+    }
+    const { error } = await supabase.from('company_settings').update({ logo_url: r.sciezka, updated_at: new Date().toISOString() }).eq('id', 1)
+    setWgrywam(false)
+    if (error) {
+      pushToast(`Logo: ${error.message}`, 'error')
+      return
+    }
+    pushToast('Logo zapisane — będzie na dokumentach dla klientów', 'success')
+    onSaved()
+  }
+
+  return (
+    <div className="order-field-full company-logo">
+      <span className="order-field-label-text">Logo na dokumentach dla klientów (WZ reklamacyjny)</span>
+      <div className="company-logo-row">
+        {podglad ? <img src={podglad} alt="Logo firmy" className="company-logo-img" /> : <span className="muted">Brak logo — dokument pokaże nazwę firmy tekstem.</span>}
+        {isManager && (
+          <label className="btn btn-sm btn-secondary company-logo-btn">
+            {wgrywam ? 'Wgrywam…' : podglad ? 'Zmień logo' : 'Wgraj logo (PNG / JPG)'}
+            <input type="file" accept="image/png,image/jpeg" hidden disabled={wgrywam} onChange={(e) => { void wybierz(e.target.files?.[0]); e.target.value = '' }} />
+          </label>
+        )}
+      </div>
+    </div>
+  )
+}
 
 export default function CompanySettingsView({
   companySettings,
@@ -222,6 +278,7 @@ export default function CompanySettingsView({
             disabled={!isManager || saving}
           />
         </label>
+        <LogoFirmy logoUrl={companySettings.logo_url} isManager={isManager} onSaved={onSaved} pushToast={pushToast} />
         <label className="order-field-full">
           <span className="order-field-label-text">Notatki</span>
           <textarea
