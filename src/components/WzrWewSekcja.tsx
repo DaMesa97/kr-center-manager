@@ -90,7 +90,6 @@ export default function WzrWewSekcja({ order, items, canEdit, pushToast }: {
         anulowany: w.anulowany_at ? `${dataPl(w.anulowany_at)}${w.anulowany_powod ? ` — ${w.anulowany_powod}` : ''}` : null,
         pozycje: w.wz_reklamacyjne_pozycje.map((p) => ({
           nazwa: p.nazwa || p.warehouse_components?.name || `#${p.component_id}`,
-          kod: p.warehouse_components?.code ?? null,
           ilosc: Number(p.quantity) || 0,
           jm: p.warehouse_components?.unit || 'szt.',
           uwagi: p.uwagi,

@@ -25,6 +25,10 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie',
     body: (
       <>
+        <h4>Wersja 1.1.20: WZ reklamacyjny — czytelniejszy dokument dla klienta</h4>
+        <ul>
+          <li><b>Dokument dla klienta (PDF)</b>: tabela pozycji bez kolumny „Kod” — kod z Optimy powtarzał nazwę i łamał się na kilka linii. Teraz każda pozycja to jedna linia: nazwa, ilość, j.m. i uwagi.</li>
+        </ul>
         <h4>Wersja 1.1.19: WZ reklamacyjny do zleceń drzwi wewnętrznych</h4>
         <ul>
           <li><b>Zamówienia → Drzwi wewnętrzne → zlecenie</b>: nowa sekcja „WZ reklamacyjne” i przycisk „Nowy WZ reklamacyjny”. Zaznaczasz pozycje zlecenia z Optimy, które idą na WZ, i ilość (maksymalnie tyle, ile w zleceniu), wybierasz powód reklamacji i magazyn (domyślnie Magazyn 1, przy zleceniach MR Profil — magazyn MR). Towar schodzi z magazynu; kartoteki „na zamówienie” są na dokumencie bez zdejmowania stanu. Anulowanie oddaje towar na magazyn.</li>

@@ -34,7 +34,7 @@ export type WzrKlientData = {
   powodOpis: string | null
   uwagi: string | null
   anulowany?: string | null
-  pozycje: Array<{ nazwa: string; kod: string | null; ilosc: number; jm: string; uwagi: string | null }>
+  pozycje: Array<{ nazwa: string; ilosc: number; jm: string; uwagi: string | null }>
 }
 
 const KOLOR = '#1b304a'
@@ -90,13 +90,13 @@ export function generateWzrKlientPdf(d: WzrKlientData, firma: FirmaNaDokumencie)
       {
         table: {
           headerRows: 1,
-          widths: [22, '*', 70, 46, 34, 110],
+          // 29.11: bez kolumny „Kod” — kod z Optimy powtarzał nazwę i łamał się na kilka linii
+          widths: [22, '*', 46, 34, 150],
           body: [
-            ['Lp.', 'Nazwa', 'Kod', 'Ilość', 'J.m.', 'Uwagi'].map((h) => ({ text: h, bold: true, fontSize: 9, color: '#fff', fillColor: KOLOR, margin: [3, 4, 3, 4] })),
+            ['Lp.', 'Nazwa', 'Ilość', 'J.m.', 'Uwagi'].map((h) => ({ text: h, bold: true, fontSize: 9, color: '#fff', fillColor: KOLOR, margin: [3, 4, 3, 4] })),
             ...d.pozycje.map((p, i) => [
               { text: String(i + 1), alignment: 'center', fontSize: 9, margin: [0, 3, 0, 3] },
               { text: p.nazwa, fontSize: 9, margin: [2, 3, 2, 3] },
-              { text: p.kod ?? '', fontSize: 8, color: '#475569', margin: [2, 3, 2, 3] },
               { text: fmt(p.ilosc), alignment: 'center', bold: true, fontSize: 10, margin: [0, 3, 0, 3] },
               { text: p.jm, alignment: 'center', fontSize: 9, margin: [0, 3, 0, 3] },
               { text: p.uwagi ?? '', fontSize: 8.5, margin: [2, 3, 2, 3] },
