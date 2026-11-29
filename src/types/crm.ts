@@ -244,12 +244,23 @@ export type CrmOfertaStatus =
   | 'odrzucona'
   | 'wygasla'
 
+/** 28.11 tryb próbny: ocena crm-oferta z pierwszego policzenia — czy system wysłałby ofertę sam (nic nie wysyła). */
+export type CrmOcenaSamodzielna = {
+  wyslalbym: boolean
+  powody: string[]
+  kategoria: string
+  od_reki: boolean
+  cena: number | null
+  ocenione_at: string
+}
+
 export type CrmOferta = {
   id: string
   lead_id: string | null
   rozmowa_id: string | null
   wersja: number
   poprzednia_id: string | null
+  samodzielnie?: CrmOcenaSamodzielna | null
   status: CrmOfertaStatus | string
   product_id: number | null
   produkt: string | null

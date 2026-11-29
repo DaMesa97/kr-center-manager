@@ -2,7 +2,8 @@
 // ile wygraliśmy per miesiąc, skąd przychodzą klienci, dlaczego przegrywamy, kto zamyka sprzedaż.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { fetchKontakty, fetchOfertyWyslane, fetchProfileNames, type CrmError, type CrmKontaktRow } from '../../hooks/useCrm'
+import { fetchKontakty, fetchOfertyWyslane, fetchProbaOfert, fetchProfileNames, type CrmError, type CrmKontaktRow } from '../../hooks/useCrm'
+import { podsumujProbe, type ProbaRow } from '../../lib/crmProba'
 import { CRM_KANAL } from '../../types/crm'
 import { CRM_WYNIK_POWOD } from '../../lib/crmWynik'
 import { OKRESY, miesiacEtykieta, statystykiCrm, type Okres, type StatOferta, type Wiersz } from '../../lib/crmStatystyki'
@@ -11,7 +12,69 @@ import Spinner from '../Spinner'
 const fmtPln = (v: number | null | undefined): string =>
   v == null ? '—' : `${Number(v).toLocaleString('pl-PL', { minimumFractionDigits: 0, maximumFractionDigits: 0 })} zł`
 const fmtProc = (v: number | null) => (v == null ? '—' : `${v}%`)
-const KATEGORIA: Record<string, string> = { zewnetrzne: 'Zewnętrzne', wewnetrzne: 'Wewnętrzne', titan: 'Titan', bastion: 'Bastion', alu: 'Aluminium', inne: 'Inne', nieznana: 'Nieznana' }
+const KATEGORIA: Record<string, string> = { zewnetrzne: 'Zewnętrzne', wewnetrzne: 'Wewnętrzne', wewnetrzne_od_reki: 'Wewnętrzne od ręki', titan: 'Titan', bastion: 'Bastion', alu: 'Aluminium', inne: 'Inne', nieznana: 'Nieznana', razem: 'Razem' }
+
+/** 28.11 tryb próbny: czy CRM mógłby sam wysyłać oferty — trafność „wysłałbym sam” wg rodzaju drzwi. Nic nie jest wysyłane automatycznie. */
+function TrybProbny({ rows }: { rows: ProbaRow[] }) {
+  const p = podsumujProbe(rows)
+  const wiersze = p.grupy.length > 1 ? [...p.grupy, p.razem] : p.grupy
+  return (
+    <section className="crm-k2-card crm-stat-card crm-proba">
+      <h4>Tryb próbny: oferty bez obsługi</h4>
+      <p className="crm-muted">
+        Przy każdej nowej ofercie system zapisuje, czy wysłałby ją sam (pewny dobór, koszyk zgodny co do grosza, nic do sprawdzenia, znany e-mail, kwota w limicie).
+        Nic nie wysyła. „Trafione” = wysłałeś tę wersję bez poprawek, „pomyłki” = poprawiałeś ofertę, którą system wysłałby sam. Automat dla danego rodzaju
+        drzwi ma sens dopiero przy wysokiej trafności na kilkunastu ofertach.
+      </p>
+      {rows.length === 0 ? (
+        <p className="crm-muted">Zbiera dane od 28.11 — liczby pojawią się po pierwszych nowych ofertach.</p>
+      ) : (
+        <>
+          <div className="crm-stat-scroll">
+            <table className="crm-stat-tabela">
+              <thead>
+                <tr><th>Rodzaj drzwi</th><th>Policzone</th><th>„Wysłałbym sam”</th><th>Trafione</th><th>Pomyłki</th><th>Czeka</th><th>Trafność</th><th title="System się wstrzymał, a oferta poszła bez poprawek">Za ostrożny</th></tr>
+              </thead>
+              <tbody>
+                {wiersze.map((g) => (
+                  <tr key={g.klucz} className={g.klucz === 'razem' ? 'crm-proba-razem' : undefined}>
+                    <td>{KATEGORIA[g.klucz] ?? g.klucz}</td>
+                    <td>{g.policzone}</td>
+                    <td>{g.wyslalbym}</td>
+                    <td>{g.trafione}</td>
+                    <td>{g.pomylki}</td>
+                    <td>{g.czeka}</td>
+                    <td><b>{fmtProc(g.trafnosc)}</b></td>
+                    <td>{g.zaOstrozny}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {p.powody.length > 0 && (
+            <>
+              <h5>Dlaczego system się wstrzymywał</h5>
+              <ul className="crm-stat-powody">
+                {p.powody.slice(0, 8).map((x) => {
+                  const nie = rows.filter((r) => !r.wyslalbym).length || 1
+                  const proc = Math.round((x.n / nie) * 100)
+                  return (
+                    <li key={x.powod}>
+                      <span>{x.powod}</span>
+                      <span className="crm-stat-pasek" aria-hidden="true"><span style={{ width: `${proc}%` }} /></span>
+                      <b>{x.n}</b>
+                      <span className="crm-muted">{proc}%</span>
+                    </li>
+                  )
+                })}
+              </ul>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
 
 function TabelaGrup({ tytul, wiersze, etykieta }: { tytul: string; wiersze: Wiersz[]; etykieta: (k: string) => string }) {
   return (
@@ -49,13 +112,15 @@ export default function CrmStatystykiScreen() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<CrmError | null>(null)
   const [okres, setOkres] = useState<Okres>('12m')
+  const [proba, setProba] = useState<ProbaRow[]>([])
 
   const load = useCallback(async () => {
     setLoading(true)
-    const [l, o] = await Promise.all([fetchKontakty(), fetchOfertyWyslane()])
+    const [l, o, p] = await Promise.all([fetchKontakty(), fetchOfertyWyslane(), fetchProbaOfert()])
     setLeady(l.data)
     setOferty(o.data)
-    setError(l.error ?? o.error)
+    setProba(p.data)
+    setError(l.error ?? o.error ?? p.error)
     setNames(await fetchProfileNames(l.data.map((x) => x.wynik_kto ?? '').filter(Boolean)))
     setLoading(false)
   }, [])
@@ -191,6 +256,8 @@ export default function CrmStatystykiScreen() {
           )}
         </section>
       </div>
+
+      <TrybProbny rows={proba} />
     </div>
   )
 }

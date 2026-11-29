@@ -10759,3 +10759,9 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
 .crm-zasada--prop .crm-zasada-text { min-width: 240px; display: flex; flex-direction: column; gap: 2px; }
 .crm-zasada-prop-why { color: var(--color-text-muted); font-size: 0.82rem; overflow-wrap: anywhere; }
 .crm-zasada-prop-btns { opacity: 1; gap: 8px; align-items: center; }
+
+/* 28.11: tryb próbny ofert bez obsługi (Statystyki CRM, karta oferty) */
+.crm-proba h5 { margin: 14px 0 6px; }
+.crm-proba-razem td { font-weight: 600; border-top: 1px solid var(--color-border); }
+.crm-proba-ocena { margin: 8px 0 0; padding: 6px 10px; border-radius: 8px; background: #f4f6f8; color: var(--color-text-muted); font-size: 0.85rem; }
+.crm-proba-ocena--tak { background: #e3f4e8; color: #1a6634; }

@@ -32,6 +32,7 @@ import { normalizujNip, nipPoprawny } from '../lib/nip'
 import { normalizePlPhone } from '../utils/crmPhone'
 import { isoLocal } from '../utils/crmTermin'
 import { fetchAllPages } from '../lib/fetchPaged'
+import type { ProbaRow } from '../lib/crmProba'
 import type { Order } from '../types'
 import type { BlStatus, Powiazanie, ReklamacjaKr, ZamowienieSklep } from '../lib/crmZamowienia'
 import { parsePowierzchnia } from '../lib/crmWynik'
@@ -476,6 +477,15 @@ export async function fetchOfertyWyslane(): Promise<Result<Array<{ lead_id: stri
     { max: 5000 },
   )
   return { data: (data ?? []) as Array<{ lead_id: string | null; wyslano_at: string | null; rodzaj: string | null; brutto: number | null; cena_razem: number | null }>, error: crmErrorFrom(error) }
+}
+
+/** 28.11 tryb próbny: oceny „wysłałbym sam” z widoku crm.v_oferty_proba (od 28.11, porcjami). */
+export async function fetchProbaOfert(): Promise<Result<ProbaRow[]>> {
+  const { data, error } = await fetchAllPages<ProbaRow>(
+    (from, to) => crm().from('v_oferty_proba').select('id, kategoria, od_reki, wyslalbym, powody, wyslana, poprawek, bez_zmian, w_toku').order('created_at', { ascending: false }).order('id').range(from, to),
+    { max: 5000 },
+  )
+  return { data: (data ?? []) as ProbaRow[], error: crmErrorFrom(error) }
 }
 
 export async function fetchKontakty(): Promise<Result<CrmKontaktRow[]>> {

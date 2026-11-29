@@ -1542,6 +1542,15 @@ function OfertaScreen({
               <h5>Wybory (opcje)</h5>
               <KeyValueTable data={oferta.wybory} />
               {mode === 'pelny' && oferta.koszt_ai_usd != null && <p className="crm-muted">Koszt AI: {Number(oferta.koszt_ai_usd).toFixed(3)} USD</p>}
+              {/* 28.11 tryb próbny: czy system wysłałby tę ofertę sam (ocena z pierwszego policzenia; nic nie wysyła) */}
+              {mode === 'pelny' && oferta.samodzielnie && (
+                <p className={`crm-proba-ocena${oferta.samodzielnie.wyslalbym ? ' crm-proba-ocena--tak' : ''}`}>
+                  <b>Tryb próbny:</b>{' '}
+                  {oferta.samodzielnie.wyslalbym
+                    ? 'system wysłałby tę ofertę sam.'
+                    : `system nie wysłałby jej sam — ${(oferta.samodzielnie.powody ?? []).join('; ') || 'brak powodu'}.`}
+                </p>
+              )}
             </div>
           </div>
         </div>

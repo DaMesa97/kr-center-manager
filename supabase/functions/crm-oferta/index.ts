@@ -15,6 +15,7 @@
 //   * poprawka handlowca (poprawka = tekst): AI mapuje tekst na zmiany pól → cena → koszyk → mail (ton z poprzedniego);
 //     oferta jeszcze niewysłana (wyslano_at null) → poprawiana w miejscu, bez nowej wersji (28.11); wysłana → NOWA wersja
 //     (poprzednia_id), stara schodzi do 'robocza'. Po poprawce AI proponuje ogólną zasadę do crm.zasady (propozycja=true, 28.11).
+// Tryb próbny (28.11): przy pierwszym policzeniu zapisujemy w oferty.samodzielnie, czy system wysłałby ofertę sam (nic nie wysyła).
 // Każdy błąd: oferta wraca do 'do_sprawdzenia' z wpisem „BŁĄD systemu” w sprawdz + zdarzenie 'blad'. Nic nie znika po cichu.
 // Oferta z maila klienta (mail_id): zamiast transkrypcji model dostaje treść maila i wie, że odpowiada mailem.
 // Oferta z notatki handlowca (notatka, bez rozmowy i maila; klient z salonu): model dostaje notatkę i wie, że to pierwszy mail.
@@ -49,7 +50,35 @@ type Oferta = {
   notatka: string | null; pozycje: PozycjaOferty[] | null
   /** 28.11: kiedy oferta poszła do klienta; null = jeszcze nie wysłana → poprawka bez nowej wersji */
   wyslano_at?: string | null
+  /** 28.11 tryb próbny: czy system wysłałby tę ofertę sam (ocena z PIERWSZEGO policzenia, potem się nie zmienia) */
+  samodzielnie?: unknown
 }
+
+/** Domyślny limit kwoty oferty wysyłanej bez handlowca (ustawienie crm.ustawienia 'oferty_auto_limit' nadpisuje). */
+const LIMIT_SAMODZIELNIE_ZL = 20_000
+
+/**
+ * 28.11 (Tymek: „jakby się udało, żeby sam ofertował to, co mamy na sklepie — bezobsługowo”): TRYB PRÓBNY.
+ * Nic nie wysyłamy — zapisujemy tylko, czy system wysłałby ofertę sam i dlaczego nie. Warunki: pewność doboru „wysoka”,
+ * koszyk zgodny co do grosza, pusta lista „sprawdź tylko to”, znany e-mail, kwota w limicie i brak ingerencji handlowca
+ * przed liczeniem. Trafność (czy handlowiec wysłał tę wersję bez poprawek) liczy widok crm.v_oferty_proba.
+ */
+function ocenaSamodzielna(a: { pewnosc: string; link: string | null; koszykZgodny: boolean | null; sprawdz: string[]; mailDo: string | null
+  kwota: number; limit: number; analiza: Analiza; odReki: boolean; cena: number | null }) {
+  const powody: string[] = []
+  if (String(a.analiza.poprawka_handlowca ?? '').trim()) powody.push('handlowiec poprawiał ustalenia przed liczeniem')
+  if (String(a.analiza.odpowiedzi_handlowca ?? '').trim()) powody.push('potrzebne były odpowiedzi handlowca na pytania systemu')
+  if (a.pewnosc !== 'wysoka') powody.push(`pewność doboru: ${a.pewnosc || 'brak'}`)
+  if (!a.link) powody.push('brak linku do koszyka')
+  else if (a.koszykZgodny !== true) powody.push('koszyk sklepu niezgodny z kalkulatorem')
+  if (a.sprawdz.length) powody.push(`do sprawdzenia: „${a.sprawdz[0].slice(0, 90)}”${a.sprawdz.length > 1 ? ` (+${a.sprawdz.length - 1})` : ''}`)
+  if (!a.mailDo) powody.push('brak e-maila klienta')
+  if (a.kwota > a.limit) powody.push(`kwota ${Math.round(a.kwota)} zł powyżej limitu ${a.limit} zł`)
+  return { wyslalbym: powody.length === 0, powody, kategoria: String(a.analiza.kategoria ?? '').trim() || 'nieznana', od_reki: a.odReki, cena: a.cena, ocenione_at: new Date().toISOString() }
+}
+
+/** Ocena „nie wysłałbym”, gdy system w ogóle nie dobrał produktu. */
+const ocenaBezDoboru = (analiza: Analiza, powod: string) => ({ wyslalbym: false, powody: [powod], kategoria: String(analiza.kategoria ?? '').trim() || 'nieznana', od_reki: false, cena: null, ocenione_at: new Date().toISOString() })
 /** Pozycja oferty sklepowej zapisana w `oferty.pozycje` (oferty 'oficjalna' trzymają tam inny kształt, rozróżnia `rodzaj`). */
 type PozycjaOferty = {
   lp: number; product_id: number; produkt: string; ilosc: number; wybory: Record<string, string | number>; opis: string
@@ -335,6 +364,7 @@ ${notatka.slice(0, 6000)}`
       if (!pytania.length) pytania = PYTANIA_OGOLNE
       const koszt = sumaKosztu(zuzycie)
       await db.from('oferty').update({ status: 'do_sprawdzenia', liczenie_od: null, uwagi: 'Brak kandydatów w cenniku dla danych z rozmowy', pytania, koszt_ai_usd: koszt || o.koszt_ai_usd,
+        ...(o.samodzielnie ? {} : { samodzielnie: ocenaBezDoboru(analiza, 'system nie znalazł produktu w cenniku') }),
         sprawdz: [BRAK_DOBORU_TEKST, 'W danych z rozmowy nie ma linii ani modelu drzwi, po których system szuka w sklepie.'] }).eq('id', o.id)
       if (o.lead_id) await db.from('leady').update({ nastepna_akcja: 'przygotuj_oferte', akcja_opis: 'Odpowiedz na pytania systemu przy ofercie (albo dopytaj klienta) — system nie dobrał produktu.' }).eq('id', o.lead_id)
       await zdarzenie(db, { lead_id: o.lead_id, oferta_id: o.id, typ: 'brak_kandydatow', opis: 'Brak kandydatów w cenniku — system zadał pytania: ' + pytania.join(' | ').slice(0, 400), kto: userId, dane: { pytania, koszt_usd: koszt } })
@@ -354,6 +384,7 @@ ${notatka.slice(0, 6000)}`
       const pytania = (dobor.pytania ?? []).map((p) => String(p).trim()).filter(Boolean).slice(0, 5)
       await db.from('oferty').update({ status: 'do_sprawdzenia', liczenie_od: null, product_id: null, produkt: null, cena_razem: null,
         uwagi: 'System nie dobrał produktu: ' + powod, pytania: pytania.length ? pytania : PYTANIA_OGOLNE, koszt_ai_usd: sumaKosztu(zuzycie),
+        ...(o.samodzielnie ? {} : { samodzielnie: ocenaBezDoboru(analiza, 'żaden produkt ze sklepu nie pasował') }),
         sprawdz: [BRAK_DOBORU_TEKST, powod] }).eq('id', o.id)
       if (o.lead_id) await db.from('leady').update({ nastepna_akcja: 'przygotuj_oferte', akcja_opis: ('Odpowiedz na pytania systemu przy ofercie (albo dopytaj klienta) — system nie dobrał produktu: ' + powod).slice(0, 500) }).eq('id', o.lead_id)
       await zdarzenie(db, { lead_id: o.lead_id, oferta_id: o.id, typ: 'brak_kandydatow', opis: ('Żaden produkt nie pasuje: ' + powod).slice(0, 500), kto: userId, dane: { pytania } })
@@ -516,7 +547,15 @@ ${notatka.slice(0, 6000)}`
     await db.from('oferty').update({ status: 'robocza', liczenie_od: null }).eq('id', o.id)
     await zdarzeniePoprawki(`v${o.wersja} → v${wersja}: „${poprawkaTekst.slice(0, 200)}” | ${poprawkaWynik?.streszczenie ?? ''} | cena ${o.cena_razem ?? '-'} → ${razem} zł`)
   } else {
-    const { error } = await db.from('oferty').update(pola).eq('id', o.id)
+    // tryb próbny: ocena tylko przy pierwszym policzeniu (później handlowiec już coś dopisał / poprawiał)
+    let samodzielnie: ReturnType<typeof ocenaSamodzielna> | null = null
+    if (!o.samodzielnie) {
+      const { data: lim } = await db.from('ustawienia').select('wartosc').eq('klucz', 'oferty_auto_limit').maybeSingle()
+      const limit = Number(String(lim?.wartosc ?? '').replace(/\s/g, '')) || LIMIT_SAMODZIELNIE_ZL
+      samodzielnie = ocenaSamodzielna({ pewnosc: String(dobor.pewnosc ?? ''), link, koszykZgodny, sprawdz, mailDo, kwota: razem + dostawa.koszt, limit,
+        analiza, odReki: wyniki.some((w) => /od r[eę]ki/i.test(w.nazwa)), cena: razem })
+    }
+    const { error } = await db.from('oferty').update(samodzielnie ? { ...pola, samodzielnie } : pola).eq('id', o.id)
     if (error) throw new Error('Nie zapisano oferty: ' + error.message)
     await zdarzenie(db, { lead_id: o.lead_id, oferta_id: o.id, typ: 'przeliczono', kto: userId,
       opis: `${wiele ? `${pozycje.length} pozycje: ` : ''}${opisPozycji.slice(0, 200)} | ${razem} zł | koszyk ${koszykZgodny === null ? 'brak' : koszykZgodny ? 'zgodny' : 'ROZJAZD'} | pewność ${dobor.pewnosc}`,
