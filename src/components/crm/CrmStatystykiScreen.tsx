@@ -2,11 +2,11 @@
 // ile wygraliśmy per miesiąc, skąd przychodzą klienci, dlaczego przegrywamy, kto zamyka sprzedaż.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { fetchKontakty, fetchOfertyWyslane, fetchProbaOfert, fetchProfileNames, type CrmError, type CrmKontaktRow } from '../../hooks/useCrm'
+import { fetchKontakty, fetchOfertyWyslane, fetchProbaOfert, fetchProfileNames, fetchZamowieniaKlienta, type CrmError, type CrmKontaktRow } from '../../hooks/useCrm'
 import { podsumujProbe, type ProbaRow } from '../../lib/crmProba'
 import { CRM_KANAL } from '../../types/crm'
 import { CRM_WYNIK_POWOD } from '../../lib/crmWynik'
-import { OKRESY, miesiacEtykieta, statystykiCrm, type Okres, type StatOferta, type Wiersz } from '../../lib/crmStatystyki'
+import { OKRESY, miesiacEtykieta, statystykiCrm, type Okres, type StatOferta, type StatZamowienie, type Wiersz } from '../../lib/crmStatystyki'
 import Spinner from '../Spinner'
 
 const fmtPln = (v: number | null | undefined): string =>
@@ -113,20 +113,25 @@ export default function CrmStatystykiScreen() {
   const [error, setError] = useState<CrmError | null>(null)
   const [okres, setOkres] = useState<Okres>('12m')
   const [proba, setProba] = useState<ProbaRow[]>([])
+  // brief pkt 32: zamówienia z crm.zamowienia_klienta (klient może zamówić kilka razy); undefined = liczymy jak dotąd z klientów
+  const [zamowienia, setZamowienia] = useState<StatZamowienie[] | undefined>(undefined)
 
   const load = useCallback(async () => {
     setLoading(true)
-    const [l, o, p] = await Promise.all([fetchKontakty(), fetchOfertyWyslane(), fetchProbaOfert()])
+    const [l, o, p, z] = await Promise.all([fetchKontakty(), fetchOfertyWyslane(), fetchProbaOfert(), fetchZamowieniaKlienta()])
     setLeady(l.data)
     setOferty(o.data)
     setProba(p.data)
+    // pusty widok przy klientach „Zamówił” = widoku jeszcze nie ma w bazie → liczymy po staremu
+    const maWygranych = l.data.some((x) => x.status === 'wygrany')
+    setZamowienia(z.error || (maWygranych && z.data.length === 0) ? undefined : z.data)
     setError(l.error ?? o.error ?? p.error)
-    setNames(await fetchProfileNames(l.data.map((x) => x.wynik_kto ?? '').filter(Boolean)))
+    setNames(await fetchProfileNames([...l.data.map((x) => x.wynik_kto ?? ''), ...z.data.map((x) => x.kto ?? '')].filter(Boolean)))
     setLoading(false)
   }, [])
   useEffect(() => { void load() }, [load])
 
-  const s = useMemo(() => statystykiCrm(leady, oferty, okres), [leady, oferty, okres])
+  const s = useMemo(() => statystykiCrm(leady, oferty, okres, new Date(), zamowienia), [leady, oferty, okres, zamowienia])
   const wykres = s.miesiace.map((m) => ({ ...m, mies: miesiacEtykieta(m.klucz) }))
 
   if (loading) return <Spinner center label="Liczenie statystyk…" />
@@ -150,8 +155,8 @@ export default function CrmStatystykiScreen() {
       <div className="crm-kafle">
         <div className="crm-kafel"><span>Nowi klienci</span><b>{s.kpi.nowi}</b></div>
         <div className="crm-kafel"><span>Wysłane oferty</span><b>{s.kpi.wyslane.n}</b><span>za {fmtPln(s.kpi.wyslane.suma)}</span></div>
-        <div className="crm-kafel"><span>Zamówili</span><b className="crm-kafel--ok">{s.kpi.zamowili.n}</b><span>za {fmtPln(s.kpi.zamowili.suma)} · średnio {fmtPln(s.kpi.srWartosc)}</span></div>
-        <div className="crm-kafel" title="Zamówili / (zamówili + przegrani), po dacie wyniku"><span>Skuteczność</span><b>{fmtProc(s.kpi.skutecznosc)}</b><span>przegrani {s.kpi.przegrani}{s.kpi.srDniDoZamowienia == null ? '' : ` · śr. ${s.kpi.srDniDoZamowienia} dni do zamówienia`}</span></div>
+        <div className="crm-kafel" title="Liczba zamówień w okresie — klient, który zamówił drugi raz, liczy się dwa razy"><span>Zamówienia</span><b className="crm-kafel--ok">{s.kpi.zamowili.n}</b><span>za {fmtPln(s.kpi.zamowili.suma)} · średnio {fmtPln(s.kpi.srWartosc)}</span></div>
+        <div className="crm-kafel" title="Zamówienia / (zamówienia + przegrani), po dacie zamówienia albo przegranej"><span>Skuteczność</span><b>{fmtProc(s.kpi.skutecznosc)}</b><span>przegrani {s.kpi.przegrani}{s.kpi.srDniDoZamowienia == null ? '' : ` · śr. ${s.kpi.srDniDoZamowienia} dni do zamówienia`}</span></div>
       </div>
 
       <div className="crm-stat-wykresy">
@@ -165,7 +170,7 @@ export default function CrmStatystykiScreen() {
               <Tooltip />
               <Legend />
               <Bar dataKey="nowi" name="Nowi" fill="#c9d7fb" />
-              <Bar dataKey="zamowili" name="Zamówili" fill="#2457d6" />
+              <Bar dataKey="zamowili" name="Zamówienia" fill="#2457d6" />
               <Bar dataKey="przegrani" name="Przegrani" fill="#b0b8c4" />
             </BarChart>
           </ResponsiveContainer>
@@ -191,7 +196,7 @@ export default function CrmStatystykiScreen() {
         <div className="crm-stat-scroll">
           <table className="crm-stat-tabela">
             <thead>
-              <tr><th>Miesiąc</th><th>Nowi</th><th>Wysłane oferty</th><th>Zamówili</th><th>Wartość zamówień</th><th>Przegrani</th><th>Skuteczność</th></tr>
+              <tr><th>Miesiąc</th><th>Nowi</th><th>Wysłane oferty</th><th>Zamówienia</th><th>Wartość zamówień</th><th>Przegrani</th><th>Skuteczność</th></tr>
             </thead>
             <tbody>
               {[...s.miesiace].reverse().map((m) => (
@@ -241,7 +246,7 @@ export default function CrmStatystykiScreen() {
             <p className="crm-muted">Nikt nic nie zamknął w tym okresie.</p>
           ) : (
             <table className="crm-stat-tabela">
-              <thead><tr><th>Osoba</th><th>Zamówili</th><th>Wartość</th><th>Przegrani</th></tr></thead>
+              <thead><tr><th>Osoba</th><th>Zamówienia</th><th>Wartość</th><th>Przegrani</th></tr></thead>
               <tbody>
                 {s.wgOsoby.map((o) => (
                   <tr key={o.kto ?? 'auto'}>

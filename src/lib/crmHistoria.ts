@@ -58,6 +58,7 @@ const KAMIENIE = new Set([
   'przegrany',
   'przegrany_automatycznie',
   'przywrocony',
+  'nowe_zamowienie',
   'dokument',
   'umowa_odstapienie',
 ])

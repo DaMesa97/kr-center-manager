@@ -43,6 +43,7 @@ import {
   type CrmUsluga,
   type CrmZamknijZadanie,
   type CrmZdarzenie,
+  type CrmZamowienieKlienta,
   CRM_SZKIC_RODZAJ,
 } from '../../types/crm'
 import {
@@ -80,6 +81,8 @@ import {
   type CrmZadanieRow,
   type CrmWynik,
   oznaczWynik,
+  noweZamowienie,
+  fetchZamowieniaKlienta,
   konfiguracjaPliki,
   napiszMailOferty,
   ustawWartoscKlienta,
@@ -1980,6 +1983,9 @@ function LeadScreen({
   const [wartoscBusy, setWartoscBusy] = useState(false)
   // 21.11 (test UX): „Zamówił” na karcie pyta o kwotę zamiast zapisywać od razu (pomyłka jednym kliknięciem, 0 zł w statystykach)
   const [zamowilForm, setZamowilForm] = useState<string | null>(null)
+  // brief pkt 32 (29.11): wszystkie zamówienia klienta (widok crm.zamowienia_klienta) i „Nowe zamówienie”
+  const [zamowieniaKl, setZamowieniaKl] = useState<CrmZamowienieKlienta[]>([])
+  const [noweZamBusy, setNoweZamBusy] = useState(false)
   // 21.11: opis zadania w pasku „Następny krok” — pełny po „więcej”
   const [opisPelny, setOpisPelny] = useState(false)
   // notatka handlowca (brief pkt 15): edytowalna kopia leady.podsumowanie; „Zleć ofertę” wysyła ją do rpc
@@ -1992,7 +1998,7 @@ function LeadScreen({
     if (goneRef.current) return
     if (!silent) setLoading(true)
     // jedna runda zapytań naraz (wcześniej: lead → 6 zapytań → nazwiska, trzy rundy po kolei)
-    const [{ data: l, error: err }, r, o, z, m, dk, dp] = await Promise.all([
+    const [{ data: l, error: err }, r, o, z, m, dk, dp, zk] = await Promise.all([
       fetchLead(id),
       fetchRozmowy(id),
       fetchOfertyLeada(id),
@@ -2000,6 +2006,7 @@ function LeadScreen({
       fetchMaileLeada(id, { zTrescia: true }),
       fetchDokumenty(id),
       fetchDuplikatyLeada(id),
+      fetchZamowieniaKlienta(id),
     ])
     if (goneRef.current) return
     setError(err)
@@ -2015,6 +2022,7 @@ function LeadScreen({
       setMaile(m.data)
       if (!dk.error) setDokumenty(dk.data)
       if (!dp.error) setDuplikaty(dp.data)
+      if (!zk.error) setZamowieniaKl(zk.data)
     }
     setLoading(false)
     // nazwiska autorów zdarzeń dochodzą po pokazaniu karty
@@ -2241,6 +2249,24 @@ function LeadScreen({
     pushToast(wynik === 'wygrany' ? 'Zapisano: klient zamówił' : wynik === 'przegrany' ? 'Zapisano: klient przegrany' : 'Klient wrócił do gry — ma nowe zadanie', 'success')
     await load(true)
   }
+  // brief pkt 32: kolejne zamówienie — klient wraca do gry, poprzednie zamówienie zostaje policzone (≠ „Cofnij »Zamówił«”)
+  const handleNoweZamowienie = async () => {
+    if (noweZamBusy) return
+    const notatka = await appPrompt('Klient wraca do gry z nową ofertą. Poprzednie zamówienie zostaje w historii.\n\nCzego dotyczy nowe zamówienie? (można zostawić puste)', {
+      title: 'Nowe zamówienie',
+      confirmLabel: 'Nowe zamówienie',
+    })
+    if (notatka == null) return
+    setNoweZamBusy(true)
+    const err = await noweZamowienie(lead.id, notatka)
+    setNoweZamBusy(false)
+    if (err) {
+      pushToast(`Nie udało się zapisać nowego zamówienia: ${err.message}`, 'error')
+      return
+    }
+    pushToast('Nowe zamówienie: klient wrócił do gry, poprzednie zamówienie zostało w historii', 'success')
+    await load(true)
+  }
   const handleDelete = async () => {
     const ok = await appConfirm(
       `Usunąć klienta „${leadName(lead)}”? Razem z nim znikną: ${ileOdm(oferty.length, 'oferta', 'oferty', 'ofert')}, ${ileOdm(dokumenty.length, 'dokument', 'dokumenty', 'dokumentów')}, ${ileOdm(rozmowy.length, 'rozmowa', 'rozmowy', 'rozmów')} i cała historia. Maile zostaną, ale bez powiązania. Tego nie da się cofnąć.`,
@@ -2293,6 +2319,19 @@ function LeadScreen({
   const umowaPowod = umowaZablokowanaPowod(oferty)
   const maUmowe = umowy.length > 0
   const liczySie = activeOferta?.status === 'przelicz' || (czekaNaOferte && !activeOferta)
+  // brief pkt 32: podpowiedź „Wygląda na nowe zamówienie” (bez AI, nic nie dzieje się samo) — klient „Zamówił”, a ma zadanie
+  // handlowe albo ofertę zrobioną po dacie zamówienia
+  const zadanieHandlowe = lead.nastepna_akcja === 'przygotuj_oferte' || lead.nastepna_akcja === 'dopytaj' || lead.nastepna_akcja === 'follow_up'
+  const wynikT = lead.wynik_at ? Date.parse(lead.wynik_at) : NaN
+  const ofertaPoZamowieniu = Number.isFinite(wynikT) ? ofertyOdNajnowszej.find((o) => Date.parse(o.created_at) > wynikT) : undefined
+  const noweZamowieniePodpowiedz = lead.status === 'wygrany' && (zadanieHandlowe || ofertaPoZamowieniu != null)
+  const zamowieniaSuma = zamowieniaKl.reduce((a, z) => a + (z.kwota ?? 0), 0)
+  const zamowieniaBezKwoty = zamowieniaKl.filter((z) => z.kwota == null).length
+  const noweZamowienieBtn = (klasa: string) => (
+    <button type="button" className={klasa} disabled={noweZamBusy || wynikBusy} onClick={() => void handleNoweZamowienie()} title="Klient, który już zamówił, chce zamówić coś jeszcze: wraca do gry z nową ofertą, a poprzednie zamówienie zostaje w historii i w statystykach">
+      {noweZamBusy ? <Spinner inline size={14} /> : null} Nowe zamówienie
+    </button>
+  )
   // „Czego chce”: tekst do czytania; pole notatki (zleca ofertę z notatki) dopiero po „Popraw / zleć ofertę” — przy wizycie bez notatki od razu
   const notatkaOtwarta = notatkaEdit || (lead.zrodlo === 'wizyta' && !lead.podsumowanie)
   const otworzMail = () => {
@@ -2462,6 +2501,19 @@ function LeadScreen({
           </li>
         ))}
       </ol>
+
+      {noweZamowieniePodpowiedz && (
+        <div className="crm-baner crm-baner--warn crm-k3-nowe-zam" role="status">
+          <span>
+            <b>Wygląda na nowe zamówienie.</b>{' '}
+            {ofertaPoZamowieniu
+              ? `Klient zamówił ${lead.wynik_at ? fmtDate(lead.wynik_at) : 'wcześniej'}, a potem dostał nową ofertę (${tytulOferty(ofertaPoZamowieniu)}).`
+              : `Klient już zamówił, a ma zadanie „${CRM_AKCJA[lead.nastepna_akcja ?? '']?.label ?? lead.nastepna_akcja}”.`}{' '}
+            Jeśli to kolejne zamówienie, kliknij — klient wróci do gry, a poprzednie zamówienie zostanie w historii.
+          </span>
+          {noweZamowienieBtn('btn btn-sm btn-primary')}
+        </div>
+      )}
 
       {/* CO TERAZ — jedyne kolorowe miejsce */}
       {lead.nastepna_akcja ? (
@@ -2839,6 +2891,7 @@ function LeadScreen({
           <section className="crm-karta">
             <div className="crm-karta-head">
               <h3>Oferty</h3>
+              {lead.status === 'wygrany' && noweZamowienieBtn('btn btn-sm btn-secondary crm-k3-nowe-zam-btn')}
               <div className="crm-menu">
                 <button type="button" className="btn btn-sm btn-secondary" aria-haspopup="menu" aria-expanded={nowaOfertaMenu} disabled={saving || oficForm} onClick={() => setNowaOfertaMenu((v) => !v)}>+ Nowa oferta</button>
                 {nowaOfertaMenu && (
@@ -2865,6 +2918,32 @@ function LeadScreen({
               </>
             )}
           </section>
+
+          {/* brief pkt 32: wszystkie zamówienia klienta — także gdy jest znów w grze z kolejnym zamówieniem */}
+          {zamowieniaKl.length > 0 && (
+            <section className="crm-karta crm-k3-zamowienia">
+              <div className="crm-karta-head">
+                <h3>Zamówienia</h3>
+                <span className="crm-muted">{ileOdm(zamowieniaKl.length, 'zamówienie', 'zamówienia', 'zamówień')}</span>
+              </div>
+              <ul className="crm-k3-zam-lista">
+                {zamowieniaKl.map((z) => (
+                  <li key={z.zdarzenie_id} className="crm-k3-zam" title={z.opis ?? undefined}>
+                    <span>{fmtDate(z.zamowiono_at)}</span>
+                    <span className="crm-muted">{z.zrodlo === 'baselinker' ? `sklep${z.bl_id ? ` · BL ${z.bl_id}` : ''}` : 'ręcznie'}</span>
+                    <b>{z.kwota != null ? fmtPln(z.kwota) : '—'}</b>
+                  </li>
+                ))}
+              </ul>
+              {zamowieniaKl.length > 1 && (
+                <div className="crm-k3-zam-suma">
+                  <span>Razem</span>
+                  <b>{fmtPln(zamowieniaSuma)}</b>
+                  {zamowieniaBezKwoty > 0 && <span className="crm-muted">bez {ileOdm(zamowieniaBezKwoty, 'zamówienia', 'zamówień', 'zamówień')} z nieznaną kwotą</span>}
+                </div>
+              )}
+            </section>
+          )}
 
           {/* dokumenty klienta (brief pkt 22): kroki — karta pomiarowa, umowa, protokół; zablokowane z opisem, kiedy będą dostępne */}
           <section className="crm-karta crm-k3-dokumenty">

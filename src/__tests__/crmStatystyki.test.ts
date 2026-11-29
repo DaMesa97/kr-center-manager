@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { miesiacEtykieta, miesiaceZakresu, okresOd, statystykiCrm, type StatLead, type StatOferta } from '../lib/crmStatystyki'
+import { miesiacEtykieta, miesiaceZakresu, okresOd, statystykiCrm, type StatLead, type StatOferta, type StatZamowienie } from '../lib/crmStatystyki'
 
 const now = new Date('2026-11-21T12:00:00')
 
@@ -68,5 +68,35 @@ describe('crmStatystyki — liczenie', () => {
     const s = statystykiCrm(leady, oferty, 'wszystko', now)
     expect(s.miesiace[0].klucz).toBe('2024-01')
     expect(s.kpi.zamowili.n).toBe(3)
+  })
+})
+
+describe('crmStatystyki — zamówienia z widoku (brief pkt 32)', () => {
+  // a: zamówił 20.10 za 12 000 i jest znów w grze z kolejnym zamówieniem (status „oferta”, wynik_at wyczyszczone)
+  // b: dwa zamówienia — 1.11 za 2000 (kwota znana) i 11.11 bez kwoty → wartość klienta 3000 (ostatnie, nadal „Zamówił”)
+  const leadyZ: StatLead[] = leady.map((l) => (l.id === 'a' ? { ...l, status: 'oferta', wynik_at: null, wynik_kto: null } : l))
+  const zam: StatZamowienie[] = [
+    { lead_id: 'a', zamowiono_at: '2026-10-20T10:00:00', kwota: 12000, kto: 'u1' },
+    { lead_id: 'b', zamowiono_at: '2026-11-01T12:00:00', kwota: 2000, kto: null },
+    { lead_id: 'b', zamowiono_at: '2026-11-11T10:00:00', kwota: null, kto: 'u2' },
+    { lead_id: 'f', zamowiono_at: '2024-02-01T10:00:00', kwota: 999 },
+  ]
+  it('liczy każde zamówienie, także klienta, który jest znów w grze', () => {
+    const s = statystykiCrm(leadyZ, oferty, '12m', now, zam)
+    expect(s.kpi.zamowili).toEqual({ n: 3, suma: 17000 }) // 12000 + 2000 + 3000
+    expect(s.kpi.skutecznosc).toBe(60) // 3 / (3 + 2)
+    expect(s.kpi.srDniDoZamowienia).toBe(8) // tylko pierwsze zamówienia: a 15 dni, b 0 dni
+    expect(s.miesiace.find((m) => m.klucz === '2026-11')).toMatchObject({ zamowili: 2, wartosc: 5000 })
+    expect(s.wgOsoby.find((o) => o.kto === 'u1')).toMatchObject({ zamowili: 1, wartosc: 12000 })
+    expect(s.wgOsoby.find((o) => o.kto === 'u2')).toMatchObject({ zamowili: 1, wartosc: 3000, przegrani: 1 })
+    // kohorta: b przyszedł w okresie i kupił (suma dwóch zamówień)
+    expect(s.wgZrodla.find((w) => w.klucz === 'formularz')).toMatchObject({ zamowili: 1, wartosc: 5000 })
+  })
+  it('kwota nieznana przy wcześniejszym zamówieniu = 0 (wartość klienta tylko dla ostatniego)', () => {
+    const s = statystykiCrm(leady, oferty, 'wszystko', now, [
+      { lead_id: 'b', zamowiono_at: '2026-11-01T12:00:00', kwota: null },
+      { lead_id: 'b', zamowiono_at: '2026-11-11T10:00:00', kwota: null },
+    ])
+    expect(s.kpi.zamowili).toEqual({ n: 2, suma: 3000 })
   })
 })

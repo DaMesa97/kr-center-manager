@@ -20,6 +20,7 @@ import type {
   CrmSkrzynka,
   CrmSprawdzenieSkrzynek,
   CrmUstawienie,
+  CrmZamowienieKlienta,
   CrmZasada,
   CrmZdarzenie,
 } from '../types/crm'
@@ -306,6 +307,53 @@ export async function oznaczWynik(
   // pozostałe błędy serwer zwraca jako wyjątki po polsku (brak powodu, notatka przy „inne”, oferta innego klienta) — pokazujemy wprost
   if (error) return { kind: 'other', message: error.message || 'Nie udało się zapisać wyniku' }
   return null
+}
+
+/**
+ * Brief pkt 32 (29.11): kolejne zamówienie u klienta, który już zamówił. Klient „Zamówił” wraca do gry (status
+ * „Ma ofertę”), a poprzednie zamówienie zostaje w crm.zamowienia_klienta i w statystykach (inaczej niż „Cofnij »Zamówił«”).
+ */
+export async function noweZamowienie(leadId: string, notatka?: string | null): Promise<CrmError | null> {
+  const { error } = await crm().rpc('nowe_zamowienie', { p_lead_id: leadId, p_notatka: notatka?.trim() || null })
+  if (error && error.code === 'PGRST202') {
+    return { kind: 'other', message: '„Nowe zamówienie” czeka jeszcze na aktualizację bazy CRM — spróbuj za chwilę.' }
+  }
+  // wyjątki serwera są po polsku (np. „Klient nie ma jeszcze zamówienia – zwykła nowa oferta wystarczy”)
+  if (error) return { kind: 'other', message: error.message || 'Nie udało się zapisać nowego zamówienia' }
+  return null
+}
+
+/**
+ * Zamówienia klienta (widok crm.zamowienia_klienta, brief pkt 32): jedno zdarzenie „wygrany” = jedno zamówienie,
+ * bez cofniętych. Bez `leadId` — wszystkie (statystyki), wtedy z autorem zamówienia (kto) z crm.zdarzenia.
+ */
+export async function fetchZamowieniaKlienta(leadId?: string): Promise<Result<CrmZamowienieKlienta[]>> {
+  const { data, error } = await fetchAllPages<CrmZamowienieKlienta>(
+    (from, to) => {
+      let q = crm().from('zamowienia_klienta').select('lead_id, zdarzenie_id, zamowiono_at, kwota, zrodlo, bl_id, oferta_id, opis')
+      if (leadId) q = q.eq('lead_id', leadId)
+      return q.order('zamowiono_at', { ascending: false }).order('zdarzenie_id', { ascending: false }).range(from, to)
+    },
+    { max: 10000 },
+  )
+  if (error) {
+    // widoku nie ma jeszcze w bazie — karta i statystyki działają jak przed 29.11
+    if (error.code === 'PGRST205' || error.code === '42P01') return { data: [], error: null }
+    return { data: [], error: crmErrorFrom(error) }
+  }
+  const rows: CrmZamowienieKlienta[] = (data ?? []).map((r) => ({ ...r, kwota: r.kwota == null ? null : Number(r.kwota) }))
+  if (!leadId && rows.length) {
+    // autor zamówienia (statystyki „kto zamknął”) — widok go nie ma, bierzemy z samych zdarzeń „wygrany”
+    const kto = await fetchAllPages<{ id: number; kto: string | null }>(
+      (from, to) => crm().from('zdarzenia').select('id, kto').eq('typ', 'wygrany').order('id').range(from, to),
+      { max: 10000 },
+    )
+    if (!kto.error) {
+      const m = new Map(kto.data.map((z) => [Number(z.id), z.kto]))
+      for (const r of rows) r.kto = m.get(Number(r.zdarzenie_id)) ?? null
+    }
+  }
+  return { data: rows, error: null }
 }
 
 /**

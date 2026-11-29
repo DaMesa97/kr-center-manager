@@ -211,6 +211,16 @@
 .crm-k3-oferty { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .crm-k3-oferta { border: 1px solid var(--crm-line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
 .crm-k3-oferta--old { opacity: 0.8; }
+/* brief pkt 32: kolejne zamówienie — przycisk przy ofertach, sekcja „Zamówienia”, podpowiedź nad „Co teraz” */
+.crm-k3-nowe-zam-btn { margin-left: auto; }
+.crm-k3-zam-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.crm-k3-zam { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--crm-line2); font-size: 0.86rem; }
+.crm-k3-zam:first-child { border-top: none; }
+.crm-k3-zam b { text-align: right; font-variant-numeric: tabular-nums; }
+.crm-k3-zam-suma { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding-top: 8px; border-top: 1px solid var(--crm-line); font-size: 0.86rem; }
+.crm-k3-zam-suma b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.crm-k3-zam-suma .crm-muted { flex-basis: 100%; font-size: 0.78rem; }
+.crm-k3-nowe-zam { justify-content: space-between; }
 .crm-k3-oferta-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.84rem; }
 .crm-k3-oferta-tytul { all: unset; cursor: pointer; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 0.9rem; }
 .crm-k3-oferta-tytul:hover { text-decoration: underline; }

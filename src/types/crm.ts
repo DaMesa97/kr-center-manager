@@ -409,6 +409,21 @@ export type CrmZdarzenie = {
   created_at: string
 }
 
+/** Zamówienie klienta (widok crm.zamowienia_klienta, brief pkt 32, 29.11): zdarzenie „wygrany” bez cofniętych. */
+export type CrmZamowienieKlienta = {
+  lead_id: string
+  zdarzenie_id: number
+  zamowiono_at: string
+  /** null = kwota nieznana (stare ręczne „Zamówił” bez oferty) */
+  kwota: number | null
+  zrodlo: 'baselinker' | 'recznie'
+  bl_id: number | null
+  oferta_id: string | null
+  opis: string | null
+  /** autor (tylko przy pobieraniu wszystkich — statystyki); null = system */
+  kto?: string | null
+}
+
 export const CRM_OFERTA_STATUS: Record<string, { label: string; cls: string }> = {
   do_sprawdzenia: { label: 'Do sprawdzenia', cls: 'crm-status--todo' },
   przelicz: { label: 'Liczy się', cls: 'crm-status--working' },
@@ -447,6 +462,7 @@ export const CRM_ZDARZENIE_LABEL: Record<string, string> = {
   wygrany: 'Zamówił',
   przegrany: 'Przegrany',
   przywrocony: 'Przywrócono do gry',
+  nowe_zamowienie: 'Nowe zamówienie',
   wartosc_zmieniona: 'Zmieniono wartość klienta',
   oferta_nazwa: 'Tytuł oferty',
   brak_kandydatow: 'Brak pasującego produktu w cenniku',
@@ -509,6 +525,12 @@ export function zdarzenieLabel(typ: string, dane: Record<string, unknown> | null
     const skad = typeof dane?.zrodlo === 'string' && dane.zrodlo ? dane.zrodlo : null
     const pop = typeof dane?.poprzedni_powod === 'string' && dane.poprzedni_powod ? CRM_WYNIK_POWOD[dane.poprzedni_powod] ?? dane.poprzedni_powod : null
     return `↺ Przywrócono do gry${skad ? ` (${skad})` : ''}${pop ? ` · wcześniej: ${pop}` : ''}`
+  }
+  // brief pkt 32: klient, który już zamówił, wraca z kolejnym zamówieniem (poprzednie zostaje policzone)
+  if (typ === 'nowe_zamowienie') {
+    const n = typeof dane?.zamowien_dotad === 'number' ? dane.zamowien_dotad : null
+    const notatka = typeof dane?.notatka === 'string' && dane.notatka ? ` — ${dane.notatka}` : ''
+    return `Nowe zamówienie${n ? ` (dotąd zamówień: ${n})` : ''}${notatka}`
   }
   if (typ === 'przegrany_automatycznie' && typeof dane?.powod === 'string') {
     return `Przegrany automatycznie: ${CRM_WYNIK_POWOD[dane.powod] ?? dane.powod} (30 dni bez kontaktu)`
