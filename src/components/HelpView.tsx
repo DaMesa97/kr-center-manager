@@ -25,6 +25,12 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie',
     body: (
       <>
+        <h4>Wersja 1.1.19: WZ reklamacyjny do zleceń drzwi wewnętrznych</h4>
+        <ul>
+          <li><b>Zamówienia → Drzwi wewnętrzne → zlecenie</b>: nowa sekcja „WZ reklamacyjne” i przycisk „Nowy WZ reklamacyjny”. Zaznaczasz pozycje zlecenia z Optimy, które idą na WZ, i ilość (maksymalnie tyle, ile w zleceniu), wybierasz powód reklamacji i magazyn (domyślnie Magazyn 1, przy zleceniach MR Profil — magazyn MR). Towar schodzi z magazynu; kartoteki „na zamówienie” są na dokumencie bez zdejmowania stanu. Anulowanie oddaje towar na magazyn.</li>
+          <li><b>Dokument dla klienta</b>: po wystawieniu pobiera się PDF z logo i danymi KR Center, danymi odbiorcy z Optimy, numerem zamówienia, powodem i pozycjami (miejsce na podpisy). Logo wgrywa się w Ustawienia → Dane firmy.</li>
+          <li><b>Statystyki → Drzwi wewnętrzne</b>: na dole sekcja „Reklamacje”: liczba WZ i sztuk, % zleceń z reklamacją, ile dni po wydaniu klient reklamuje, wykres miesięczny oraz podział wg powodu, rodzaju elementu, modelu, koloru, klienta i najczęściej reklamowanych pozycji.</li>
+        </ul>
         <h4>Wersja 1.1.18: CRM — tryb próbny ofert bez obsługi</h4>
         <ul>
           <li><b>CRM — tryb próbny</b>: przy każdej nowej ofercie system zapisuje, czy wysłałby ją sam (pewny dobór, koszyk zgodny co do grosza, nic do sprawdzenia, znany e-mail, kwota do 20 000 zł). <b>Nic nie wysyła</b> — pracujesz jak dotąd. W Statystykach CRM, na dole, tabela „Tryb próbny: oferty bez obsługi” pokazuje dla każdego rodzaju drzwi, ile razy system miał rację (wysłałeś jego wersję bez poprawek), ile się pomylił i dlaczego się wstrzymywał. Na tej podstawie zdecydujemy, od jakich drzwi włączyć automat.</li>
