@@ -67,3 +67,31 @@ describe('crm-oferta: kandydaci dla modeli Bastion', () => {
     expect(wzorProduktu('Drzwi Otto 49 w systemie Alu')).toBe('otto 49')
   })
 })
+
+// 30.11 (Tymek, Oleksy: „już ci nawet link do produktu wysłałem a ty dalej go nie widzisz”): analiza = „wewnetrzne”, odpowiedź handlowca
+// = prawdziwy link ze sklepu (slug ≠ slug z nazwy) albo „Bastion z lacobelem czarnym L-03”. Kandydaci byli wyłącznie z „Drzwi wewnętrzne …”.
+describe('crm-oferta: Bastion wskazany przy analizie „drzwi wewnętrzne”', () => {
+  const l03 = { id: 48865, nazwa: nazwaB('L-03'), cena: 2600, permalink: 'https://podrzwi.pl/produkt/drzwi-wewnatrzklatkowe-bastion-l-03/' }
+  const lista = [
+    ...produkty, l03,
+    { id: 9101, nazwa: 'Drzwi wewnętrzne akustyczne Bastion Interior STD-01', cena: 1500 },
+    { id: 9102, nazwa: 'Drzwi wewnętrzne bezprzylgowe Lucano', cena: 900 },
+    { id: 9103, nazwa: '⭐️Dostępne od ręki!⭐️ Drzwi wewnętrzne Savino', cena: 700 },
+  ]
+  const wew = (extra: Record<string, unknown>) =>
+    ({ kategoria: 'wewnetrzne', dane: { model: '' }, potrzeba: 'Klientka chce 2 drzwi wewnętrzne (80 i 90) z czarnym lacobelem, dąb Halifax', ...extra }) as never
+  it('prawdziwy link ze sklepu wskazuje produkt (slug z permalinku, nie z nazwy)', () => {
+    const a = wew({ odpowiedzi_handlowca: 'Jaki produkt? → https://podrzwi.pl/produkt/drzwi-wewnatrzklatkowe-bastion-l-03/' })
+    expect(kandydaci(lista, a)[0].id).toBe(48865)
+  })
+  it('„Bastion z lacobelem czarnym L-03” bez linku: L-03 na liście, przed drzwiami wewnętrznymi', () => {
+    const ids = kandydaci(lista, wew({ odpowiedzi_handlowca: 'Jaki produkt? → Bastion z lacobelem czarnym L-03' })).map((p) => p.id)
+    expect(ids[0]).toBe(48865)
+    expect(ids.some((id) => id > 9100)).toBe(true)
+  })
+  it('„Bastion Interior” dalej szuka wśród drzwi wewnętrznych', () => {
+    const ids = kandydaci(lista, wew({ odpowiedzi_handlowca: 'Bastion Interior STD-01' })).map((p) => p.id)
+    expect(ids[0]).toBe(9101)
+    expect(ids).not.toContain(48865)
+  })
+})

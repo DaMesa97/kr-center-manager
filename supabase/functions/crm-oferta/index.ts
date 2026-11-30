@@ -227,10 +227,10 @@ ${notatka.slice(0, 6000)}`
   const trybPoprawki = poprawkaTekst.length > 0 && (maPozycje || (!!o.product_id && Object.keys(o.wybory ?? {}).length > 0))
 
   // produkty do prefiltra: opublikowane drzwi
-  const { data: listaDb, error: eL } = await db.from('produkty').select('id, nazwa, cena, kategorie_nazwy').eq('status', 'publish').ilike('nazwa', '%drzwi%').limit(5000)
+  const { data: listaDb, error: eL } = await db.from('produkty').select('id, nazwa, cena, kategorie_nazwy, permalink').eq('status', 'publish').ilike('nazwa', '%drzwi%').limit(5000)
   if (eL) throw new Error('Cennik: ' + eL.message)
   // kategoria „Konfigurator” (168 produktów, od 14.11) to osobny konfigurator sklepu bez opcji Barn2 – nie da się ich policzyć ani dodać do koszyka
-  const lista = ((listaDb ?? []) as { id: number; nazwa: string; cena: number | null; kategorie_nazwy: string[] | null }[]).filter((p) => !(p.kategorie_nazwy ?? []).includes('Konfigurator'))
+  const lista = ((listaDb ?? []) as { id: number; nazwa: string; cena: number | null; kategorie_nazwy: string[] | null; permalink: string | null }[]).filter((p) => !(p.kategorie_nazwy ?? []).includes('Konfigurator'))
   if (!lista.length) throw new Error('Cennik jest pusty: uruchom import (kalkulator/wgraj_cennik.py)')
   // 27.11: w poprawce kandydaci szukają też po jej treści („w pozycji 1 zabrakło pochwytu w Otto 49”) — dotąd lista była tylko
   // z rozmowy, więc AI pisało „na liście nie ma Otto 49 z pochwytem” i poprawka nic nie zmieniała

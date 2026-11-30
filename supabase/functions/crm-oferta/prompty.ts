@@ -163,7 +163,7 @@ export function opisDostawy(d: Dostawa): string {
   return d.rodzaj === 'kurier' ? `Dostawa kurierem: ${d.koszt.toFixed(2)} zł` : 'Odbiór osobisty: bez dopłaty'
 }
 
-type Kandydat = { id: number; nazwa: string; cena: number | null }
+type Kandydat = { id: number; nazwa: string; cena: number | null; permalink?: string | null }
 
 export function promptDoboru(analiza: Analiza, kand: Kandydat[], spisy: string, zasady: string[] = []) {
   const zasadyTekst = zasady.length
@@ -316,7 +316,13 @@ function wskazaneProdukty(produkty: Kandydat[], tekst: string): Kandydat[] {
   const ids = new Set([...tekst.matchAll(ID_PRODUKTU)].map((m) => Number(m[1])))
   const slugi = new Set([...tekst.matchAll(LINK_PRODUKTU)].map((m) => m[1].toLowerCase().replace(/-\d+$/, '')))
   if (!ids.size && !slugi.size) return []
-  return produkty.filter((p) => ids.has(p.id) || (slugi.size > 0 && slugi.has(slugProduktu(p.nazwa))))
+  // 30.11 (Tymek, Oleksy: „już ci nawet link do produktu wysłałem a ty dalej go nie widzisz”): slug w sklepie to NIE slug z nazwy —
+  // „Drzwi wewnątrzklatkowe drewniane Bastion L-03 akustyczne…” ma adres /produkt/drzwi-wewnatrzklatkowe-bastion-l-03/. Porównujemy z permalinkiem.
+  const slugLinku = (p: Kandydat) => {
+    const m = String(p.permalink ?? '').toLowerCase().match(/\/produkt\/([a-z0-9-]+)\/?/)
+    return m ? m[1].replace(/-\d+$/, '') : null
+  }
+  return produkty.filter((p) => ids.has(p.id) || (slugi.size > 0 && (slugi.has(slugProduktu(p.nazwa)) || slugi.has(slugLinku(p) ?? ''))))
 }
 
 /** Wzór drzwi z nazwy produktu: „otto 49”, „libre 31”, „otto 42b”, „g-05” (Titan), „a-104” (Bastion); null, gdy nazwa nie ma wzoru. */
@@ -400,7 +406,19 @@ function kandydaciWgOpisu(produkty: Kandydat[], analiza: Analiza, limit = 8): Ka
   // 24.11 (Perzanowski): kategoria z analizy ma pierwszeństwo przed słowem „wewnętrzne” w tekście — klient chciał drzwi wejściowe Bastion
   // i „do tego drzwi wewnętrzne z magazynu”, a samo słowo przełączało cały dobór na drzwi wewnętrzne i model nie widział Bastionów.
   const katZewn = kat !== '' && kat !== 'wewnetrzne' && kat !== 'nieznana' && kat !== 'inne'
-  if (kat === 'wewnetrzne' || (!katZewn && !linie.length && /wewn[eę]trzn/.test(tekst) && !/zewn[eę]trzn/.test(tekst))) return kandydaciWewnetrzne(produkty, analiza, tekst, limit)
+  // 30.11 (Oleksy): analiza dała „wewnetrzne” („2 drzwi wewnętrzne 80 i 90”), a handlowiec odpowiedział „Bastion z lacobelem L-03”
+  // / „drzwi wejściowe do mieszkań bastion” — kandydaci byli wtedy wyłącznie z „Drzwi wewnętrzne …” i Bastion L-03 nie miał szans.
+  // Wprost wymieniony Bastion / Titan / „wewnątrzklatkowe” (bez „Interior”) daje listę mieszaną: najpierw drzwi do mieszkania, potem wewnętrzne.
+  const wewnatrzklatkowe = /wewn[aą]trzklatk/.test(tekst)
+  const sygnalZewn = (linie.includes('bastion') || linie.includes('titan') || wewnatrzklatkowe) && !/\binterior\b/.test(tekst)
+  if (kat === 'wewnetrzne' && sygnalZewn) {
+    const zew = kandydaciWgOpisu(produkty, { ...analiza, kategoria: linie.includes('titan') && !linie.includes('bastion') ? 'titan' : 'bastion' }, limit)
+    const wew = kandydaciWewnetrzne(produkty, analiza, tekst, limit)
+    const ids = new Set(zew.map((p) => p.id))
+    return [...zew.slice(0, Math.ceil(limit * 0.75)), ...wew.filter((p) => !ids.has(p.id))].slice(0, limit)
+  }
+  if (kat === 'wewnetrzne' || (!katZewn && !linie.length && !wewnatrzklatkowe && /wewn[eę]trzn/.test(tekst) && !/zewn[eę]trzn/.test(tekst))) return kandydaciWewnetrzne(produkty, analiza, tekst, limit)
+  if (wewnatrzklatkowe && !linie.length) linie.push('bastion', 'titan')
   // „rc2” przy Titanie/Bastionie to klasa antywłamaniowa drzwi do mieszkania, nie system Alu extra RC2; „drewnian” to ościeżnica Bastiona
   if (linie.includes('titan') || linie.includes('bastion')) linie = linie.filter((l) => l === 'titan' || l === 'bastion' || maSlowo(l))
   // „alu” zawiera się w „alu extra”, a „alu extra” w „alu extra rc2”: zostaje najbardziej szczegółowa z wymienionych linii Alu
