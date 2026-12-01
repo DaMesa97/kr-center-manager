@@ -30,7 +30,7 @@
 import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
 import { Imap, type Folder, parsujNaglowki, parsujDate } from './imap.ts'
 import { polaczTls } from './imap_deno.ts'
-import { parsujWiadomosc, usunCytaty, wyciagnijZalacznik, type Zalacznik } from './mime.ts'
+import { parsujWiadomosc, usunCytaty, wyciagnijZalacznik, zalacznikiZeStruktury, zdekodujCzesc, type Zalacznik } from './mime.ts'
 import { wyslijSmtp } from './smtp.ts'
 
 const JSON_H = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
@@ -860,6 +860,25 @@ async function zalacznik(db: SupabaseClient, body: Record<string, unknown>) {
     await imap.powitanie()
     await imap.login(s.login, haslo)
     await imap.wybierz(m.kierunek === 'wychodzacy' ? s.folder_wyslane : s.folder_odebrane)
+    // 01.12 (546 „CPU Time exceeded” przy 25013.jpg z maila wielu MB): najpierw sama budowa maila (BODYSTRUCTURE) i pobranie
+    // tylko tej jednej części. Całą wiadomość ściągamy jak dawniej tylko, gdy serwer nie poda struktury albo nazwa/typ
+    // załącznika nr w strukturze nie zgadza się z tym, co zapisaliśmy przy imporcie.
+    const st = await imap.struktura(Number(m.uid)).catch((e) => { console.error('BODYSTRUCTURE:', e instanceof Error ? e.message : e); return null })
+    if (st) {
+      if (m.message_id && st.message_id && st.message_id !== String(m.message_id).trim()) return { ok: false, blad: 'Skrzynka zmieniła numerację maili — otwórz ten załącznik w poczcie' }
+      const kand = zalacznikiZeStruktury(st.korzen)[nr]
+      if (kand && kand.nazwa === z.nazwa && kand.typ === z.typ) {
+        if (kand.rozmiar > MAKS_ZALACZNIK) return { ok: false, blad: 'Załącznik większy niż 25 MB — otwórz go w poczcie' }
+        const surowa = await imap.czesc(Number(m.uid), kand.sciezka)
+        const bajty = surowa ? zdekodujCzesc(surowa, kand.cte) : null
+        if (bajty && bajty.length > 0) {
+          const { error } = await db.storage.from(BUCKET_ZAL).upload(sciezka, bajty, { contentType: kand.typ || 'application/octet-stream', upsert: true })
+          if (error) return { ok: false, blad: 'Nie zapisano załącznika: ' + error.message }
+          return (await wynik()) ?? { ok: false, blad: 'Nie utworzono linku do załącznika' }
+        }
+      }
+      console.warn(`zalacznik: struktura nie pasuje (mail ${m.id}, nr ${nr}) — pobieram całą wiadomość`)
+    }
     const w = await imap.wiadomosc(Number(m.uid), MAKS_WIADOMOSC)
     if (!w) return { ok: false, blad: 'Tego maila nie ma już w skrzynce (usunięty albo przeniesiony) — załącznika nie da się pobrać' }
     const mid = (parsujNaglowki(w.naglowki)['message-id'] ?? '').trim()

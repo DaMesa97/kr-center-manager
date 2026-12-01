@@ -35,6 +35,19 @@ export type Wiadomosc = {
   internaldate: Date | null
 }
 
+/** Węzeł BODYSTRUCTURE. `ct`/`cd` odtworzone jak nagłówki Content-Type / Content-Disposition (rozbiera je mime.ts tak
+ *  samo jak przy całej wiadomości). `sciezka` = numer części do BODY[…] ('' tylko dla multipart w korzeniu). */
+export type WezelStruktury = {
+  sciezka: string
+  ct: string
+  cd: string
+  cte: string
+  rozmiar: number
+  dzieci?: WezelStruktury[]
+  wiadomosc?: WezelStruktury
+}
+export type StrukturaWiadomosci = { uid: number; message_id: string; rozmiar: number; korzen: WezelStruktury }
+
 type Odpowiedz = { status: 'OK' | 'NO' | 'BAD'; tekst: string; linie: Czesc[][] }
 /** Jedna linia odpowiedzi serwera: naprzemiennie tekst i literały. */
 type Czesc = { tekst: string } | { literal: Uint8Array }
@@ -51,6 +64,10 @@ function bajtyNaLancuch(b: Uint8Array): string {
 export class Imap {
   private p: Polaczenie
   private bufor: Uint8Array = new Uint8Array(0)
+  /** Nieprzeczytane dane to bufor[pocz, kon); CRLF przed `skan` już sprawdzony. */
+  private pocz = 0
+  private kon = 0
+  private skan = 0
   private licznik = 0
   private limitMs: number
   dziennik: string[] = []
@@ -166,6 +183,42 @@ export class Imap {
     return null
   }
 
+  /** 01.12: budowa wiadomości (BODYSTRUCTURE) i Message-ID — bez ściągania treści. null, gdy UID nie istnieje albo serwer
+   *  nie umie BODYSTRUCTURE (wtedy wołający pobiera całość jak dawniej). */
+  async struktura(uid: number): Promise<StrukturaWiadomosci | null> {
+    const r = await this.komenda(`UID FETCH ${uid} (UID RFC822.SIZE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])`)
+    if (r.status !== 'OK') return null
+    for (const linia of r.linie) {
+      const tok = tokenizuj(linia)
+      if (tok.length < 4 || tok[0] !== '*' || String(tok[2]).toUpperCase() !== 'FETCH' || !Array.isArray(tok[3])) continue
+      const lista = tok[3] as Token[]
+      const p = polaFetch(lista)
+      if (p.uid !== uid) continue
+      const i = lista.findIndex((t) => typeof t === 'string' && t.toUpperCase() === 'BODYSTRUCTURE')
+      const bs = i >= 0 ? lista[i + 1] : null
+      if (!Array.isArray(bs)) return null
+      const h = parsujNaglowki(jakoTekst(p.sekcje['HEADER.FIELDS']))
+      return { uid, message_id: (h['message-id'] ?? '').trim(), rozmiar: p.rozmiar, korzen: wezelStruktury(bs, '', true) }
+    }
+    return null
+  }
+
+  /** Surowa treść jednej części MIME (BODY.PEEK[sciezka], jeszcze w kodowaniu transportowym). null, gdy jej nie ma. */
+  async czesc(uid: number, sciezka: string): Promise<Uint8Array | null> {
+    if (!/^\d+(\.\d+)*$/.test(sciezka)) throw new Error('Zła ścieżka części: ' + sciezka)
+    const r = await this.komenda(`UID FETCH ${uid} (UID BODY.PEEK[${sciezka}])`)
+    if (r.status !== 'OK') return null
+    for (const linia of r.linie) {
+      const tok = tokenizuj(linia)
+      if (tok.length < 4 || tok[0] !== '*' || String(tok[2]).toUpperCase() !== 'FETCH' || !Array.isArray(tok[3])) continue
+      const p = polaFetch(tok[3] as Token[])
+      if (p.uid !== uid) continue
+      const w = p.sekcje[sciezka]
+      return w === null || w === undefined ? null : jakoBajty(w)
+    }
+    return null
+  }
+
   async wyloguj(): Promise<void> {
     try { await this.komenda('LOGOUT') } catch { /* serwer mógł już zamknąć */ }
     try { this.p.zamknij() } catch { /* ignoruj */ }
@@ -225,32 +278,59 @@ export class Imap {
     }
   }
 
+  // 01.12 (546 „CPU Time exceeded” przy załączniku z maila kilku MB): bufor był sklejany od nowa przy każdej porcji z gniazda
+  // (porcje TLS ~16 KB → dla 10 MB setki kopii po kilka MB, O(n²)), a CRLF szukany od początku bufora. Teraz bufor ma
+  // zapas pojemności (podwajany), czytamy od przesunięcia `pocz`, a CRLF szukamy tylko w nowych bajtach (`skan`).
   private async czytajDoCRLF(): Promise<string> {
     for (;;) {
-      const i = indeksCRLF(this.bufor)
-      if (i >= 0) {
-        const linia = bajtyNaLancuch(this.bufor.subarray(0, i))
-        this.bufor = this.bufor.subarray(i + 2)
-        return linia
+      for (let i = Math.max(this.skan, this.pocz); i + 1 < this.kon; i++) {
+        if (this.bufor[i] === 13 && this.bufor[i + 1] === 10) {
+          const linia = bajtyNaLancuch(this.bufor.subarray(this.pocz, i))
+          this.pocz = i + 2
+          this.skan = this.pocz
+          return linia
+        }
       }
+      this.skan = Math.max(this.pocz, this.kon - 1)
       await this.dolacz()
     }
   }
 
   private async czytajBajty(n: number): Promise<Uint8Array> {
-    while (this.bufor.length < n) await this.dolacz()
-    const out = this.bufor.slice(0, n)
-    this.bufor = this.bufor.subarray(n)
+    if (this.kon - this.pocz < n) this.zapewnijMiejsce(n - (this.kon - this.pocz) + 64 * 1024, true)
+    while (this.kon - this.pocz < n) await this.dolacz()
+    const out = this.bufor.slice(this.pocz, this.pocz + n)
+    this.pocz += n
+    this.skan = this.pocz
     return out
+  }
+
+  /** Miejsce na `ile` kolejnych bajtów za `kon`: przesuwa nieprzeczytane dane na początek albo podwaja bufor. */
+  private zapewnijMiejsce(ile: number, dokladnie = false): void {
+    if (this.kon + ile <= this.bufor.length) return
+    const dane = this.kon - this.pocz
+    // po przesunięciu zostaje co najmniej pół bufora wolne → kopiowanie amortyzuje się do O(1) na bajt
+    if (2 * (dane + ile) <= this.bufor.length) {
+      this.bufor.copyWithin(0, this.pocz, this.kon)
+    } else {
+      // literał o znanej długości (czytajBajty): od razu dokładny rozmiar, bez podwajania (mail 40 MB nie zajmie 80 MB)
+      let poj = dokladnie ? dane + ile : Math.max(this.bufor.length, 64 * 1024)
+      while (poj < 2 * (dane + ile) && !dokladnie) poj *= 2
+      const nowy = new Uint8Array(poj)
+      nowy.set(this.bufor.subarray(this.pocz, this.kon))
+      this.bufor = nowy
+    }
+    this.skan = Math.max(0, this.skan - this.pocz)
+    this.pocz = 0
+    this.kon = dane
   }
 
   private async dolacz(): Promise<void> {
     const porcja = await zLimitem(this.p.czytaj(), this.limitMs, 'Serwer poczty nie odpowiada')
     if (!porcja) throw new Error('Serwer poczty zamknął połączenie')
-    const nowy = new Uint8Array(this.bufor.length + porcja.length)
-    nowy.set(this.bufor)
-    nowy.set(porcja, this.bufor.length)
-    this.bufor = nowy
+    this.zapewnijMiejsce(porcja.length)
+    this.bufor.set(porcja, this.kon)
+    this.kon += porcja.length
   }
 }
 
@@ -328,6 +408,56 @@ function polaFetch(lista: Token[]): { uid: number; internaldate: string; rozmiar
   return out
 }
 
+/** BODYSTRUCTURE (RFC 3501 §7.4.2) → drzewo. Numeracja części: dzieci multipart = <ścieżka>.i; ciało wiadomości
+ *  (korzeń albo wnętrze message/rfc822 o ścieżce P) jako pojedyncza część ma numer P.1 (w korzeniu „1”), a jako multipart
+ *  numeruje dzieci P.1, P.2…  */
+function wezelStruktury(t: Token[], sciezka: string, kontener: boolean): WezelStruktury {
+  const dolaczNr = (a: string, i: number) => a ? `${a}.${i}` : String(i)
+  if (Array.isArray(t[0])) {
+    const dzieci: WezelStruktury[] = []
+    let i = 0
+    while (i < t.length && Array.isArray(t[i])) { dzieci.push(wezelStruktury(t[i] as Token[], dolaczNr(sciezka, i + 1), false)); i++ }
+    const podtyp = tekstTokenu(t[i])
+    const ct = naglowekParametrow(`multipart/${podtyp}`, t[i + 1])
+    const cd = Array.isArray(t[i + 2]) ? naglowekParametrow(tekstTokenu((t[i + 2] as Token[])[0]), (t[i + 2] as Token[])[1]) : ''
+    return { sciezka, ct, cd, cte: '7bit', rozmiar: 0, dzieci }
+  }
+  const wlasna = kontener ? dolaczNr(sciezka, 1) : sciezka
+  const typ = `${tekstTokenu(t[0])}/${tekstTokenu(t[1])}`.toLowerCase()
+  let j = 7
+  let wiadomosc: WezelStruktury | undefined
+  if (typ.startsWith('text/')) j = 8
+  else if (typ === 'message/rfc822' && Array.isArray(t[8])) { wiadomosc = wezelStruktury(t[8] as Token[], wlasna, true); j = 10 }
+  const disp = t[j + 1]
+  const cd = Array.isArray(disp) ? naglowekParametrow(tekstTokenu(disp[0]), disp[1]) : ''
+  return {
+    sciezka: wlasna,
+    ct: naglowekParametrow(typ, t[2]),
+    cd,
+    cte: tekstTokenu(t[5]).toLowerCase() || '7bit',
+    rozmiar: Number(tekstTokenu(t[6])) || 0,
+    ...(wiadomosc ? { wiadomosc } : {}),
+  }
+}
+
+function tekstTokenu(t: Token | undefined): string {
+  if (t instanceof Uint8Array) return utf8.decode(t)
+  return typeof t === 'string' ? t : ''
+}
+
+/** („wartość”, ("K" "V" …)) → `wartość; k="V"` — format, który rozumie parsujParametry z mime.ts. */
+function naglowekParametrow(wartosc: string, lista: Token | undefined): string {
+  let s = wartosc
+  if (Array.isArray(lista)) {
+    for (let i = 0; i + 1 < lista.length; i += 2) {
+      const k = tekstTokenu(lista[i]).toLowerCase()
+      if (!k) continue
+      s += `; ${k}="${tekstTokenu(lista[i + 1]).replace(/(["\\])/g, '\\$1')}"`
+    }
+  }
+  return s
+}
+
 function jakoBajty(t: Token | undefined): Uint8Array {
   if (t instanceof Uint8Array) return t
   if (typeof t === 'string') return enc.encode(t)
@@ -337,11 +467,6 @@ function jakoBajty(t: Token | undefined): Uint8Array {
 function jakoTekst(t: Token | undefined): string {
   if (t instanceof Uint8Array) return utf8.decode(t)
   return typeof t === 'string' ? t : ''
-}
-
-function indeksCRLF(b: Uint8Array): number {
-  for (let i = 0; i + 1 < b.length; i++) if (b[i] === 13 && b[i + 1] === 10) return i
-  return -1
 }
 
 function zLimitem<T>(p: Promise<T>, ms: number, opis: string): Promise<T> {

@@ -5,7 +5,7 @@
 // Wyjście: tekst do analizy (text/plain, a gdy go nie ma: HTML zamieniony na tekst), lista załączników
 // (nazwa, typ, rozmiar) i flaga, czy ciało było ucięte.
 
-import { dekodujSlowa, parsujNaglowki } from './imap.ts'
+import { dekodujSlowa, parsujNaglowki, type WezelStruktury } from './imap.ts'
 
 export type Zalacznik = { nazwa: string; typ: string; rozmiar: number }
 export type TrescMaila = { tekst: string; html: string; zalaczniki: Zalacznik[]; ucieta: boolean }
@@ -26,7 +26,7 @@ export function parsujWiadomosc(naglowkiSurowe: string, cialo: Uint8Array, uciet
   return { tekst: tekst || htmlNaTekst(html), html, zalaczniki: out.zalaczniki, ucieta }
 }
 
-type Zbior = { teksty: string[]; htmle: string[]; zalaczniki: Zalacznik[]; surowe?: Array<{ cialo: string; cte: string }> }
+type Zbior = { teksty: string[]; htmle: string[]; zalaczniki: Zalacznik[]; surowe?: Array<{ cialo: string; cte: string }>; bezTekstu?: boolean }
 
 function rozbierz(h: Record<string, string>, cialo: string, out: Zbior, glebokosc: number) {
   if (glebokosc > 10) return
@@ -56,6 +56,7 @@ function rozbierz(h: Record<string, string>, cialo: string, out: Zbior, glebokos
     out.surowe?.push({ cialo, cte })
     return
   }
+  if (out.bezTekstu) return   // wycinanie załącznika: treści nie dekodujemy (01.12, CPU)
   const tekst = dekodujTekst(cialo, cte, ct.parametry['charset'])
   if (typ === 'text/html') out.htmle.push(tekst)
   else out.teksty.push(tekst)
@@ -66,7 +67,7 @@ function rozbierz(h: Record<string, string>, cialo: string, out: Zbior, glebokos
  * załączników w CRM pobiera wiadomość ze skrzynki na żądanie). null, gdy nie ma takiego numeru.
  */
 export function wyciagnijZalacznik(naglowkiSurowe: string, cialo: Uint8Array, nr: number): { nazwa: string; typ: string; bajty: Uint8Array } | null {
-  const out: Zbior = { teksty: [], htmle: [], zalaczniki: [], surowe: [] }
+  const out: Zbior = { teksty: [], htmle: [], zalaczniki: [], surowe: [], bezTekstu: true }
   rozbierz(parsujNaglowki(naglowkiSurowe), bajtyNaLancuch(cialo), out, 0)
   const z = out.zalaczniki[nr]
   const sur = out.surowe?.[nr]
@@ -74,22 +75,84 @@ export function wyciagnijZalacznik(naglowkiSurowe: string, cialo: Uint8Array, nr
   return { nazwa: z.nazwa, typ: z.typ || 'application/octet-stream', bajty: dekodujTransport(sur.cialo, sur.cte) }
 }
 
-/** Części między liniami „--granica”; ignoruje preambułę i epilog. */
-export function czesciMultipart(cialo: string, granica: string): string[] {
-  const linie = cialo.split(/\r?\n/)
-  const out: string[] = []
-  let biezaca: string[] | null = null
-  for (const l of linie) {
-    if (l === '--' + granica || l === '--' + granica + '--' || l.startsWith('--' + granica + '--')) {
-      if (biezaca) out.push(biezaca.join('\r\n'))
-      biezaca = l.startsWith('--' + granica + '--') ? null : []
-      if (l.startsWith('--' + granica + '--')) break
-      continue
+export type ZalacznikWStrukturze = Zalacznik & { sciezka: string; cte: string }
+
+/**
+ * 01.12: lista załączników z BODYSTRUCTURE (bez pobierania treści) — te same reguły i ta sama kolejność co rozbierz(),
+ * żeby nr z crm.maile.zalaczniki wskazywał tę samą część. Pozwala ściągnąć ze skrzynki tylko BODY.PEEK[sciezka].
+ * rozmiar = przybliżony rozmiar po zdekodowaniu (base64 × 3/4).
+ */
+export function zalacznikiZeStruktury(korzen: WezelStruktury): ZalacznikWStrukturze[] {
+  const out: ZalacznikWStrukturze[] = []
+  const przejdz = (w: WezelStruktury, glebokosc: number) => {
+    if (glebokosc > 10) return
+    const ct = parsujParametry(w.ct || 'text/plain; charset=us-ascii')
+    const typ = ct.wartosc.toLowerCase()
+    const cd = parsujParametry(w.cd)
+    const nazwaPliku = nazwaZalacznika(cd.parametry, ct.parametry)
+    if (typ.startsWith('multipart/')) {
+      if (!ct.parametry['boundary']) return   // rozbierz traktuje to jak tekst
+      for (const d of w.dzieci ?? []) przejdz(d, glebokosc + 1)
+      return
     }
-    if (biezaca) biezaca.push(l)
+    if (typ === 'message/rfc822' && cd.wartosc.toLowerCase() !== 'attachment') {
+      if (w.wiadomosc) przejdz(w.wiadomosc, glebokosc + 1)
+      return
+    }
+    const zalacznik = cd.wartosc.toLowerCase() === 'attachment' || (!!nazwaPliku && !typ.startsWith('text/')) || (!typ.startsWith('text/') && typ !== '')
+    if (!zalacznik) return
+    out.push({
+      nazwa: nazwaPliku || (typ.startsWith('image/') ? 'obraz' : 'plik'),
+      typ,
+      rozmiar: w.cte === 'base64' ? Math.floor(w.rozmiar * 3 / 4) : w.rozmiar,
+      sciezka: w.sciezka || '1',
+      cte: w.cte,
+    })
   }
-  if (biezaca && biezaca.length) out.push(biezaca.join('\r\n'))   // ucięte ciało bez granicy końcowej
+  przejdz(korzen, 0)
   return out
+}
+
+/** Surowa część z BODY.PEEK[…] → bajty pliku (zdjęte kodowanie transportowe). */
+export function zdekodujCzesc(surowa: Uint8Array, cte: string): Uint8Array {
+  return dekodujTransport(bajtyNaLancuch(surowa), cte.trim().toLowerCase())
+}
+
+/** Części między liniami „--granica”; ignoruje preambułę i epilog.
+ *  01.12: liniowe szukanie granicy (indexOf) zamiast dzielenia całego ciała na linie i sklejania z powrotem — przy mailu
+ *  kilku MB to były setki tysięcy łańcuchów. Wynik jak dawniej: końce linii w części zawsze CRLF. */
+export function czesciMultipart(cialo: string, granica: string): string[] {
+  const znak = '--' + granica
+  const out: string[] = []
+  let otwarta = -1   // początek treści bieżącej części (za linią granicy)
+  let od = 0
+  for (;;) {
+    const p = cialo.indexOf(znak, od)
+    if (p < 0) break
+    od = p + znak.length
+    if (p > 0 && cialo[p - 1] !== '\n') continue   // granica tylko na początku linii
+    const zamykajaca = cialo.startsWith('--', od)
+    let kl = od   // koniec linii granicy (indeks znaku \n albo długość ciała)
+    if (!zamykajaca) {
+      // linia musi być dokładnie „--granica” (dawne porównanie l === '--' + granica po podziale na \r?\n)
+      if (cialo[kl] === '\r') kl++
+      if (kl < cialo.length && cialo[kl] !== '\n') continue
+    }
+    if (otwarta >= 0) {
+      let k = p - 1   // \n przed granicą
+      if (k > otwarta && cialo[k - 1] === '\r') k--
+      out.push(naCRLF(cialo.slice(otwarta, Math.max(otwarta, k))))
+    }
+    if (zamykajaca) return out
+    otwarta = kl + 1
+    od = otwarta
+  }
+  if (otwarta >= 0 && otwarta <= cialo.length) out.push(naCRLF(cialo.slice(otwarta).replace(/\r?\n$/, '')))   // ucięte ciało bez granicy końcowej
+  return out
+}
+
+function naCRLF(s: string): string {
+  return /(^|[^\r])\n/.test(s) ? s.replace(/\r?\n/g, '\r\n') : s
 }
 
 function rozdzielNaglowki(czesc: string): [string, string] {
@@ -172,17 +235,8 @@ export function dekodujTekst(cialoLatin1: string, cte: string, zestaw: string | 
   return dekoder(zestaw).decode(bajty).replace(/\r\n/g, '\n')
 }
 
-function dekodujTransport(s: string, cte: string): Uint8Array {
-  if (cte === 'base64') {
-    const czysty = s.replace(/[^A-Za-z0-9+/]/g, '')
-    const pelny = czysty.slice(0, czysty.length - (czysty.length % 4))   // ucięte ciało: odrzuć niepełną czwórkę
-    try {
-      const bin = atob(pelny)
-      const out = new Uint8Array(bin.length)
-      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
-      return out
-    } catch { return new Uint8Array(0) }
-  }
+export function dekodujTransport(s: string, cte: string): Uint8Array {
+  if (cte === 'base64') return zBase64(s)
   if (cte === 'quoted-printable') {
     const bez = s.replace(/=\r?\n/g, '')
     const out: number[] = []
@@ -197,8 +251,44 @@ function dekodujTransport(s: string, cte: string): Uint8Array {
 }
 
 function rozmiarPoDekodowaniu(s: string, cte: string): number {
-  if (cte === 'base64') return Math.floor(s.replace(/[^A-Za-z0-9+/]/g, '').length * 3 / 4)
-  return s.length
+  if (cte !== 'base64') return s.length
+  let n = 0
+  for (let i = 0; i < s.length; i++) if (B64[s.charCodeAt(i)] >= 0) n++
+  return Math.floor(n * 3 / 4)
+}
+
+/** Kod znaku → wartość base64 (‑1 = pomijany: CRLF, spacje, '=' i śmieci). */
+const B64 = (() => {
+  const t = new Int16Array(256).fill(-1)
+  const a = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  for (let i = 0; i < a.length; i++) t[a.charCodeAt(i)] = i
+  return t
+})()
+
+/** Base64 (łańcuch 1 bajt = 1 znak) → bajty, jednym przebiegiem, bez regexu i atob na całości (01.12, CPU).
+ *  01.12: dawniej '=' było wycinane razem ze śmieciami, a „niepełna czwórka” odrzucana — każdy plik o rozmiarze
+ *  niepodzielnym przez 3 tracił 1–2 ostatnie bajty. Teraz końcówka 2/3 znaków daje 1/2 bajty (ucięte ciało też). */
+export function zBase64(s: string): Uint8Array {
+  const out = new Uint8Array(Math.floor(s.length * 3 / 4) + 3)
+  let o = 0
+  let akum = 0
+  let n = 0
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    const v = c < 256 ? B64[c] : -1
+    if (v < 0) continue
+    akum = (akum << 6) | v
+    if (++n === 4) {
+      out[o++] = (akum >> 16) & 0xff
+      out[o++] = (akum >> 8) & 0xff
+      out[o++] = akum & 0xff
+      akum = 0
+      n = 0
+    }
+  }
+  if (n === 2) out[o++] = (akum >> 4) & 0xff
+  else if (n === 3) { out[o++] = (akum >> 10) & 0xff; out[o++] = (akum >> 2) & 0xff }
+  return out.slice(0, o)
 }
 
 const ENCJE: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', laquo: '«', raquo: '»', bdquo: '„', rdquo: '”', ldquo: '“', rsquo: '’', lsquo: '‘', copy: '©', reg: '®', deg: '°', sup2: '²', euro: '€', middot: '·', bull: '•', oacute: 'ó', Oacute: 'Ó' }
