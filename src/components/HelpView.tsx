@@ -25,6 +25,10 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie',
     body: (
       <>
+        <h4>Wersja 1.1.23: poprawka „Coś poszło nie tak” w tabelach</h4>
+        <ul>
+          <li><b>Tabele z kolumnami chowanymi na wąskim ekranie</b> (m.in. historia komponentu, Komponenty, Stany, Alerty, tabele zleceń): przy niektórych szerokościach tabela przełączała się w kółko między widokiem pełnym a złożonym i aplikacja pokazywała „Coś poszło nie tak” (zgłoszenie #172, historia „Karton 2095 z otworem”). Naprawione.</li>
+        </ul>
         <h4>Wersja 1.1.20: WZ reklamacyjny — czytelniejszy dokument dla klienta</h4>
         <ul>
           <li><b>Dokument dla klienta (PDF)</b>: tabela pozycji bez kolumny „Kod” — kod z Optimy powtarzał nazwę i łamał się na kilka linii. Teraz każda pozycja to jedna linia: nazwa, ilość, j.m. i uwagi.</li>
