@@ -25,6 +25,12 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie',
     body: (
       <>
+        <h4>Wersja 1.1.26: Reklamacje — przewoźnicy, łączenie, załączniki</h4>
+        <ul>
+          <li><b>Maile od przewoźnika</b> (SUUS, DPD, InPost i inni) o szkodzie w transporcie zakładają reklamację „Transport” u klienta, którego dotyczy przesyłka (po numerze przesyłki, zamówienia albo odbiorcy) — przewoźnik nie staje się klientem. Gdy klienta nie da się ustalić, sprawa ma oznaczenie „klient do przypisania” i przycisk „Przypnij”.</li>
+          <li><b>Połącz z inną reklamacją…</b> — w szczegółach sprawy, z podpowiedziami podobnych spraw (ta sama przesyłka, zamówienie, nazwisko). Łączenie klientów przenosi też ich reklamacje.</li>
+          <li><b>Załączniki z maili</b> otwierają się także z dużych maili (wcześniej błąd przy kilku MB); pobierany jest tylko sam załącznik.</li>
+        </ul>
         <h4>Wersja 1.1.25: CRM — zakładka Reklamacje</h4>
         <ul>
           <li><b>Reklamacje w jednym miejscu</b>: nowa zakładka CRM „Reklamacje” (obok Zamówień). Sprawa ma numer (R-1, R-2…), status (Nowa → W toku → Czeka na klienta → Czeka na dostawcę / przewoźnika → Zamknięta z wynikiem), rodzaj (uszkodzenie, brak elementu, wada, montaż, transport, inne), numer zamówienia, termin przypomnienia i notatkę. Czerwona liczba przy zakładce = nowe sprawy, którymi nikt się nie zajął.</li>
