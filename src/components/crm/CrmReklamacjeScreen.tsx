@@ -9,9 +9,13 @@ import {
   fetchReklamacja,
   fetchReklamacje,
   fetchReklamacjeLeada,
+  fetchZamowienieReklamacji,
   nowaReklamacja,
+  przypnijKlientaReklamacji,
+  szukajKlientow,
   zapiszReklamacje,
   type CrmError,
+  type KlientDoWyboru,
   type ReklamacjaZmiana,
 } from '../../hooks/useCrm'
 import {
@@ -20,6 +24,7 @@ import {
   REKLAMACJA_STATUSY,
   REKLAMACJA_WYNIK,
   dniReklamacji,
+  doPrzypisania,
   klientReklamacji,
   numerReklamacji,
   pasujeReklamacja,
@@ -124,7 +129,7 @@ export default function CrmReklamacjeScreen({ onOpenReklamacja, onOpenLead }: {
       key: 'nr', label: 'Sprawa', sortValue: (r) => r.numer,
       render: (r) => (
         <span className="crm-of-klient">
-          <b>{numerReklamacji(r)} · {klientReklamacji(r)}</b>
+          <b className={doPrzypisania(r) ? 'crm-kl-late' : undefined}>{numerReklamacji(r)} · {klientReklamacji(r)}</b>
           <span className="crm-muted">{fmtDate(r.created_at)} · {ZRODLO[r.zrodlo] ?? r.zrodlo}{r.lead?.miejscowosc ? ` · ${r.lead.miejscowosc}` : ''}</span>
         </span>
       ),
@@ -133,7 +138,7 @@ export default function CrmReklamacjeScreen({ onOpenReklamacja, onOpenLead }: {
       key: 'co', label: 'Czego dotyczy',
       render: (r) => (
         <span className="crm-of-klient crm-rek-co">
-          <span className="crm-rek-rodzaj">{REKLAMACJA_RODZAJ[r.rodzaj] ?? r.rodzaj}{r.nr_zamowienia ? ` · zam. ${r.nr_zamowienia}` : r.bl_id ? ` · BL ${r.bl_id}` : ''}</span>
+          <span className="crm-rek-rodzaj">{REKLAMACJA_RODZAJ[r.rodzaj] ?? r.rodzaj}{r.przewoznik ? ` · ${r.przewoznik}` : ''}{r.nr_zamowienia ? ` · zam. ${r.nr_zamowienia}` : r.bl_id ? ` · BL ${r.bl_id}` : ''}{r.nr_przesylki && r.nr_przesylki !== r.nr_zamowienia ? ` · przesyłka ${r.nr_przesylki}` : ''}</span>
           <span className="crm-muted crm-rek-opis" title={r.opis ?? undefined}>{r.opis || '—'}</span>
         </span>
       ),
@@ -241,6 +246,7 @@ export function CrmReklamacjaScreen({ id, currentUser, pushToast, onBack, onOpen
   const [busy, setBusy] = useState(false)
   const [form, setForm] = useState<Formularz | null>(null)
   const [zamykanie, setZamykanie] = useState<{ wynik: ReklamacjaWynik; notatka: string } | null>(null)
+  const [zmianaKlienta, setZmianaKlienta] = useState(false)
   const userId = currentUser?.id ?? null
   const rRef = useRef<CrmReklamacja | null>(null)
 
@@ -389,8 +395,20 @@ export function CrmReklamacjaScreen({ id, currentUser, pushToast, onBack, onOpen
           <h4>Klient i zamówienie</h4>
           <div className="crm-field">
             <span className="crm-field-label">Klient</span>
-            <span>{r.lead_id ? <button type="button" className="crm-link" onClick={() => onOpenLead(r.lead_id!)}>{klientReklamacji(r)}</button> : <span className="crm-muted">bez klienta</span>}</span>
+            <span>
+              {r.lead_id
+                ? <button type="button" className="crm-link" onClick={() => onOpenLead(r.lead_id!)}>{klientReklamacji(r)}</button>
+                : <span className={doPrzypisania(r) ? 'crm-kl-late' : 'crm-muted'}>{doPrzypisania(r) ? 'do przypisania' : 'bez klienta'}</span>}
+              {r.lead_id && !zmianaKlienta && <> {' '}<button type="button" className="crm-link" onClick={() => setZmianaKlienta(true)} disabled={busy}>zmień</button></>}
+            </span>
           </div>
+          {(!r.lead_id || zmianaKlienta) && (
+            <WyborKlientaReklamacji r={r} userId={userId} pushToast={pushToast}
+              onAnuluj={r.lead_id ? () => setZmianaKlienta(false) : undefined}
+              onPrzypieto={() => { setZmianaKlienta(false); void load(true) }} />
+          )}
+          {r.przewoznik && <div className="crm-field"><span className="crm-field-label">Przewoźnik</span><span>{r.przewoznik}</span></div>}
+          {r.nr_przesylki && <div className="crm-field"><span className="crm-field-label">Nr przesyłki</span><span className="crm-copy-value">{r.nr_przesylki}</span></div>}
           {r.lead?.telefon && <div className="crm-field"><span className="crm-field-label">Telefon</span><span className="crm-copy-value">{r.lead.telefon}</span></div>}
           {r.lead?.email && <div className="crm-field"><span className="crm-field-label">E-mail</span><span className="crm-copy-value">{r.lead.email}</span></div>}
           {r.lead?.miejscowosc && <div className="crm-field"><span className="crm-field-label">Miejscowość</span><span>{r.lead.miejscowosc}</span></div>}
@@ -432,6 +450,93 @@ export function CrmReklamacjaScreen({ id, currentUser, pushToast, onBack, onOpen
           </ul>
         </section>
       )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- wybór klienta (zgłoszenie od przewoźnika)
+
+/**
+ * 01.12: reklamacja od przewoźnika bez dopasowanego klienta (albo zmiana klienta). Podpowiedź: klient z zamówienia BL
+ * przypiętego do sprawy; inaczej szukanie po nazwie / e-mailu / telefonie.
+ */
+function WyborKlientaReklamacji({ r, userId, pushToast, onPrzypieto, onAnuluj }: {
+  r: CrmReklamacja
+  userId: string | null
+  pushToast: PushToast
+  onPrzypieto: () => void
+  onAnuluj?: () => void
+}) {
+  const [q, setQ] = useState('')
+  const [wyniki, setWyniki] = useState<KlientDoWyboru[]>([])
+  const [szukam, setSzukam] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [zam, setZam] = useState<{ klient: string | null; shop_order_id: string | null; lead_id: string | null } | null>(null)
+
+  useEffect(() => {
+    let zywy = true
+    if (r.bl_id) void fetchZamowienieReklamacji(r.bl_id).then((z) => { if (zywy) setZam(z) })
+    return () => { zywy = false }
+  }, [r.bl_id])
+
+  useEffect(() => {
+    const fraza = q.trim()
+    if (fraza.length < 2) { setWyniki([]); return }
+    let zywy = true
+    setSzukam(true)
+    const t = window.setTimeout(() => {
+      void szukajKlientow(fraza).then((res) => {
+        if (!zywy) return
+        setSzukam(false)
+        if (res.error) pushToast(`Nie udało się wyszukać: ${res.error.message}`, 'error')
+        else setWyniki(res.data)
+      })
+    }, 300)
+    return () => { zywy = false; window.clearTimeout(t) }
+  }, [q, pushToast])
+
+  const przypnij = async (leadId: string, nazwa: string) => {
+    setBusy(true)
+    const e = await przypnijKlientaReklamacji(r, leadId, userId)
+    setBusy(false)
+    if (e) { pushToast(`Nie udało się przypiąć klienta: ${e.message}`, 'error'); return }
+    pushToast(`Reklamacja ${numerReklamacji(r)} przypięta do: ${nazwa}`, 'success')
+    onPrzypieto()
+  }
+
+  return (
+    <div className="crm-box crm-rek-przypisz">
+      {doPrzypisania(r) && (
+        <p className="crm-muted">
+          Zgłoszenie od przewoźnika {r.przewoznik} — system nie znalazł klienta po numerze przesyłki / zamówienia. Wskaż klienta, którego dotyczy przesyłka.
+        </p>
+      )}
+      {zam && (zam.klient || zam.shop_order_id) && (
+        <p>
+          Zamówienie {zam.shop_order_id ?? r.bl_id}{zam.klient ? <> — odbiorca: <b>{zam.klient}</b></> : null}
+          {zam.lead_id && zam.lead_id !== r.lead_id
+            ? <> {' '}<button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void przypnij(zam.lead_id!, zam.klient ?? 'klient z zamówienia')}>Przypnij tego klienta</button></>
+            : !zam.lead_id ? <span className="crm-muted"> (tego klienta nie ma jeszcze w CRM)</span> : null}
+        </p>
+      )}
+      <label className="crm-pf-field">
+        <span className="crm-pf-label">Szukaj klienta</span>
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="nazwisko, e-mail albo telefon" disabled={busy} aria-label="Szukaj klienta do reklamacji" />
+      </label>
+      {szukam && <Spinner inline size={14} />}
+      {wyniki.length > 0 && (
+        <ul className="crm-k3-zam-lista">
+          {wyniki.map((k) => (
+            <li key={k.id} className="crm-k3-zam">
+              <span>{k.nazwa || k.email || k.telefon || '—'}</span>
+              <span className="crm-muted">{[k.email, k.telefon, k.miejscowosc].filter(Boolean).join(' · ')}</span>
+              <button type="button" className="btn btn-sm btn-secondary" disabled={busy || k.id === r.lead_id} onClick={() => void przypnij(k.id, k.nazwa || k.email || k.telefon || 'klient')}>Przypnij</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!szukam && q.trim().length >= 2 && wyniki.length === 0 && <p className="crm-muted">Nie znaleziono klienta.</p>}
+      {onAnuluj && <div className="crm-poczta-actions"><button type="button" className="btn btn-sm btn-secondary" disabled={busy} onClick={onAnuluj}>Anuluj</button></div>}
     </div>
   )
 }

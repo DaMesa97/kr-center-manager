@@ -9,6 +9,7 @@ import { SCHEMA_ANALIZA, systemAnalizyMaila, userAnalizyMaila, cenaOrientacyjna,
 import { claudeJson } from './ai.ts'
 import { decyzjaLeada, podsumowanieBezPotencjalu, potencjalZAnalizy } from './potencjal.ts'
 import { terminZBazy, znajdzLeadaZBazy } from './termin.ts'
+import { parsujListePrzewoznikow, przewoznikZAdresu } from './przewoznik.ts'
 import { rozpoznajZamowienie, systemAnalizyZamowienia, userAnalizyZamowienia, SCHEMA_ZAMOWIENIE, type Zamowienie, type AnalizaZamowienia } from './zamowienie.ts'
 
 export const MAX_PROB_MAILA = 4
@@ -70,9 +71,14 @@ export async function ponowMaile(db: SupabaseClient) {
 async function analizujMail(db: SupabaseClient, mail: MailWiersz) {
   const email = (mail.od_adres ?? '').toLowerCase()
   if (!email) throw new Error('Mail bez adresu nadawcy')
-  let lead = mail.lead_id ? await leadPoId(db, mail.lead_id) : null
-  lead ??= await leadPoEmailu(db, email)
-  if (!lead) {
+  // 01.12 (właściciel, SUUS): mail od przewoźnika — przewoźnik nie jest klientem. Bez szukania / zakładania klienta po
+  // adresie i bez zmian na karcie klienta-przewoźnika (jeśli już jest, np. „ROHLIG SUUS”); reklamację przypina baza
+  // (trigger maile_do_reklamacji) do klienta przesyłki po numerze przesyłki / zamówienia / odbiorcy.
+  const { data: ustPrzew } = await db.from('ustawienia').select('wartosc').eq('klucz', 'przewoznicy').maybeSingle()
+  const przewoznik = przewoznikZAdresu(email, parsujListePrzewoznikow(ustPrzew?.wartosc as string | null | undefined))
+  let lead = przewoznik ? null : mail.lead_id ? await leadPoId(db, mail.lead_id) : null
+  if (!przewoznik) lead ??= await leadPoEmailu(db, email)
+  if (!lead && !przewoznik) {
     // klient może już być w bazie pod innym adresem tej samej firmy (domena) albo adresem przejętym przy scalaniu – nie zakładamy duplikatu
     const dop = await znajdzLeadaZBazy(db, email, null)
     if (dop) {
@@ -97,6 +103,7 @@ async function analizujMail(db: SupabaseClient, mail: MailWiersz) {
     lead: lead ? { nazwa: lead.nazwa, miejscowosc: lead.miejscowosc, status: lead.status, kategoria: lead.kategoria, podsumowanie: lead.podsumowanie, nastepna_akcja: lead.nastepna_akcja } : null,
     poprzednie: [],
     oferta: null,
+    ...(przewoznik ? { przewoznik } : {}),
   }
   if (lead) {
     const { data: rozmowy } = await db.from('rozmowy').select('data_rozmowy, podsumowanie, typ').eq('lead_id', lead.id).order('data_rozmowy', { ascending: false }).limit(3)
@@ -119,6 +126,16 @@ async function analizujMail(db: SupabaseClient, mail: MailWiersz) {
     analiza: a, typ: typMaila, podsumowanie: a.podsumowanie, nastepna_akcja: a.nastepna_akcja,
     koszt_ai_usd: ai.koszt_usd, zuzycie_tokenow: ai.zuzycie, oferta_id: mail.oferta_id ?? (odpowiedzNaOferte ? kontekst.oferta!.id : null),
   }).eq('id', mail.id)
+
+  if (przewoznik) {
+    // typ zapisany wyżej (razem z analizą — trigger czyta z niej odbiorcę); klienta nie zakładamy ani nie zmieniamy
+    await zdarzenie(db, { lead_id: null, mail_id: mail.id, typ: 'analiza', opis: `mail od przewoźnika ${przewoznik}, ${typMaila}: ${a.podsumowanie}`.slice(0, 500),
+      dane: { koszt_usd: ai.koszt_usd, przewoznik } })
+    await db.from('maile').update({ status_przetwarzania: 'przetworzony', blad: null }).eq('id', mail.id)
+    const { data: po } = await db.from('maile').select('lead_id, reklamacja_id').eq('id', mail.id).maybeSingle()
+    return { typ: typMaila, akcja: a.nastepna_akcja, potencjal: potencjalZAnalizy(a), decyzja: 'przewoznik', przewoznik,
+      lead_id: po?.lead_id ?? null, reklamacja_id: po?.reklamacja_id ?? null, oferta_id: null, koszt_usd: Number(ai.koszt_usd.toFixed(4)) }
+  }
 
   let leadId = lead?.id ?? null
   let ofertaId: string | null = null

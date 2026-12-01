@@ -16,6 +16,9 @@ export type CrmReklamacja = {
   notatka: string | null
   nr_zamowienia: string | null
   bl_id: number | null
+  /** 01.12: zgłoszenie od przewoźnika (SUUS…); bez klienta = do przypisania. Brak kolumny przed migracją 20261201190000. */
+  przewoznik?: string | null
+  nr_przesylki?: string | null
   termin: string | null
   /** mail | telefon | reczna */
   zrodlo: string
@@ -59,12 +62,16 @@ export type ReklamacjaFiltr = 'otwarte' | 'reakcja' | ReklamacjaStatus | 'wszyst
 const dzisIso = (d: Date): string => d.toLocaleDateString('sv-SE')
 
 /**
- * Wymaga reakcji: nowa, w toku bez ruchu od 2 dni albo minął termin (także przy „czeka…”: termin = kiedy się przypomnieć).
+ * Wymaga reakcji: nowa, od przewoźnika bez klienta (do przypisania), w toku bez ruchu od 2 dni albo minął termin (także przy „czeka…”: termin = kiedy się przypomnieć).
  * Zamknięte nigdy.
  */
-export function wymagaReakcji(r: Pick<CrmReklamacja, 'status' | 'termin' | 'ostatnia_aktywnosc_at' | 'updated_at'>, teraz: Date = new Date()): boolean {
+export function wymagaReakcji(
+  r: Pick<CrmReklamacja, 'status' | 'termin' | 'ostatnia_aktywnosc_at' | 'updated_at'> & Partial<Pick<CrmReklamacja, 'lead_id' | 'przewoznik'>>,
+  teraz: Date = new Date(),
+): boolean {
   if (r.status === 'zamknieta') return false
   if (r.status === 'nowa') return true
+  if (r.przewoznik && !r.lead_id) return true   // od przewoźnika, klient do przypisania
   if (r.termin && r.termin <= dzisIso(teraz)) return true
   if (r.status === 'w_toku') {
     const ostatnio = Math.max(Date.parse(r.ostatnia_aktywnosc_at) || 0, Date.parse(r.updated_at) || 0)
@@ -90,15 +97,23 @@ export function dniReklamacji(r: Pick<CrmReklamacja, 'created_at' | 'zamknieta_a
   return Math.max(0, Math.floor((doK - od) / (24 * 3600_000)))
 }
 
+/** Reklamacja od przewoźnika, której nie udało się przypiąć do klienta przesyłki — trzeba wskazać klienta ręcznie. */
+export function doPrzypisania(r: Pick<CrmReklamacja, 'lead_id' | 'przewoznik'>): boolean {
+  return !r.lead_id && !!r.przewoznik
+}
+
 export function klientReklamacji(r: CrmReklamacja): string {
-  return r.lead?.nazwa || r.lead?.email || r.lead?.telefon || '—'
+  const k = r.lead?.nazwa || r.lead?.email || r.lead?.telefon
+  if (k) return k
+  if (doPrzypisania(r)) return `Przewoźnik ${r.przewoznik} — klient do przypisania`
+  return '—'
 }
 
 /** Szukanie: klient, mail, telefon, numer R-, numer zamówienia, opis. */
 export function szukajReklamacji(r: CrmReklamacja, q: string): boolean {
   const n = q.trim().toLowerCase()
   if (!n) return true
-  const hay = [numerReklamacji(r), r.nr_zamowienia, r.bl_id, r.opis, r.notatka, r.lead?.nazwa, r.lead?.email, r.lead?.telefon, r.lead?.miejscowosc]
+  const hay = [numerReklamacji(r), r.nr_zamowienia, r.bl_id, r.nr_przesylki, r.przewoznik, r.opis, r.notatka, r.lead?.nazwa, r.lead?.email, r.lead?.telefon, r.lead?.miejscowosc]
     .filter((x) => x != null && x !== '')
     .join(' ')
     .toLowerCase()

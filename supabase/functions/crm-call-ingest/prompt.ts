@@ -166,6 +166,8 @@ export type KontekstMaila = {
   lead: { nazwa: string | null; miejscowosc: string | null; status: string; kategoria: string | null; podsumowanie: string | null; nastepna_akcja: string | null } | null
   poprzednie: { data: string; rodzaj: string; podsumowanie: string | null; typ: string | null }[]
   oferta: { id: string; wersja: number; status: string; cena_razem: number | null; dostawa_koszt: number | null; temat: string | null; wyslano_at: string | null; produkt: string | null; odpowiedz_na_nia: boolean } | null
+  /** 01.12: nadawca to przewoźnik (SUUS, InPost…) — nie klient */
+  przewoznik?: string
 }
 
 export function systemAnalizyMaila(): string {
@@ -191,6 +193,16 @@ export function systemAnalizyMaila(): string {
     + ZASADA_POMIARU + '\n\n' + SLOWNIK
 }
 
+/** 01.12 (właściciel: szkody transportowe od SUUS): mail od przewoźnika to nie klient — typ i `nazwa` znaczą co innego. */
+export const PRZEWOZNIK_INSTRUKCJA = (przewoznik: string): string =>
+  `UWAGA: nadawca to przewoźnik ${przewoznik} (firma kurierska / spedycja), NIE klient. `
+  + 'typ = reklamacja, gdy mail dotyczy szkody w transporcie: uszkodzenie przesyłki, odmowa przyjęcia przez odbiorcę z powodu uszkodzenia, '
+  + 'zaginięcie, protokół szkody, wstrzymana uszkodzona przesyłka; inne sprawy przewoźnika (potwierdzenie zlecenia, awizacja, numer kierowcy, '
+  + 'zmiana terminu, opóźnienie bez szkody) = dostawca. `nazwa` = imię i nazwisko (albo firma) ODBIORCY przesyłki, czyli naszego klienta, '
+  + 'jeśli jest w temacie lub treści — nigdy pracownika przewoźnika; inaczej pusty tekst. `telefon` i `miejscowosc` też tylko odbiorcy. '
+  + 'W podsumowaniu podaj numer przesyłki / listu przewozowego i numer zamówienia, jeśli są (np. MKRI…, 8-cyfrowy numer zamówienia). '
+  + 'potencjal = nie (to nie sprzedaż), nastepna_akcja = brak.'
+
 export function userAnalizyMaila(tresc: string, k: KontekstMaila): string {
   const czesci = [
     (k.kanal === 'formularz' ? 'To zgłoszenie z formularza kontaktowego na podrzwi.pl (pola formularza są w treści; adres i nazwisko klienta z formularza).\n' : '')
@@ -198,7 +210,8 @@ export function userAnalizyMaila(tresc: string, k: KontekstMaila): string {
       + (k.zalaczniki.length ? `\nZałączniki: ${k.zalaczniki.join(', ')}` : '')
       + (k.tresc_ucieta ? '\n(Treść była bardzo długa i została ucięta.)' : ''),
   ]
-  if (k.lead) czesci.push('Nadawca już jest w bazie: ' + JSON.stringify(k.lead))
+  if (k.przewoznik) czesci.push(PRZEWOZNIK_INSTRUKCJA(k.przewoznik))
+  else if (k.lead) czesci.push('Nadawca już jest w bazie: ' + JSON.stringify(k.lead))
   else czesci.push('Adres nadawcy nie występuje w bazie (nowy kontakt).')
   if (k.oferta) {
     const cena = k.oferta.cena_razem != null ? `${Math.round(Number(k.oferta.cena_razem) + Number(k.oferta.dostawa_koszt ?? 0))} zł brutto z dostawą` : 'cena nieznana'

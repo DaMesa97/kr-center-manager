@@ -1530,6 +1530,44 @@ export async function reklamacjaZMaila(mailId: string): Promise<Result<string | 
   return { data: (data as string | null) ?? null, error: crmErrorFrom(error) }
 }
 
+/**
+ * 01.12: przypięcie (albo zmiana) klienta reklamacji — np. zgłoszenie od przewoźnika bez dopasowanego klienta.
+ * rpc crm.przypnij_klienta_reklamacji (migracja 20261201190000); baza bez migracji (PGRST202) → sam zapis lead_id.
+ */
+export async function przypnijKlientaReklamacji(r: CrmReklamacja, leadId: string, userId: string | null): Promise<CrmError | null> {
+  const { error } = await crm().rpc('przypnij_klienta_reklamacji', { p_reklamacja: r.id, p_lead: leadId })
+  if (!error) return null
+  if (error.code !== 'PGRST202') return crmErrorFrom(error)
+  const { error: e2 } = await crm().from('reklamacje').update({ lead_id: leadId }).eq('id', r.id)
+  if (e2) return crmErrorFrom(e2)
+  await crm().from('zdarzenia').insert({
+    lead_id: leadId, typ: 'reklamacja', kto: userId,
+    opis: `Reklamacja ${numerReklamacji(r)}${r.przewoznik ? ` (przewoźnik ${r.przewoznik})` : ''} przypięta do klienta`,
+    dane: { reklamacja_id: r.id, poprzedni_lead: r.lead_id },
+  })
+  return null
+}
+
+export type KlientDoWyboru = { id: string; nazwa: string | null; email: string | null; telefon: string | null; miejscowosc: string | null; status: string | null }
+
+/** Szukanie klienta po nazwie / e-mailu / telefonie (wybór klienta reklamacji). Najwyżej 12 wyników. */
+export async function szukajKlientow(fraza: string): Promise<Result<KlientDoWyboru[]>> {
+  // znaki, które psują filtr .or() PostgREST (przecinek, nawiasy, gwiazdka, procent, cudzysłów, backslash, dwukropek)
+  const q = fraza.replace(/[,()*%"\\:]/g, ' ').trim()
+  if (q.length < 2) return { data: [], error: null }
+  const cyfry = q.replace(/\D/g, '')
+  const warunki = [`nazwa.ilike.*${q}*`, `email.ilike.*${q}*`, `firma_nazwa.ilike.*${q}*`]
+  if (cyfry.length >= 5) warunki.push(`telefon.ilike.*${cyfry.slice(-9)}*`)
+  const { data, error } = await crm().from('leady').select('id, nazwa, email, telefon, miejscowosc, status').or(warunki.join(',')).order('updated_at', { ascending: false }).limit(12)
+  return { data: (data ?? []) as unknown as KlientDoWyboru[], error: crmErrorFrom(error) }
+}
+
+/** Zamówienie sklepu przypięte do reklamacji (podpowiedź odbiorcy przesyłki, gdy reklamacja jest bez klienta). */
+export async function fetchZamowienieReklamacji(blId: number): Promise<{ klient: string | null; shop_order_id: string | null; lead_id: string | null } | null> {
+  const { data } = await crm().from('zamowienia_sklep').select('klient, shop_order_id, lead_id').eq('bl_id', blId).maybeSingle()
+  return (data as { klient: string | null; shop_order_id: string | null; lead_id: string | null } | null) ?? null
+}
+
 /** Ręczne zgłoszenie z karty klienta (rpc crm.nowa_reklamacja). */
 export async function nowaReklamacja(leadId: string, opis: string, rodzaj: string | null, nr: string | null): Promise<Result<string | null>> {
   const { data, error } = await crm().rpc('nowa_reklamacja', { p_lead: leadId, p_opis: opis, p_rodzaj: rodzaj, p_nr: nr })

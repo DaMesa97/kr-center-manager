@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dniReklamacji, numerReklamacji, pasujeReklamacja, szukajReklamacji, wymagaReakcji, type CrmReklamacja } from '../lib/crmReklamacje'
+import { dniReklamacji, doPrzypisania, klientReklamacji, numerReklamacji, pasujeReklamacja, szukajReklamacji, wymagaReakcji, type CrmReklamacja } from '../lib/crmReklamacje'
 
 const teraz = new Date('2026-12-01T12:00:00')
 const rek = (p: Partial<CrmReklamacja>): CrmReklamacja => ({
@@ -54,5 +54,22 @@ describe('crmReklamacje', () => {
     expect(szukajReklamacji(r, '600 100 200')).toBe(true)
     expect(szukajReklamacji(r, 'kowalski')).toBe(false)
     expect(szukajReklamacji(r, '  ')).toBe(true)
+  })
+  // 01.12 (właściciel: SUUS przysłał mail o szkodzie → reklamacja klienta przesyłki, przewoźnik nie jest klientem)
+  it('od przewoźnika bez klienta: do przypisania, wymaga reakcji, czytelna nazwa; szukanie po przewoźniku i nr przesyłki', () => {
+    const r = rek({ lead_id: null, lead: null, status: 'w_toku', rodzaj: 'transport', przewoznik: 'SUUS', nr_przesylki: 'MKRI260131552' })
+    expect(doPrzypisania(r)).toBe(true)
+    expect(wymagaReakcji(r, teraz)).toBe(true)
+    expect(klientReklamacji(r)).toBe('Przewoźnik SUUS — klient do przypisania')
+    expect(szukajReklamacji(r, 'suus')).toBe(true)
+    expect(szukajReklamacji(r, 'MKRI260131552')).toBe(true)
+    // z klientem: zwykła reklamacja
+    const z = rek({ przewoznik: 'SUUS', nr_przesylki: 'MKRI260131552' })
+    expect(doPrzypisania(z)).toBe(false)
+    expect(klientReklamacji(z)).toBe('Seweryn')
+    expect(wymagaReakcji(z, teraz)).toBe(false)
+    // stara reklamacja bez klienta i bez przewoźnika (przed migracją): bez zmian
+    expect(doPrzypisania(rek({ lead_id: null, lead: null }))).toBe(false)
+    expect(klientReklamacji(rek({ lead_id: null, lead: null }))).toBe('—')
   })
 })
