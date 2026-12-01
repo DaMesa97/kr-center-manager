@@ -119,3 +119,35 @@ export function szukajReklamacji(r: CrmReklamacja, q: string): boolean {
     .toLowerCase()
   return hay.includes(n) || hay.replace(/\s/g, '').includes(n.replace(/\s/g, ''))
 }
+
+/** Ostatnie słowo nazwy klienta (zwykle nazwisko), małymi literami i bez ogonków; null, gdy krótsze niż 3 znaki. */
+function nazwisko(n: string | null | undefined): string | null {
+  const slowa = String(n ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'L')
+    .toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !/^\d+$/.test(w))
+  return slowa.length ? slowa[slowa.length - 1] : null
+}
+const cyfry = (s: string | null | undefined): string => String(s ?? '').replace(/\D/g, '')
+
+/**
+ * 01.12 (właściciel: R-7 i R-2 to była ta sama sprawa): podpowiedź do „Połącz z inną reklamacją” — otwarte reklamacje,
+ * które wyglądają na tę samą sprawę. Tylko podpowiedź: łączy człowiek (nazwisko i numer mogą się powtórzyć).
+ * Kolejność: ta sama przesyłka / zamówienie, ten sam klient, numer zamówienia w opisie, to samo nazwisko.
+ */
+export function podobneReklamacje(r: CrmReklamacja, lista: CrmReklamacja[]): Array<{ r: CrmReklamacja; powod: string }> {
+  const out: Array<{ r: CrmReklamacja; powod: string; waga: number }> = []
+  const nrR = cyfry(r.nr_zamowienia)
+  const nazR = nazwisko(r.lead?.nazwa)
+  for (const x of lista) {
+    if (x.id === r.id || x.status === 'zamknieta') continue
+    const nrX = cyfry(x.nr_zamowienia)
+    let powod: string | null = null
+    let waga = 0
+    if (r.nr_przesylki && x.nr_przesylki && r.nr_przesylki === x.nr_przesylki) { powod = 'ta sama przesyłka'; waga = 5 }
+    else if ((nrR.length >= 4 && nrR === nrX) || (r.bl_id != null && r.bl_id === x.bl_id)) { powod = 'ten sam numer zamówienia'; waga = 5 }
+    else if (r.lead_id && r.lead_id === x.lead_id) { powod = 'ten sam klient'; waga = 4 }
+    else if ((nrR.length >= 5 && cyfry(x.opis).includes(nrR)) || (nrX.length >= 5 && cyfry(r.opis).includes(nrX))) { powod = 'numer zamówienia w opisie'; waga = 3 }
+    else if (nazR && nazR === nazwisko(x.lead?.nazwa)) { powod = 'to samo nazwisko'; waga = 2 }
+    if (powod) out.push({ r: x, powod, waga })
+  }
+  return out.sort((a, b) => b.waga - a.waga || Date.parse(b.r.ostatnia_aktywnosc_at) - Date.parse(a.r.ostatnia_aktywnosc_at)).map(({ r: x, powod }) => ({ r: x, powod }))
+}

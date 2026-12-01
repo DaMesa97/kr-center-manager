@@ -11,6 +11,7 @@ import {
   fetchReklamacjeLeada,
   fetchZamowienieReklamacji,
   nowaReklamacja,
+  polaczReklamacje,
   przypnijKlientaReklamacji,
   szukajKlientow,
   zapiszReklamacje,
@@ -28,6 +29,7 @@ import {
   klientReklamacji,
   numerReklamacji,
   pasujeReklamacja,
+  podobneReklamacje,
   szukajReklamacji,
   wymagaReakcji,
   type CrmReklamacja,
@@ -247,6 +249,7 @@ export function CrmReklamacjaScreen({ id, currentUser, pushToast, onBack, onOpen
   const [form, setForm] = useState<Formularz | null>(null)
   const [zamykanie, setZamykanie] = useState<{ wynik: ReklamacjaWynik; notatka: string } | null>(null)
   const [zmianaKlienta, setZmianaKlienta] = useState(false)
+  const [laczenie, setLaczenie] = useState(false)
   const userId = currentUser?.id ?? null
   const rRef = useRef<CrmReklamacja | null>(null)
 
@@ -359,6 +362,13 @@ export function CrmReklamacjaScreen({ id, currentUser, pushToast, onBack, onOpen
         )}
       </section>
 
+      <section className="crm-rek-polacz">
+        {!laczenie
+          ? <button type="button" className="btn btn-sm btn-secondary" disabled={busy} onClick={() => setLaczenie(true)} title="Dwie reklamacje to ta sama sprawa (np. mail i telefon od tej samej osoby)">Połącz z inną reklamacją…</button>
+          : <PolaczReklamacje r={r} pushToast={pushToast} onAnuluj={() => setLaczenie(false)}
+              onPolaczono={(celId) => { setLaczenie(false); if (celId === r.id) void load(true); else onBack() }} />}
+      </section>
+
       <section className="crm-lead-grid crm-rek-grid">
         <div>
           <h4>Sprawa</h4>
@@ -450,6 +460,99 @@ export function CrmReklamacjaScreen({ id, currentUser, pushToast, onBack, onOpen
           </ul>
         </section>
       )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- łączenie dwóch reklamacji
+
+/** 01.12 (właściciel: R-7 i R-2 to ta sama sprawa): wybór drugiej otwartej reklamacji, która zostaje, i potwierdzenie. */
+function PolaczReklamacje({ r, pushToast, onPolaczono, onAnuluj }: {
+  r: CrmReklamacja
+  pushToast: PushToast
+  onPolaczono: (celId: string) => void
+  onAnuluj: () => void
+}) {
+  const [lista, setLista] = useState<CrmReklamacja[] | null>(null)
+  const [wybrana, setWybrana] = useState('')
+  const [zostaje, setZostaje] = useState<'ta' | 'wybrana'>('ta')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let zywy = true
+    void fetchReklamacje().then((res) => {
+      if (!zywy) return
+      if (res.error) pushToast(`Nie udało się wczytać reklamacji: ${res.error.message}`, 'error')
+      setLista(res.data.filter((x) => x.id !== r.id && x.status !== 'zamknieta'))
+    })
+    return () => { zywy = false }
+  }, [r.id, pushToast])
+
+  const podobne = useMemo(() => (lista ? podobneReklamacje(r, lista) : []), [lista, r])
+  const druga = lista?.find((x) => x.id === wybrana) ?? null
+  const wybierz = (x: CrmReklamacja) => {
+    setWybrana(x.id)
+    setZostaje(x.numer < r.numer ? 'wybrana' : 'ta')   // domyślnie zostaje starsza sprawa
+  }
+  const cel = druga ? (zostaje === 'ta' ? r : druga) : null
+  const zrodlo = druga ? (zostaje === 'ta' ? druga : r) : null
+  const rozniKlienci = !!(cel?.lead_id && zrodlo?.lead_id && cel.lead_id !== zrodlo.lead_id)
+  const etykieta = (x: CrmReklamacja) => `${numerReklamacji(x)} · ${klientReklamacji(x)} · ${REKLAMACJA_RODZAJ[x.rodzaj] ?? x.rodzaj}${x.nr_zamowienia ? ` · zam. ${x.nr_zamowienia}` : ''}`
+
+  const polacz = async () => {
+    if (!cel || !zrodlo) return
+    setBusy(true)
+    const e = await polaczReklamacje(cel.id, zrodlo.id)
+    setBusy(false)
+    if (e) { pushToast(`Nie udało się połączyć: ${e.message}`, 'error'); return }
+    pushToast(`${numerReklamacji(zrodlo)} połączona z ${numerReklamacji(cel)}`, 'success')
+    onPolaczono(cel.id)
+  }
+
+  return (
+    <div className="crm-box" role="dialog" aria-label="Połącz reklamacje">
+      <b>Połącz {numerReklamacji(r)} z inną reklamacją (ta sama sprawa)</b>
+      {lista === null && <Spinner inline size={14} />}
+      {podobne.length > 0 && (
+        <div>
+          <span className="crm-pf-label">Wygląda na tę samą sprawę</span>
+          <ul className="crm-k3-zam-lista">
+            {podobne.slice(0, 5).map(({ r: x, powod }) => (
+              <li key={x.id} className="crm-k3-zam">
+                <button type="button" className="crm-link" onClick={() => wybierz(x)} disabled={busy}>{etykieta(x)}</button>
+                <span className="crm-muted">{powod}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {lista && (
+        <label className="crm-pf-field">
+          <span className="crm-pf-label">Druga reklamacja (otwarte)</span>
+          <select value={wybrana} onChange={(e) => { const x = lista.find((y) => y.id === e.target.value); if (x) wybierz(x); else setWybrana('') }} disabled={busy}>
+            <option value="">— wybierz —</option>
+            {lista.map((x) => <option key={x.id} value={x.id}>{etykieta(x)}</option>)}
+          </select>
+        </label>
+      )}
+      {druga && cel && zrodlo && (
+        <>
+          <div className="crm-rek-wyniki" role="radiogroup" aria-label="Która zostaje">
+            <span className="crm-pf-label">Zostaje:</span>
+            <label className="crm-pf-field--check"><input type="radio" name="rek-zostaje" checked={zostaje === 'ta'} onChange={() => setZostaje('ta')} disabled={busy} /> {numerReklamacji(r)} (ta)</label>
+            <label className="crm-pf-field--check"><input type="radio" name="rek-zostaje" checked={zostaje === 'wybrana'} onChange={() => setZostaje('wybrana')} disabled={busy} /> {numerReklamacji(druga)}</label>
+          </div>
+          <p className="crm-muted">
+            {numerReklamacji(zrodlo)} zniknie: jej maile i rozmowy przejdą do {numerReklamacji(cel)}, opis i notatka trafią do notatki.
+            {rozniKlienci ? ` Klient „${klientReklamacji(zrodlo)}” zostanie połączony z klientem „${klientReklamacji(cel)}” (cała historia w jednym miejscu).` : ''}
+            {' '}Tego nie da się cofnąć.
+          </p>
+        </>
+      )}
+      <div className="crm-poczta-actions">
+        <button type="button" className="btn btn-sm btn-primary" disabled={busy || !cel} onClick={() => void polacz()}>{busy ? <Spinner inline size={14} /> : null} Połącz</button>
+        <button type="button" className="btn btn-sm btn-secondary" disabled={busy} onClick={onAnuluj}>Anuluj</button>
+      </div>
     </div>
   )
 }

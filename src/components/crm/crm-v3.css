@@ -345,6 +345,9 @@
 .crm-rek-opis { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
 .crm-rek-statusy { display: flex; flex-direction: column; gap: 6px; }
 .crm-rek-zamknij { display: flex; flex-direction: column; gap: 8px; max-width: 640px; }
+/* 01.12: łączenie reklamacji, przypięcie klienta (zgłoszenie od przewoźnika) */
+.crm-rek-polacz > .crm-box, .crm-rek-przypisz { display: flex; flex-direction: column; gap: 8px; max-width: 720px; }
+.crm-rek-przypisz { margin: 6px 0 10px; }
 .crm-rek-wyniki { display: flex; flex-wrap: wrap; gap: 14px; }
 .crm-rek-wyniki label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .crm-rek-pola { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }

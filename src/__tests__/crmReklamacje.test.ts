@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dniReklamacji, doPrzypisania, klientReklamacji, numerReklamacji, pasujeReklamacja, szukajReklamacji, wymagaReakcji, type CrmReklamacja } from '../lib/crmReklamacje'
+import { dniReklamacji, doPrzypisania, klientReklamacji, numerReklamacji, pasujeReklamacja, podobneReklamacje, szukajReklamacji, wymagaReakcji, type CrmReklamacja } from '../lib/crmReklamacje'
 
 const teraz = new Date('2026-12-01T12:00:00')
 const rek = (p: Partial<CrmReklamacja>): CrmReklamacja => ({
@@ -71,5 +71,27 @@ describe('crmReklamacje', () => {
     // stara reklamacja bez klienta i bez przewoźnika (przed migracją): bez zmian
     expect(doPrzypisania(rek({ lead_id: null, lead: null }))).toBe(false)
     expect(klientReklamacji(rek({ lead_id: null, lead: null }))).toBe('—')
+  })
+  // 01.12 (właściciel: R-7 „klient = numer telefonu, wkładki” i R-2 „Seweryn, zam. 50043032” to ta sama sprawa)
+  it('podobne reklamacje: numer zamówienia, ten sam klient, numer w opisie, nazwisko; bez zamkniętych i bez siebie', () => {
+    const r2 = rek({ id: 'r2', numer: 2 })
+    const lead = (nazwa: string | null, id = 'lx') => ({ id, nazwa, email: null, telefon: null, miejscowosc: null, status: 'nowy' })
+    const r7 = rek({ id: 'r7', numer: 7, lead_id: 'l7', lead: lead(null, 'l7'), nr_zamowienia: null, opis: 'Rozmowa o wkładkach do zamówienia 50043032' })
+    const r8 = rek({ id: 'r8', numer: 8, lead_id: 'l8', lead: lead('Jan Seweryn', 'l8'), nr_zamowienia: null, opis: 'inna' })
+    const r9 = rek({ id: 'r9', numer: 9, lead_id: 'l9', lead: lead('Kowalski', 'l9'), nr_zamowienia: '50043032', opis: 'x' })
+    const r10 = rek({ id: 'r10', numer: 10, lead_id: 'l1', nr_zamowienia: null, opis: 'y' })
+    const zamk = rek({ id: 'r11', numer: 11, status: 'zamknieta', nr_zamowienia: '50043032' })
+    const obca = rek({ id: 'r12', numer: 12, lead_id: 'l12', lead: lead('Nowak', 'l12'), nr_zamowienia: '123', opis: 'z' })
+    const wynik = podobneReklamacje(r2, [r2, r7, r8, r9, r10, zamk, obca])
+    expect(wynik.map((w) => [w.r.numer, w.powod])).toEqual([
+      [9, 'ten sam numer zamówienia'],
+      [10, 'ten sam klient'],
+      [7, 'numer zamówienia w opisie'],
+      [8, 'to samo nazwisko'],
+    ])
+    // ta sama przesyłka (zgłoszenie przewoźnika bez klienta + reklamacja klientki)
+    const p1 = rek({ id: 'p1', numer: 20, lead_id: null, lead: null, przewoznik: 'SUUS', nr_przesylki: 'MKRI1', nr_zamowienia: null })
+    const p2 = rek({ id: 'p2', numer: 21, lead_id: 'lp', lead: lead('Anna Test', 'lp'), nr_przesylki: 'MKRI1', nr_zamowienia: null })
+    expect(podobneReklamacje(p1, [p2]).map((w) => w.powod)).toEqual(['ta sama przesyłka'])
   })
 })

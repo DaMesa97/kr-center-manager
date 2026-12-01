@@ -1548,6 +1548,17 @@ export async function przypnijKlientaReklamacji(r: CrmReklamacja, leadId: string
   return null
 }
 
+/**
+ * 01.12: NIEODWRACALNE — reklamacja `zrodloId` wchodzi w `celId` (maile, rozmowy, notatka; różni klienci też się łączą).
+ * rpc crm.polacz_reklamacje (migracja 20261201190200).
+ */
+export async function polaczReklamacje(celId: string, zrodloId: string): Promise<CrmError | null> {
+  const { error } = await crm().rpc('polacz_reklamacje', { p_cel: celId, p_zrodlo: zrodloId })
+  if (!error) return null
+  if (error.code === 'PGRST202') return { kind: 'other', message: 'Łączenie reklamacji czeka jeszcze na aktualizację bazy CRM.' }
+  return crmErrorFrom(error)
+}
+
 export type KlientDoWyboru = { id: string; nazwa: string | null; email: string | null; telefon: string | null; miejscowosc: string | null; status: string | null }
 
 /** Szukanie klienta po nazwie / e-mailu / telefonie (wybór klienta reklamacji). Najwyżej 12 wyników. */
