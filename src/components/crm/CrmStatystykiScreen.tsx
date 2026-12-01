@@ -119,7 +119,8 @@ export default function CrmStatystykiScreen() {
   const load = useCallback(async () => {
     setLoading(true)
     const [l, o, p, z] = await Promise.all([fetchKontakty(), fetchOfertyWyslane(), fetchProbaOfert(), fetchZamowieniaKlienta()])
-    setLeady(l.data)
+    // 01.12: klienci tylko z reklamacją to nie sprzedaż
+    setLeady(l.data.filter((x) => !(x.tylko_reklamacja && (x.status ?? 'nowy') === 'nowy')))
     setOferty(o.data)
     setProba(p.data)
     // pusty widok przy klientach „Zamówił” = widoku jeszcze nie ma w bazie → liczymy po staremu

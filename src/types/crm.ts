@@ -41,6 +41,8 @@ export type CrmLead = {
   akcja_opis: string | null
   akcja_od: string | null
   ostatnia_rozmowa_at: string | null
+  /** 01.12: klient założony tylko z powodu reklamacji (nowy, bez oferty) — poza lejkiem i statystykami sprzedaży */
+  tylko_reklamacja?: boolean | null
   /** etykiety (brief pkt 12): slugi ze słownika crm.etykiety, posortowane przez trigger */
   etykiety?: string[] | null
   /** szkic odpowiedzi mailowej (brief pkt 23); null = brak. Znika sam przy zmianie zadania (trigger). */
@@ -656,6 +658,8 @@ export type CrmMail = {
   data: string | null
   lead_id: string | null
   oferta_id: string | null
+  /** 01.12: sprawa w zakładce Reklamacje (crm.reklamacje) */
+  reklamacja_id?: string | null
   /** zapytanie | klient | odpowiedz | status | reklamacja | dostawca | newsletter | spam | wlasny | inne */
   typ: string | null
   /** nowy | pominiety | bez_ai | przetworzony | blad */

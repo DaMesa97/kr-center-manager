@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ToastVariant } from '../../types'
 import { CRM_AKCJA, CRM_MAIL_KIERUNEK, CRM_MAIL_STATUS, CRM_MAIL_TYP, type CrmMail } from '../../types/crm'
-import { fetchMail, fetchMaile, retryMailAnaliza, type CrmError } from '../../hooks/useCrm'
+import { fetchMail, fetchMaile, reklamacjaZMaila, retryMailAnaliza, type CrmError } from '../../hooks/useCrm'
 import { appConfirm } from '../../lib/appDialogs'
 import DataTable, { type DataTableColumn } from '../DataTable'
 import Spinner from '../Spinner'
@@ -222,6 +222,7 @@ export function CrmMailScreen({
   onBack,
   onOpenLead,
   onOpenOferta,
+  onOpenReklamacja,
 }: {
   id: string
   mode: Mode
@@ -229,6 +230,8 @@ export function CrmMailScreen({
   onBack: () => void
   onOpenLead: (id: string) => void
   onOpenOferta: (id: string) => void
+  /** 01.12: przejście do sprawy w zakładce Reklamacje */
+  onOpenReklamacja?: (id: string) => void
 }) {
   const [mail, setMail] = useState<CrmMail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -269,6 +272,22 @@ export function CrmMailScreen({
     }
     pushToast('Analiza zlecona — wynik za chwilę', 'success')
     await load(true)
+  }
+
+  const naReklamacje = async () => {
+    if (!mail) return
+    const ok = await appConfirm('Ten mail trafi do reklamacji klienta: do otwartej sprawy albo jako nowa sprawa w zakładce Reklamacje. Dalsze maile z tego wątku dopną się same.', { title: 'To reklamacja', confirmLabel: 'Przenieś do reklamacji' })
+    if (!ok) return
+    setBusy(true)
+    const r = await reklamacjaZMaila(mail.id)
+    setBusy(false)
+    if (r.error || !r.data) {
+      pushToast(`Nie udało się: ${r.error?.message ?? '?'}`, 'error')
+      return
+    }
+    pushToast('Mail przypięty do reklamacji', 'success')
+    await load(true)
+    onOpenReklamacja?.(r.data)
   }
 
   if (loading) return <Spinner center label="Ładowanie maila…" />
@@ -347,6 +366,19 @@ export function CrmMailScreen({
               )}
             </span>
           </div>
+          {/* 01.12: sprawa reklamacyjna — link albo ręczne przeniesienie źle rozpoznanego maila */}
+          {onOpenReklamacja && (mail.reklamacja_id || mail.lead_id) && (
+            <div className="crm-field">
+              <span className="crm-field-label">Reklamacja</span>
+              <span>
+                {mail.reklamacja_id ? (
+                  <button type="button" className="crm-link" onClick={() => mail.reklamacja_id && onOpenReklamacja(mail.reklamacja_id)}>otwórz sprawę</button>
+                ) : (
+                  <button type="button" className="crm-link" disabled={busy} onClick={() => void naReklamacje()} title="Mail jest reklamacją, a system tego nie rozpoznał">To reklamacja</button>
+                )}
+              </span>
+            </div>
+          )}
           {mail.zalaczniki && mail.zalaczniki.length > 0 && (
             <div className="crm-field">
               <span className="crm-field-label">Załączniki</span>

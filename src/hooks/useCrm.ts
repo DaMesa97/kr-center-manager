@@ -36,6 +36,7 @@ import { fetchAllPages } from '../lib/fetchPaged'
 import type { ProbaRow } from '../lib/crmProba'
 import type { Order } from '../types'
 import type { BlStatus, Powiazanie, ReklamacjaKr, ZamowienieSklep } from '../lib/crmZamowienia'
+import { REKLAMACJA_STATUS, REKLAMACJA_WYNIK, numerReklamacji, type CrmReklamacja } from '../lib/crmReklamacje'
 import { parsePowierzchnia } from '../lib/crmWynik'
 
 const crm = () => supabase.schema('crm')
@@ -1464,4 +1465,73 @@ export async function szukajZlecenPoDrzwi(fraza: string): Promise<Result<Order[]
 export async function ustawTokenBl(token: string): Promise<CrmError | null> {
   const { error } = await crm().rpc('ustaw_token_bl', { p_token: token })
   return crmErrorFrom(error)
+}
+
+// ---- Reklamacje (01.12) — sprawy w crm.reklamacje; maile i rozmowy przypina baza ----
+
+const REKLAMACJA_SELECT = '*, lead:leady(id, nazwa, email, telefon, miejscowosc, status)'
+
+export async function fetchReklamacje(): Promise<Result<CrmReklamacja[]>> {
+  const { data, error } = await crm().from('reklamacje').select(REKLAMACJA_SELECT).order('ostatnia_aktywnosc_at', { ascending: false }).limit(2000)
+  return { data: (data ?? []) as unknown as CrmReklamacja[], error: crmErrorFrom(error) }
+}
+
+export async function fetchReklamacja(id: string): Promise<Result<CrmReklamacja | null>> {
+  const { data, error } = await crm().from('reklamacje').select(REKLAMACJA_SELECT).eq('id', id).maybeSingle()
+  return { data: (data ?? null) as unknown as CrmReklamacja | null, error: crmErrorFrom(error) }
+}
+
+export async function fetchReklamacjeLeada(leadId: string): Promise<Result<CrmReklamacja[]>> {
+  const { data, error } = await crm().from('reklamacje').select('*').eq('lead_id', leadId).order('created_at', { ascending: false })
+  return { data: (data ?? []) as unknown as CrmReklamacja[], error: crmErrorFrom(error) }
+}
+
+/** Liczba nowych (nikt się nie zajął) — plakietka na zakładce. */
+export async function liczNoweReklamacje(): Promise<number> {
+  const { count } = await crm().from('reklamacje').select('id', { count: 'exact', head: true }).eq('status', 'nowa')
+  return count ?? 0
+}
+
+/** Maile (z treścią, do wątku) i rozmowy przypięte do reklamacji. */
+export async function fetchKorespondencjaReklamacji(id: string): Promise<Result<{ maile: CrmMail[]; rozmowy: CrmRozmowa[] }>> {
+  const [m, r] = await Promise.all([
+    crm().from('maile').select(`${MAIL_LIST_COLS}, tresc, tresc_ucieta, kanal`).eq('reklamacja_id', id).order('data', { ascending: true, nullsFirst: false }),
+    crm().from('rozmowy').select('*').eq('reklamacja_id', id).order('data_rozmowy', { ascending: true, nullsFirst: false }),
+  ])
+  return {
+    data: { maile: (m.data ?? []) as unknown as CrmMail[], rozmowy: (r.data ?? []) as unknown as CrmRozmowa[] },
+    error: crmErrorFrom(m.error ?? r.error),
+  }
+}
+
+export type ReklamacjaZmiana = Partial<Pick<CrmReklamacja, 'status' | 'rodzaj' | 'wynik' | 'opis' | 'notatka' | 'nr_zamowienia' | 'termin'>>
+
+/** Zapis zmian sprawy + wpis w historii klienta przy zmianie statusu. */
+export async function zapiszReklamacje(r: CrmReklamacja, zmiana: ReklamacjaZmiana, userId: string | null): Promise<CrmError | null> {
+  const { error } = await crm().from('reklamacje').update(zmiana).eq('id', r.id)
+  if (error) return crmErrorFrom(error)
+  if (r.lead_id && zmiana.status && zmiana.status !== r.status) {
+    const st = REKLAMACJA_STATUS[zmiana.status]?.label ?? zmiana.status
+    const wynik = zmiana.status === 'zamknieta' && zmiana.wynik ? ` (${REKLAMACJA_WYNIK[zmiana.wynik] ?? zmiana.wynik})` : ''
+    await crm().from('zdarzenia').insert({
+      lead_id: r.lead_id,
+      typ: 'reklamacja',
+      opis: `Reklamacja ${numerReklamacji(r)}: ${st}${wynik}${zmiana.notatka ? ` — ${zmiana.notatka.slice(0, 200)}` : ''}`,
+      kto: userId,
+      dane: { reklamacja_id: r.id, status: zmiana.status, poprzedni: r.status, wynik: zmiana.wynik ?? null },
+    })
+  }
+  return null
+}
+
+/** „To reklamacja” z maila: do otwartej reklamacji klienta albo nowa (rpc crm.reklamacja_z_maila). */
+export async function reklamacjaZMaila(mailId: string): Promise<Result<string | null>> {
+  const { data, error } = await crm().rpc('reklamacja_z_maila', { p_mail: mailId })
+  return { data: (data as string | null) ?? null, error: crmErrorFrom(error) }
+}
+
+/** Ręczne zgłoszenie z karty klienta (rpc crm.nowa_reklamacja). */
+export async function nowaReklamacja(leadId: string, opis: string, rodzaj: string | null, nr: string | null): Promise<Result<string | null>> {
+  const { data, error } = await crm().rpc('nowa_reklamacja', { p_lead: leadId, p_opis: opis, p_rodzaj: rodzaj, p_nr: nr })
+  return { data: (data as string | null) ?? null, error: crmErrorFrom(error) }
 }

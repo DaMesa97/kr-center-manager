@@ -232,6 +232,8 @@ export default function CrmKontaktyScreen({ currentUser, pushToast, onOpenLead, 
       })
       .sort((a, b) => aktywnosc(b).localeCompare(aktywnosc(a)))
   }, [rows, q, status, kanal, etykieta, bezZadania])
+  // 01.12: klient założony tylko z powodu reklamacji (nowy, bez oferty) — na liście tak, w lejku i kafelkach sprzedaży nie
+  const sprzedaz = useMemo(() => filtered.filter((l) => !(l.tylko_reklamacja && (l.status ?? 'nowy') === 'nowy')), [filtered])
 
   const columns = useMemo<DataTableColumn<CrmKontaktRow>[]>(
     () => [
@@ -251,12 +253,16 @@ export default function CrmKontaktyScreen({ currentUser, pushToast, onOpenLead, 
         key: 'status',
         label: 'Status',
         sortValue: (r) => r.status ?? '',
-        render: (r) => (
-          <span className={`crm-pill${r.status === 'oferta' ? ' crm-pill--blue' : r.status === 'wygrany' ? ' crm-pill--ok' : ''}`} title={opisWyniku(r) || undefined}>
-            {CRM_LEAD_STATUS[r.status ?? ''] ?? r.status ?? '—'}
-            {r.status === 'przegrany' && r.wynik_powod ? ` · ${CRM_WYNIK_POWOD[r.wynik_powod] ?? r.wynik_powod}` : ''}
-          </span>
-        ),
+        render: (r) =>
+          r.tylko_reklamacja && (r.status ?? 'nowy') === 'nowy' ? (
+            // 01.12: klient tylko z reklamacją — poza lejkiem sprzedaży
+            <span className="crm-pill crm-pill--rek" title="Klient tylko z reklamacją — poza lejkiem sprzedaży; sprawa w zakładce Reklamacje">Reklamacja</span>
+          ) : (
+            <span className={`crm-pill${r.status === 'oferta' ? ' crm-pill--blue' : r.status === 'wygrany' ? ' crm-pill--ok' : ''}`} title={opisWyniku(r) || undefined}>
+              {CRM_LEAD_STATUS[r.status ?? ''] ?? r.status ?? '—'}
+              {r.status === 'przegrany' && r.wynik_powod ? ` · ${CRM_WYNIK_POWOD[r.wynik_powod] ?? r.wynik_powod}` : ''}
+            </span>
+          ),
       },
       {
         key: 'zadanie',
@@ -314,7 +320,7 @@ export default function CrmKontaktyScreen({ currentUser, pushToast, onOpenLead, 
         </div>
       </div>
       {!loading && !pokazDuplikaty && (() => {
-        const s = lejekPodsumowanie(filtered)
+        const s = lejekPodsumowanie(sprzedaz)
         return (
           <div className="crm-kafle" aria-label="Podsumowanie">
             <div className="crm-kafel" title="Klienci Nowy + Ma ofertę; wartość = ostatnie oferty albo wartości wpisane ręcznie"><span>W grze</span><b>{s.wGrze} · {fmtPln(s.wartoscWGrze)}</b></div>
@@ -444,7 +450,7 @@ export default function CrmKontaktyScreen({ currentUser, pushToast, onOpenLead, 
               }}
             >
               {LEJEK_KOLUMNY.map((kol) => {
-                const wszystkie = filtered.filter((r) => (r.status ?? 'nowy') === kol.key || (kol.key === 'nowy' && !r.status))
+                const wszystkie = sprzedaz.filter((r) => (r.status ?? 'nowy') === kol.key || (kol.key === 'nowy' && !r.status))
                 // „Zamówił” / „Przegrany”: tylko ostatnie 30 dni, najświeższe na górze; starsze w widoku Lista
                 const zamknieta = kol.key === 'wygrany' || kol.key === 'przegrany'
                 const lista = zamknieta

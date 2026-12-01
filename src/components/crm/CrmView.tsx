@@ -131,6 +131,8 @@ import { PROTOKOL_ZABLOKOWANY, moznaOdstapicOdUmowy, ofertyDoUmowy as wybierzOfe
 import CrmPolaczPanel from './CrmPolaczPanel'
 import WynikPrzegranyForm from './CrmWynikPrzegranyForm'
 import CrmMaileScreen, { CrmMailScreen } from './CrmMaileScreen'
+import CrmReklamacjeScreen, { CrmReklamacjaScreen, CrmReklamacjeKlienta } from './CrmReklamacjeScreen'
+import { liczNoweReklamacje } from '../../hooks/useCrm'
 import { EtykietyRow, EtykietySlownikEditor, KanalBadge } from './CrmEtykiety'
 import { ZADANIE_GRUPY, kwotaOferty, opisWyniku, ostatniaOferta, parseKwota, tytulOferty, wartoscKlienta, zadanieGrupa } from '../../lib/crmWynik'
 import CrmNowyKlient from './CrmNowyKlient'
@@ -162,6 +164,8 @@ type Screen =
   | { kind: 'bez_klienta' }
   | { kind: 'statystyki' }
   | { kind: 'zamowienia' }
+  | { kind: 'reklamacje' }
+  | { kind: 'reklamacja'; id: string }
   | { kind: 'oferta'; id: string }
   | { kind: 'lead'; id: string }
   | { kind: 'mail'; id: string }
@@ -1936,6 +1940,7 @@ function LeadScreen({
   onOpenOferta,
   onOpenMail,
   onOpenLead,
+  onOpenReklamacja,
 }: {
   id: string
   mode: CrmMode
@@ -1947,6 +1952,7 @@ function LeadScreen({
   onOpenOferta: (id: string) => void
   onOpenMail: (id: string) => void
   onOpenLead: (id: string) => void
+  onOpenReklamacja: (id: string) => void
 }) {
   const [lead, setLead] = useState<CrmLead | null>(null)
   // #142: po „Usuń klienta” realtime (DELETE na leady/oferty/zdarzenia) odpalał przeładowanie,
@@ -2945,6 +2951,9 @@ function LeadScreen({
             </section>
           )}
 
+          {/* 01.12: reklamacje klienta (sprawy w zakładce Reklamacje) + ręczne zgłoszenie */}
+          <CrmReklamacjeKlienta leadId={lead.id} pushToast={pushToast} onOpenReklamacja={onOpenReklamacja} />
+
           {/* dokumenty klienta (brief pkt 22): kroki — karta pomiarowa, umowa, protokół; zablokowane z opisem, kiedy będą dostępne */}
           <section className="crm-karta crm-k3-dokumenty">
             <h3>Dokumenty</h3>
@@ -3041,7 +3050,7 @@ function LeadScreen({
 // ---- KORZEŃ ----
 
 /** Ekrany list trzymane w pamięci po pierwszym wejściu (powrót bez ładowania od zera). */
-const KEEP_ALIVE_TOP: ReadonlySet<Screen['kind']> = new Set(['zadania', 'oferty', 'zamowienia', 'kontakty', 'maile', 'statystyki'])
+const KEEP_ALIVE_TOP: ReadonlySet<Screen['kind']> = new Set(['zadania', 'oferty', 'zamowienia', 'reklamacje', 'kontakty', 'maile', 'statystyki'])
 /** Ile ostatnich ekranów z historii „Wróć” (karta klienta, oferta, mail) trzymać w pamięci. */
 const KEEP_ALIVE_STACK = 4
 const screenKey = (s: Screen): string => ('id' in s ? `${s.kind}:${s.id}` : s.kind)
@@ -3080,13 +3089,24 @@ export default function CrmView({ currentUser, pushToast, mode = 'pelny', onOpen
   const zastapOferte = useCallback((id: string) => setScreen({ kind: 'oferta', id }), [])
   const openLead = useCallback((id: string) => go({ kind: 'lead', id }), [go])
   const openMail = useCallback((id: string) => go({ kind: 'mail', id }), [go])
+  const openReklamacja = useCallback((id: string) => go({ kind: 'reklamacja', id }), [go])
   // 28.11 (właściciel): rozmowy i maile, z których system nie założył klienta (bez potencjału) — wejście z „Klienci”
   const openBezKlienta = useCallback(() => go({ kind: 'bez_klienta' }), [go])
-  const goTop = (kind: 'zadania' | 'oferty' | 'maile' | 'poczta' | 'pomoc' | 'ustawienia' | 'kontakty' | 'statystyki' | 'zamowienia') => {
+  const goTop = (kind: 'zadania' | 'oferty' | 'maile' | 'poczta' | 'pomoc' | 'ustawienia' | 'kontakty' | 'statystyki' | 'zamowienia' | 'reklamacje') => {
     remember()
     setStack([])
     setScreen({ kind })
   }
+
+  // 01.12: plakietka z liczbą nowych reklamacji (przy każdym przejściu + co minutę)
+  const [noweRekl, setNoweRekl] = useState(0)
+  useEffect(() => {
+    let zyje = true
+    const licz = () => void liczNoweReklamacje().then((n) => { if (zyje) setNoweRekl(n) })
+    licz()
+    const t = window.setInterval(licz, 60_000)
+    return () => { zyje = false; window.clearInterval(t) }
+  }, [screen])
 
   useEffect(() => {
     if (KEEP_ALIVE_TOP.has(screen.kind)) setVisitedTop((v) => (v.includes(screen.kind) ? v : [...v, screen.kind]))
@@ -3113,9 +3133,11 @@ export default function CrmView({ currentUser, pushToast, mode = 'pelny', onOpen
   }, [alive])
 
   const topKind =
-    screen.kind === 'oferty' || screen.kind === 'poczta' || screen.kind === 'maile' || screen.kind === 'pomoc' || screen.kind === 'ustawienia' || screen.kind === 'kontakty' || screen.kind === 'statystyki' || screen.kind === 'zamowienia'
+    screen.kind === 'oferty' || screen.kind === 'poczta' || screen.kind === 'maile' || screen.kind === 'pomoc' || screen.kind === 'ustawienia' || screen.kind === 'kontakty' || screen.kind === 'statystyki' || screen.kind === 'zamowienia' || screen.kind === 'reklamacje'
       ? screen.kind
-      : screen.kind === 'mail'
+      : screen.kind === 'reklamacja'
+        ? 'reklamacje'
+        : screen.kind === 'mail'
         ? 'maile'
         : screen.kind === 'bez_klienta'
           ? 'kontakty'
@@ -3131,6 +3153,10 @@ export default function CrmView({ currentUser, pushToast, mode = 'pelny', onOpen
         return <CrmStatystykiScreen />
       case 'zamowienia':
         return <CrmZamowieniaScreen currentUser={currentUser} pushToast={pushToast} onOpenLead={openLead} onOpenOrder={onOpenOrder} />
+      case 'reklamacje':
+        return <CrmReklamacjeScreen onOpenReklamacja={openReklamacja} onOpenLead={openLead} />
+      case 'reklamacja':
+        return <CrmReklamacjaScreen id={s.id} currentUser={currentUser} pushToast={pushToast} onBack={back} onOpenLead={openLead} onOpenMail={openMail} />
       case 'kontakty':
         return <CrmKontaktyScreen currentUser={currentUser} pushToast={pushToast} onOpenLead={openLead} onOpenOferta={openOferta} onOpenBezKlienta={openBezKlienta} />
       case 'bez_klienta':
@@ -3138,7 +3164,7 @@ export default function CrmView({ currentUser, pushToast, mode = 'pelny', onOpen
       case 'maile':
         return <CrmMaileScreen mode={mode} onOpenMail={openMail} onOpenLead={openLead} onOpenOferta={openOferta} />
       case 'mail':
-        return <CrmMailScreen id={s.id} mode={mode} pushToast={pushToast} onBack={back} onOpenLead={openLead} onOpenOferta={openOferta} />
+        return <CrmMailScreen id={s.id} mode={mode} pushToast={pushToast} onBack={back} onOpenLead={openLead} onOpenOferta={openOferta} onOpenReklamacja={openReklamacja} />
       case 'poczta':
         return <CrmPocztaScreen currentUser={currentUser} isSuperadmin={mode === 'pelny'} pushToast={pushToast} />
       case 'pomoc':
@@ -3148,7 +3174,7 @@ export default function CrmView({ currentUser, pushToast, mode = 'pelny', onOpen
       case 'oferta':
         return <OfertaScreen id={s.id} mode={mode} currentUser={currentUser} pushToast={pushToast} onBack={back} onOpenLead={openLead} onOpenOferta={openOferta} onZastapOferte={zastapOferte} />
       case 'lead':
-        return <LeadScreen id={s.id} mode={mode} currentUser={currentUser} pushToast={pushToast} onBack={back} onDeleted={() => goTop('kontakty')} onOpenOferta={openOferta} onOpenMail={openMail} onOpenLead={openLead} />
+        return <LeadScreen id={s.id} mode={mode} currentUser={currentUser} pushToast={pushToast} onBack={back} onDeleted={() => goTop('kontakty')} onOpenOferta={openOferta} onOpenMail={openMail} onOpenLead={openLead} onOpenReklamacja={openReklamacja} />
     }
   }
 
@@ -3167,6 +3193,10 @@ export default function CrmView({ currentUser, pushToast, mode = 'pelny', onOpen
           {/* 25.11 (#144/#153): zamówienia sklepu z Baselinkera + status produkcji w KR Center */}
           <button type="button" className={`crm-nav-btn${topKind === 'zamowienia' ? ' crm-nav-btn--active' : ''}`} onClick={() => goTop('zamowienia')} title="Zamówienia ze sklepu (Baselinker) i gdzie są na produkcji">
             Zamówienia
+          </button>
+          {/* 01.12: sprawy reklamacyjne z maili i rozmów */}
+          <button type="button" className={`crm-nav-btn${topKind === 'reklamacje' ? ' crm-nav-btn--active' : ''}`} onClick={() => goTop('reklamacje')} title="Reklamacje klientów i szkody transportowe — z maili, rozmów i dodane ręcznie">
+            Reklamacje{noweRekl > 0 && <span className="crm-nav-badge" title={`Nowe reklamacje: ${noweRekl}`}>{noweRekl}</span>}
           </button>
           {/* brief pkt 20: wszyscy klienci, także bez zadania */}
           <button type="button" className={`crm-nav-btn${topKind === 'kontakty' ? ' crm-nav-btn--active' : ''}`} onClick={() => goTop('kontakty')} title="Wszyscy klienci: lejek, lista, szukanie, filtry">

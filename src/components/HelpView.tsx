@@ -25,6 +25,13 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie',
     body: (
       <>
+        <h4>Wersja 1.1.25: CRM — zakładka Reklamacje</h4>
+        <ul>
+          <li><b>Reklamacje w jednym miejscu</b>: nowa zakładka CRM „Reklamacje” (obok Zamówień). Sprawa ma numer (R-1, R-2…), status (Nowa → W toku → Czeka na klienta → Czeka na dostawcę / przewoźnika → Zamknięta z wynikiem), rodzaj (uszkodzenie, brak elementu, wada, montaż, transport, inne), numer zamówienia, termin przypomnienia i notatkę. Czerwona liczba przy zakładce = nowe sprawy, którymi nikt się nie zajął.</li>
+          <li><b>Same się wyławiają</b>: mail albo rozmowa, którą system rozpozna jako reklamację, zakłada sprawę (albo trafia do otwartej sprawy tego klienta). Dalsze maile z tego samego wątku — klienta i nasze odpowiedzi — dopinają się same; odpowiedź klienta przy „Czeka na klienta” przestawia sprawę na „W toku”. W sprawie widać całą korespondencję z załącznikami (zdjęcia).</li>
+          <li><b>Ręcznie</b>: na karcie klienta sekcja „Reklamacje” z przyciskiem „Zgłoś reklamację”; w podglądzie maila „To reklamacja”, gdy system nie rozpoznał.</li>
+          <li><b>Porządek w sprzedaży</b>: reklamacja nie robi już zadania w „Do zrobienia”, a klient założony tylko z powodu reklamacji nie liczy się do lejka ani statystyk sprzedaży (na liście Klienci ma znaczek „Reklamacja”). Szkody transportowe (np. SUUS) też są w Reklamacjach, jako „Transport”.</li>
+        </ul>
         <h4>Wersja 1.1.24: okapnik, słowniki ST, części receptur Inne 2–5</h4>
         <ul>
           <li><b>Okapnik</b> (zgłoszenie #171): nowy słownik w Konfiguracji → Słowniki dla STA, Disting i ST, pole „Okapnik” w formularzu zlecenia, kolumna OKAPNIK w tabelach produkcji, na stanowisku i w etykietach oraz kryterium „Okapnik” w recepturach magazynu.</li>

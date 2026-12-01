@@ -1,0 +1,514 @@
+// CRM Po Drzwi → Reklamacje (01.12, Tymek: „zaczynamy się w tym gubić”). Jedna lista spraw reklamacyjnych:
+// z maili i rozmów (baza sama zakłada sprawę i przypina dalsze maile z wątku), ręcznie z karty klienta albo
+// z maila („To reklamacja”). Karta sprawy: status, rodzaj, zamówienie, notatka, cała korespondencja.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { CurrentUser, ToastVariant } from '../../types'
+import type { CrmMail, CrmRozmowa } from '../../types/crm'
+import {
+  fetchKorespondencjaReklamacji,
+  fetchReklamacja,
+  fetchReklamacje,
+  fetchReklamacjeLeada,
+  nowaReklamacja,
+  zapiszReklamacje,
+  type CrmError,
+  type ReklamacjaZmiana,
+} from '../../hooks/useCrm'
+import {
+  REKLAMACJA_RODZAJ,
+  REKLAMACJA_STATUS,
+  REKLAMACJA_STATUSY,
+  REKLAMACJA_WYNIK,
+  dniReklamacji,
+  klientReklamacji,
+  numerReklamacji,
+  pasujeReklamacja,
+  szukajReklamacji,
+  wymagaReakcji,
+  type CrmReklamacja,
+  type ReklamacjaFiltr,
+  type ReklamacjaRodzaj,
+  type ReklamacjaStatus,
+  type ReklamacjaWynik,
+} from '../../lib/crmReklamacje'
+import { BL_PANEL_URL } from '../../lib/crmZamowienia'
+import { openExternalUrl } from '../../hooks/useAluOrders'
+import { fmtDateTime } from '../../lib/crmFormat'
+import { supabase } from '../../supabaseClient'
+import DataTable, { type DataTableColumn } from '../DataTable'
+import Spinner from '../Spinner'
+import CrmKorespondencja from './CrmKorespondencja'
+import { useCrmActive, useOnCrmReshow } from './crmActive'
+
+type PushToast = (message: string, variant: ToastVariant) => void
+
+const fmtDate = (iso: string | null | undefined): string => {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric' })
+}
+const ZRODLO: Record<string, string> = { mail: 'z maila', telefon: 'z rozmowy', reczna: 'dodana ręcznie' }
+
+/** Zmiany w crm.reklamacje na żywo (nowy mail w sprawie podbija ostatnią aktywność → lista się odświeża). */
+function useReklamacjeRealtime(fn: () => void, filter?: string) {
+  const cb = useRef(fn)
+  cb.current = fn
+  const visible = useCrmActive()
+  useEffect(() => {
+    if (!visible) return
+    let timer: number | null = null
+    const ch = supabase.channel(`crm-rekl:${Math.random().toString(36).slice(2, 10)}`)
+    ch.on('postgres_changes', { event: '*', schema: 'crm', table: 'reklamacje', ...(filter ? { filter } : {}) }, () => {
+      if (timer != null) window.clearTimeout(timer)
+      timer = window.setTimeout(() => cb.current(), 400)
+    })
+    ch.subscribe()
+    return () => {
+      if (timer != null) window.clearTimeout(timer)
+      void supabase.removeChannel(ch)
+    }
+  }, [filter, visible])
+}
+
+function StatusReklamacji({ status }: { status: ReklamacjaStatus }) {
+  const s = REKLAMACJA_STATUS[status]
+  return <span className={`crm-status ${s?.cls ?? 'crm-status--muted'}`} title={s?.hint}>{s?.label ?? status}</span>
+}
+
+// ---------------------------------------------------------------- lista
+
+const FILTRY: Array<{ id: ReklamacjaFiltr; label: string }> = [
+  { id: 'reakcja', label: 'Wymagają reakcji' },
+  { id: 'otwarte', label: 'Otwarte' },
+  { id: 'czeka_klient', label: 'Czeka na klienta' },
+  { id: 'czeka_dostawca', label: 'Czeka na dostawcę' },
+  { id: 'zamknieta', label: 'Zamknięte' },
+  { id: 'wszystkie', label: 'Wszystkie' },
+]
+
+export default function CrmReklamacjeScreen({ onOpenReklamacja, onOpenLead }: {
+  onOpenReklamacja: (id: string) => void
+  onOpenLead: (id: string) => void
+}) {
+  const [rows, setRows] = useState<CrmReklamacja[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<CrmError | null>(null)
+  const [filtr, setFiltr] = useState<ReklamacjaFiltr>('otwarte')
+  const [rodzaj, setRodzaj] = useState<ReklamacjaRodzaj | ''>('')
+  const [q, setQ] = useState('')
+
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true)
+    const r = await fetchReklamacje()
+    setError(r.error)
+    if (!r.error) setRows(r.data)
+    setLoading(false)
+  }, [])
+  useEffect(() => { void load() }, [load])
+  useOnCrmReshow(() => void load(true))
+  useReklamacjeRealtime(() => void load(true))
+
+  const teraz = useMemo(() => new Date(), [rows]) // eslint-disable-line react-hooks/exhaustive-deps
+  const liczniki = useMemo(() => {
+    const m = {} as Record<ReklamacjaFiltr, number>
+    for (const f of FILTRY) m[f.id] = rows.filter((r) => pasujeReklamacja(r, f.id, teraz)).length
+    return m
+  }, [rows, teraz])
+  const widoczne = useMemo(
+    () => rows.filter((r) => pasujeReklamacja(r, filtr, teraz) && (!rodzaj || r.rodzaj === rodzaj) && szukajReklamacji(r, q)),
+    [rows, filtr, rodzaj, q, teraz],
+  )
+
+  const kolumny = useMemo<DataTableColumn<CrmReklamacja>[]>(() => [
+    {
+      key: 'nr', label: 'Sprawa', sortValue: (r) => r.numer,
+      render: (r) => (
+        <span className="crm-of-klient">
+          <b>{numerReklamacji(r)} · {klientReklamacji(r)}</b>
+          <span className="crm-muted">{fmtDate(r.created_at)} · {ZRODLO[r.zrodlo] ?? r.zrodlo}{r.lead?.miejscowosc ? ` · ${r.lead.miejscowosc}` : ''}</span>
+        </span>
+      ),
+    },
+    {
+      key: 'co', label: 'Czego dotyczy',
+      render: (r) => (
+        <span className="crm-of-klient crm-rek-co">
+          <span className="crm-rek-rodzaj">{REKLAMACJA_RODZAJ[r.rodzaj] ?? r.rodzaj}{r.nr_zamowienia ? ` · zam. ${r.nr_zamowienia}` : r.bl_id ? ` · BL ${r.bl_id}` : ''}</span>
+          <span className="crm-muted crm-rek-opis" title={r.opis ?? undefined}>{r.opis || '—'}</span>
+        </span>
+      ),
+    },
+    {
+      key: 'status', label: 'Status', sortValue: (r) => REKLAMACJA_STATUSY.indexOf(r.status),
+      render: (r) => (
+        <span className="crm-of-klient">
+          <span><StatusReklamacji status={r.status} /></span>
+          {r.status === 'zamknieta' && r.wynik
+            ? <span className="crm-muted">{REKLAMACJA_WYNIK[r.wynik]}</span>
+            : wymagaReakcji(r, teraz) && r.status !== 'nowa'
+              ? <span className="crm-kl-late">{r.termin && r.termin <= teraz.toLocaleDateString('sv-SE') ? `termin ${fmtDate(r.termin)}` : 'bez ruchu od 2 dni'}</span>
+              : r.termin ? <span className="crm-muted">przypomnij {fmtDate(r.termin)}</span> : null}
+        </span>
+      ),
+    },
+    {
+      key: 'akt', label: 'Ostatnio', sortValue: (r) => r.ostatnia_aktywnosc_at,
+      render: (r) => (
+        <span className="crm-of-klient">
+          <span>{fmtDateTime(r.ostatnia_aktywnosc_at)}</span>
+          <span className="crm-muted">{r.status === 'zamknieta' ? `trwała ${dniReklamacji(r, teraz)} dni` : `${dniReklamacji(r, teraz)} dni od zgłoszenia`}</span>
+        </span>
+      ),
+    },
+    {
+      key: 'klient', label: '',
+      render: (r) => r.lead_id ? (
+        <button type="button" className="crm-link" onClick={(e) => { e.stopPropagation(); onOpenLead(r.lead_id!) }} title="Karta klienta">klient</button>
+      ) : null,
+    },
+  ], [teraz, onOpenLead])
+
+  if (loading && rows.length === 0) return <Spinner center label="Ładowanie reklamacji…" />
+
+  return (
+    <div className="crm-screen crm-rek">
+      <div className="crm-head">
+        <div className="crm-head-tekst">
+          <h2>Reklamacje</h2>
+          <span className="crm-head-sub">
+            Z maili i rozmów (system sam zakłada sprawę i dopina dalsze maile z wątku) · ręcznie z karty klienta albo z maila „To reklamacja”
+          </span>
+        </div>
+      </div>
+      {error && <section className="crm-box crm-box--bad">{error.message}</section>}
+
+      <div className="crm-filtry">
+        <div className="crm-seg" role="group" aria-label="Które reklamacje">
+          {FILTRY.map((f) => (
+            <button key={f.id} type="button" className={`crm-seg-btn${filtr === f.id ? ' crm-seg-btn--on' : ''}`} aria-pressed={filtr === f.id} onClick={() => setFiltr(f.id)}>
+              {f.label} <span className="crm-seg-n">{liczniki[f.id]}</span>
+            </button>
+          ))}
+        </div>
+        <div className="crm-zam-filtry-prawe">
+          <select value={rodzaj} onChange={(e) => setRodzaj(e.target.value as ReklamacjaRodzaj | '')} aria-label="Rodzaj reklamacji">
+            <option value="">Każdy rodzaj</option>
+            {(Object.keys(REKLAMACJA_RODZAJ) as ReklamacjaRodzaj[]).map((k) => <option key={k} value={k}>{REKLAMACJA_RODZAJ[k]}</option>)}
+          </select>
+          <input type="search" className="crm-zam-szukaj" placeholder="Szukaj: klient, R-12, nr zamówienia, opis" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Szukaj reklamacji" />
+        </div>
+      </div>
+
+      <DataTable
+        rows={widoczne}
+        rowKey={(r) => r.id}
+        columns={kolumny}
+        className="crm-table"
+        defaultSort={{ key: 'akt', dir: 'desc' }}
+        onRowClick={(r) => onOpenReklamacja(r.id)}
+        rowClassName={() => 'crm-row--clickable'}
+        emptyText={rows.length === 0 ? 'Nie ma jeszcze żadnej reklamacji.' : 'Nic nie pasuje do filtra.'}
+      />
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- karta sprawy
+
+type Formularz = { opis: string; notatka: string; rodzaj: ReklamacjaRodzaj; nr_zamowienia: string; termin: string }
+const doFormularza = (r: CrmReklamacja): Formularz => ({
+  opis: r.opis ?? '',
+  notatka: r.notatka ?? '',
+  rodzaj: r.rodzaj,
+  nr_zamowienia: r.nr_zamowienia ?? '',
+  termin: r.termin ?? '',
+})
+const rozne = (a: Formularz, b: Formularz): boolean => (Object.keys(a) as Array<keyof Formularz>).some((k) => a[k] !== b[k])
+
+export function CrmReklamacjaScreen({ id, currentUser, pushToast, onBack, onOpenLead, onOpenMail }: {
+  id: string
+  currentUser: CurrentUser | null
+  pushToast: PushToast
+  onBack: () => void
+  onOpenLead: (id: string) => void
+  onOpenMail: (id: string) => void
+}) {
+  const [r, setR] = useState<CrmReklamacja | null>(null)
+  const [maile, setMaile] = useState<CrmMail[]>([])
+  const [rozmowy, setRozmowy] = useState<CrmRozmowa[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<CrmError | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [form, setForm] = useState<Formularz | null>(null)
+  const [zamykanie, setZamykanie] = useState<{ wynik: ReklamacjaWynik; notatka: string } | null>(null)
+  const userId = currentUser?.id ?? null
+  const rRef = useRef<CrmReklamacja | null>(null)
+
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true)
+    const [a, b] = await Promise.all([fetchReklamacja(id), fetchKorespondencjaReklamacji(id)])
+    setError(a.error ?? b.error)
+    // formularz w trakcie edycji (różny od tego, co było w bazie) zostaje; inaczej — świeże wartości z bazy
+    const poprzednia = rRef.current
+    setForm((f) => (f && poprzednia && rozne(f, doFormularza(poprzednia)) ? f : a.data ? doFormularza(a.data) : null))
+    rRef.current = a.data
+    setR(a.data)
+    setMaile(b.data.maile)
+    setRozmowy(b.data.rozmowy)
+    setLoading(false)
+  }, [id])
+  useEffect(() => { void load() }, [load])
+  useOnCrmReshow(() => void load(true))
+  useReklamacjeRealtime(() => void load(true), `id=eq.${id}`)
+
+  const zmienione = useMemo(() => !!r && !!form && rozne(form, doFormularza(r)), [r, form])
+
+  const zapisz = async (zmiana: ReklamacjaZmiana, komunikat: string) => {
+    if (!r) return false
+    setBusy(true)
+    const e = await zapiszReklamacje(r, zmiana, userId)
+    setBusy(false)
+    if (e) { pushToast(`Nie udało się zapisać: ${e.message}`, 'error'); return false }
+    pushToast(komunikat, 'success')
+    setForm(null)
+    await load(true)
+    return true
+  }
+
+  const zapiszFormularz = () => {
+    if (!form) return
+    void zapisz({
+      opis: form.opis.trim() || null,
+      notatka: form.notatka.trim() || null,
+      rodzaj: form.rodzaj,
+      nr_zamowienia: form.nr_zamowienia.trim() || null,
+      termin: form.termin || null,
+    }, 'Zapisano')
+  }
+
+  const ustawStatus = (status: ReklamacjaStatus) => {
+    if (!r || status === r.status) return
+    if (status === 'zamknieta') { setZamykanie({ wynik: 'uznana', notatka: form?.notatka ?? r.notatka ?? '' }); return }
+    void zapisz({ status, ...(zmienione && form ? { notatka: form.notatka.trim() || null } : {}) }, `Status: ${REKLAMACJA_STATUS[status].label}`)
+  }
+
+  if (loading && !r) return <Spinner center label="Ładowanie reklamacji…" />
+  if (error && !r) return <div className="crm-screen"><button type="button" className="btn btn-sm btn-secondary" onClick={onBack}>Wróć</button><section className="crm-box crm-box--bad">{error.message}</section></div>
+  if (!r || !form) {
+    return (
+      <div className="crm-screen">
+        <button type="button" className="btn btn-sm btn-secondary" onClick={onBack}>Wróć</button>
+        <p className="no-results">Nie znaleziono reklamacji.</p>
+      </div>
+    )
+  }
+
+  const set = <K extends keyof Formularz>(k: K, v: Formularz[K]) => setForm((f) => (f ? { ...f, [k]: v } : f))
+
+  return (
+    <div className="crm-screen crm-rek-karta">
+      <div className="crm-screen-head">
+        <button type="button" className="btn btn-sm btn-secondary" onClick={onBack}>Wróć</button>
+        <div className="crm-screen-title">
+          <h3>Reklamacja {numerReklamacji(r)} · {klientReklamacji(r)}</h3>
+          <div className="crm-screen-sub">
+            <StatusReklamacji status={r.status} />
+            {r.status === 'zamknieta' && r.wynik ? <> · {REKLAMACJA_WYNIK[r.wynik]}</> : null}
+            {' · '}zgłoszona {fmtDate(r.created_at)} {ZRODLO[r.zrodlo] ?? ''}
+            {' · '}{r.status === 'zamknieta' ? `zamknięta ${fmtDate(r.zamknieta_at)} (${dniReklamacji(r)} dni)` : `${dniReklamacji(r)} dni od zgłoszenia`}
+          </div>
+        </div>
+      </div>
+
+      <section className="crm-rek-statusy">
+        <span className="crm-pf-label">Status</span>
+        <div className="crm-seg" role="group" aria-label="Status reklamacji">
+          {REKLAMACJA_STATUSY.map((s) => (
+            <button key={s} type="button" className={`crm-seg-btn${r.status === s ? ' crm-seg-btn--on' : ''}`} aria-pressed={r.status === s} disabled={busy} onClick={() => ustawStatus(s)} title={REKLAMACJA_STATUS[s].hint}>
+              {REKLAMACJA_STATUS[s].label}
+            </button>
+          ))}
+        </div>
+        {zamykanie && (
+          <div className="crm-box crm-rek-zamknij" role="dialog" aria-label="Zamknięcie reklamacji">
+            <b>Zamknąć reklamację {numerReklamacji(r)}?</b>
+            <div className="crm-rek-wyniki" role="radiogroup" aria-label="Wynik">
+              {(Object.keys(REKLAMACJA_WYNIK) as ReklamacjaWynik[]).map((w) => (
+                <label key={w} className="crm-pf-field--check">
+                  <input type="radio" name="rek-wynik" checked={zamykanie.wynik === w} onChange={() => setZamykanie({ ...zamykanie, wynik: w })} /> {REKLAMACJA_WYNIK[w]}
+                </label>
+              ))}
+            </div>
+            <label className="crm-pf-field">
+              <span className="crm-pf-label">Jak załatwiona (zostaje w notatce)</span>
+              <textarea className="crm-fix-textarea" rows={2} value={zamykanie.notatka} onChange={(e) => setZamykanie({ ...zamykanie, notatka: e.target.value })} placeholder="np. wysłaliśmy nową wkładkę 30/40 paczkomatem 2.12" />
+            </label>
+            <div className="crm-poczta-actions">
+              <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void zapisz({ status: 'zamknieta', wynik: zamykanie.wynik, notatka: zamykanie.notatka.trim() || null }, 'Reklamacja zamknięta').then((ok) => ok && setZamykanie(null))}>
+                {busy ? <Spinner inline size={14} /> : null} Zamknij sprawę
+              </button>
+              <button type="button" className="btn btn-sm btn-secondary" disabled={busy} onClick={() => setZamykanie(null)}>Anuluj</button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="crm-lead-grid crm-rek-grid">
+        <div>
+          <h4>Sprawa</h4>
+          <label className="crm-pf-field">
+            <span className="crm-pf-label">Co się stało</span>
+            <textarea className="crm-fix-textarea" rows={3} value={form.opis} onChange={(e) => set('opis', e.target.value)} disabled={busy} />
+          </label>
+          <div className="crm-rek-pola">
+            <label className="crm-pf-field">
+              <span className="crm-pf-label">Rodzaj</span>
+              <select value={form.rodzaj} onChange={(e) => set('rodzaj', e.target.value as ReklamacjaRodzaj)} disabled={busy}>
+                {(Object.keys(REKLAMACJA_RODZAJ) as ReklamacjaRodzaj[]).map((k) => <option key={k} value={k}>{REKLAMACJA_RODZAJ[k]}</option>)}
+              </select>
+            </label>
+            <label className="crm-pf-field">
+              <span className="crm-pf-label">Nr zamówienia / umowy / przesyłki</span>
+              <input type="text" value={form.nr_zamowienia} onChange={(e) => set('nr_zamowienia', e.target.value)} disabled={busy} />
+            </label>
+            <label className="crm-pf-field">
+              <span className="crm-pf-label">Przypomnij (termin)</span>
+              <input type="date" value={form.termin} onChange={(e) => set('termin', e.target.value)} disabled={busy} />
+            </label>
+          </div>
+          <label className="crm-pf-field">
+            <span className="crm-pf-label">Notatka: co ustalono, co zrobione</span>
+            <textarea className="crm-fix-textarea" rows={3} value={form.notatka} onChange={(e) => set('notatka', e.target.value)} disabled={busy} placeholder="np. zgłoszone do DRE 2.12, czekamy na decyzję; klientowi obiecany kontakt do piątku" />
+          </label>
+          <div className="crm-poczta-actions">
+            <button type="button" className="btn btn-sm btn-primary" disabled={busy || !zmienione} onClick={zapiszFormularz}>{busy ? <Spinner inline size={14} /> : null} Zapisz</button>
+            {zmienione && <button type="button" className="btn btn-sm btn-secondary" disabled={busy} onClick={() => setForm(doFormularza(r))}>Cofnij zmiany</button>}
+          </div>
+        </div>
+        <div>
+          <h4>Klient i zamówienie</h4>
+          <div className="crm-field">
+            <span className="crm-field-label">Klient</span>
+            <span>{r.lead_id ? <button type="button" className="crm-link" onClick={() => onOpenLead(r.lead_id!)}>{klientReklamacji(r)}</button> : <span className="crm-muted">bez klienta</span>}</span>
+          </div>
+          {r.lead?.telefon && <div className="crm-field"><span className="crm-field-label">Telefon</span><span className="crm-copy-value">{r.lead.telefon}</span></div>}
+          {r.lead?.email && <div className="crm-field"><span className="crm-field-label">E-mail</span><span className="crm-copy-value">{r.lead.email}</span></div>}
+          {r.lead?.miejscowosc && <div className="crm-field"><span className="crm-field-label">Miejscowość</span><span>{r.lead.miejscowosc}</span></div>}
+          <div className="crm-field">
+            <span className="crm-field-label">Zamówienie BL</span>
+            <span>
+              {r.bl_id
+                ? <button type="button" className="crm-link" onClick={() => void openExternalUrl(BL_PANEL_URL(r.bl_id!))}>{r.bl_id} — otwórz w Baselinkerze</button>
+                : <span className="crm-muted">nie znaleziono w zamówieniach sklepu{r.nr_zamowienia ? ` (nr ${r.nr_zamowienia})` : ''}</span>}
+            </span>
+          </div>
+          <p className="crm-muted crm-rek-hint">
+            Odpowiadaj klientowi ze swojej skrzynki w tym samym wątku — mail sam dopnie się tutaj. Odpowiedź klienta przy „Czeka na klienta” przestawi sprawę na „W toku”.
+          </p>
+        </div>
+      </section>
+
+      <section className="crm-karta">
+        <div className="crm-karta-head">
+          <h3>Korespondencja</h3>
+          <span className="crm-muted">{maile.length} {maile.length === 1 ? 'mail' : maile.length >= 2 && maile.length <= 4 ? 'maile' : 'maili'}</span>
+        </div>
+        <CrmKorespondencja maile={maile} onOpenMail={onOpenMail} />
+      </section>
+
+      {rozmowy.length > 0 && (
+        <section className="crm-karta">
+          <div className="crm-karta-head"><h3>Rozmowy</h3></div>
+          <ul className="crm-calls">
+            {rozmowy.map((z) => (
+              <li key={z.id} className="crm-call">
+                <div className="crm-call-head">
+                  <span>{fmtDateTime(z.data_rozmowy ?? z.created_at)}</span>
+                  <span className="crm-muted">{z.kierunek === 'wychodzaca' ? 'dzwoniliśmy my' : 'dzwonił klient'}{z.czas_s ? ` · ${Math.round(z.czas_s / 60)} min` : ''}</span>
+                </div>
+                <p>{z.podsumowanie || <span className="crm-muted">bez podsumowania</span>}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- karta klienta: sekcja „Reklamacje”
+
+export function CrmReklamacjeKlienta({ leadId, pushToast, onOpenReklamacja }: {
+  leadId: string
+  pushToast: PushToast
+  onOpenReklamacja: (id: string) => void
+}) {
+  const [rows, setRows] = useState<CrmReklamacja[]>([])
+  const [form, setForm] = useState<{ opis: string; rodzaj: ReklamacjaRodzaj | ''; nr: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(async () => {
+    const r = await fetchReklamacjeLeada(leadId)
+    if (!r.error) setRows(r.data)
+  }, [leadId])
+  useEffect(() => { void load() }, [load])
+  useOnCrmReshow(() => void load())
+  useReklamacjeRealtime(() => void load(), `lead_id=eq.${leadId}`)
+
+  const dodaj = async () => {
+    if (!form || !form.opis.trim()) return
+    setBusy(true)
+    const r = await nowaReklamacja(leadId, form.opis.trim(), form.rodzaj || null, form.nr.trim() || null)
+    setBusy(false)
+    if (r.error || !r.data) { pushToast(`Nie udało się dodać reklamacji: ${r.error?.message ?? '?'}`, 'error'); return }
+    setForm(null)
+    pushToast('Reklamacja dodana', 'success')
+    onOpenReklamacja(r.data)
+  }
+
+  return (
+    <section className="crm-karta crm-rek-klienta">
+      <div className="crm-karta-head">
+        <h3>Reklamacje</h3>
+        {!form && <button type="button" className="btn btn-sm btn-secondary" onClick={() => setForm({ opis: '', rodzaj: '', nr: '' })}>Zgłoś reklamację</button>}
+      </div>
+      {rows.length === 0 && !form && <p className="crm-muted">Brak reklamacji.</p>}
+      {rows.length > 0 && (
+        <ul className="crm-k3-zam-lista">
+          {rows.map((r) => (
+            <li key={r.id} className="crm-k3-zam">
+              <button type="button" className="crm-link" onClick={() => onOpenReklamacja(r.id)}>{numerReklamacji(r)}</button>
+              <span className="crm-muted" title={r.opis ?? undefined}>{fmtDate(r.created_at)} · {REKLAMACJA_RODZAJ[r.rodzaj]}</span>
+              <StatusReklamacji status={r.status} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {form && (
+        <div className="crm-box">
+          <label className="crm-pf-field">
+            <span className="crm-pf-label">Co się stało</span>
+            <textarea className="crm-fix-textarea" rows={2} value={form.opis} onChange={(e) => setForm({ ...form, opis: e.target.value })} disabled={busy} placeholder="np. klient dzwonił: porysowane skrzydło po dostawie" autoFocus />
+          </label>
+          <div className="crm-rek-pola">
+            <label className="crm-pf-field">
+              <span className="crm-pf-label">Rodzaj</span>
+              <select value={form.rodzaj} onChange={(e) => setForm({ ...form, rodzaj: e.target.value as ReklamacjaRodzaj | '' })} disabled={busy}>
+                <option value="">rozpoznaj z opisu</option>
+                {(Object.keys(REKLAMACJA_RODZAJ) as ReklamacjaRodzaj[]).map((k) => <option key={k} value={k}>{REKLAMACJA_RODZAJ[k]}</option>)}
+              </select>
+            </label>
+            <label className="crm-pf-field">
+              <span className="crm-pf-label">Nr zamówienia (opcjonalnie)</span>
+              <input type="text" value={form.nr} onChange={(e) => setForm({ ...form, nr: e.target.value })} disabled={busy} />
+            </label>
+          </div>
+          <div className="crm-poczta-actions">
+            <button type="button" className="btn btn-sm btn-primary" disabled={busy || !form.opis.trim()} onClick={() => void dodaj()}>{busy ? <Spinner inline size={14} /> : null} Dodaj reklamację</button>
+            <button type="button" className="btn btn-sm btn-secondary" disabled={busy} onClick={() => setForm(null)}>Anuluj</button>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
