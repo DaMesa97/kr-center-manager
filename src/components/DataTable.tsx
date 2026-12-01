@@ -19,6 +19,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type C
 import { TopScrollTableWrapper } from './TopScrollTableWrapper'
 import { sortRows, toggleSort, type SortState } from '../lib/tableSort'
 import { applySavedColumnWidths, attachColumnResize } from '../lib/columnResize'
+import { krokPietrowania, type StanPietrowania } from '../lib/pietrowanieKolumn'
 
 export type DataTableColumn<T> = {
   /** Unikalny klucz kolumny (też klucz sortowania). */
@@ -161,46 +162,22 @@ export default function DataTable<T>({
       const rows = table.tHead?.rows
       return rows && rows.length ? Array.from(rows[rows.length - 1].cells) : []
     }
-    // ile kolumn (od początku listy) trzeba schować, żeby zejść z `total` do `avail`
-    const pick = (total: number, avail: number): string[] => {
-      const widths = wideWidthsRef.current
-      const out: string[] = []
-      let w = total
-      for (const k of stackableKeys) {
-        if (w <= avail + 2) break
-        out.push(k)
-        w -= widths?.get(k) ?? 0
-      }
-      return out
-    }
+    // decyzja w lib/pietrowanieKolumn (testowana bez DOM); #172: pętla schowaj ↔ rozłóż → React #185
     const check = () => {
-      const avail = box.clientWidth
-      const overflow = table.scrollWidth > avail + 2
-      if (stackedKeys.length === 0) {
-        if (!overflow) return
-        // tabela rozłożona i za szeroka — teraz pomiar kolumn jest wiarygodny
-        const m = new Map<string, number>()
-        for (const th of headerRow()) if (th.dataset.colKey) m.set(th.dataset.colKey, th.getBoundingClientRect().width)
-        wideWidthsRef.current = m
-        const next = pick(table.scrollWidth, avail)
-        if (next.length) setStackedKeys(next)
-        return
-      }
-      if (overflow) {
-        const next = stackableKeys.find((k) => !stackedKeys.includes(k))
-        if (next) {
-          noUnstackBelowRef.current = avail
-          setStackedKeys([...stackedKeys, next])
-        }
-        return
-      }
-      // mieści się — po poszerzeniu okna spróbuj rozłożyć część kolumn
-      const widths = wideWidthsRef.current
-      if (!widths || avail <= noUnstackBelowRef.current + 24) return
-      let total = 0
-      for (const v of widths.values()) total += v
-      const target = pick(total, avail)
-      if (target.length < stackedKeys.length) setStackedKeys(target)
+      const stan: StanPietrowania = { stacked: stackedKeys, widths: wideWidthsRef.current, noUnstackBelow: noUnstackBelowRef.current }
+      const nowy = krokPietrowania(stan, stackableKeys, {
+        avail: box.clientWidth,
+        scrollWidth: table.scrollWidth,
+        zmierzKolumny: () => {
+          const m = new Map<string, number>()
+          for (const th of headerRow()) if (th.dataset.colKey) m.set(th.dataset.colKey, th.getBoundingClientRect().width)
+          return m
+        },
+      })
+      if (nowy === stan) return
+      wideWidthsRef.current = nowy.widths
+      noUnstackBelowRef.current = nowy.noUnstackBelow
+      if (nowy.stacked !== stan.stacked) setStackedKeys(nowy.stacked)
     }
     check()
     const ro = new ResizeObserver(check)
