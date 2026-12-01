@@ -172,6 +172,10 @@ function StOrdersTableView({
       textCol('hardware', 'OKUCIA', (o) => o.hardware),
       textCol('handle', 'POCHWYT', (o) => o.handle),
       textCol('peephole', 'WIZJER', (o) => o.peephole),
+      // 1.12 (Dawid #169 / #171): ST ma już słowniki panelu, zaczepu i okapnika
+      textCol('decorative_panel', 'PANEL DEKORACYJNY', (o) => o.decorative_panel),
+      textCol('electric_strike', 'ZACZEP', (o) => o.electric_strike || o.zaczep),
+      textCol('okapnik', 'OKAPNIK', (o) => o.okapnik ?? ''),
       ...(workerMode ? [] : stageCols),
       releaseCol(ctx),
       textCol('info', 'INFO', (o) => o.info),

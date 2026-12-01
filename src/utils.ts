@@ -763,6 +763,7 @@ export function mapConfigTypeToFormField(type: string): string | null {
   if (type === 'pochwyt') return 'handle'
   if (type === 'oslonki') return 'oslonki'
   if (type === 'samozamykacz') return 'samozamykacz'
+  if (type === 'okapnik') return 'okapnik'
   if (type === 'zaczep') return 'zaczep'
   if (type === 'panel') return 'decorative_panel'
   if (type === 'oscieznica') return 'frame_type'
@@ -1315,6 +1316,7 @@ export function orderToStaForm(order: Order): StaOrderFormData {
     handle: order.handle ?? '',
     oslonki: order.oslonki ?? '',
     samozamykacz: order.samozamykacz ?? '',
+    okapnik: order.okapnik ?? '',
     // scalenie zaczep/elektrozaczep (#57): jedno pole UI, źródłem electric_strike
     // (fallback na stare zamówienia pisane tylko do zaczep)
     zaczep: order.electric_strike || order.zaczep || '',

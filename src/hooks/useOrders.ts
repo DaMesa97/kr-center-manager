@@ -1116,6 +1116,7 @@ export function useOrders({
         electric_strike: order.electric_strike,
         oslonki: order.oslonki,
         samozamykacz: order.samozamykacz,
+        okapnik: order.okapnik,
         quantity: order.quantity,
         notes: order.notes,
         client_order_number: order.client_order_number,
@@ -1662,6 +1663,7 @@ export function useOrders({
           category: f.category || activeTab,
           oslonki: f.oslonki,
           samozamykacz: f.samozamykacz,
+          okapnik: f.okapnik,
           // #57: jedno pole "Zaczep" w UI zapisuje OBA (electric_strike = źródło
           // dla tabeli/receptur/DoP; zaczep = legacy, trzymane w sync)
           zaczep: f.zaczep,
@@ -2105,6 +2107,7 @@ export function useOrders({
           electric_strike: '',
           oslonki: '',
           samozamykacz: '',
+          okapnik: '',
           zaczep: '',
           linked_order_id: stId,
           st_sheet: stNr,

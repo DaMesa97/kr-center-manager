@@ -366,6 +366,7 @@ function StaDistingOrdersTableView({
       textCol('hardware', 'OKUCIA', (o) => o.hardware),
       textCol('handle', 'POCHWYT', (o) => o.handle),
       textCol('electric_strike', 'ZACZEP', (o) => o.electric_strike || o.zaczep),
+      textCol('okapnik', 'OKAPNIK', (o) => o.okapnik ?? ''),
       textCol('peephole', 'WIZJER', (o) => o.peephole),
       textCol('top_light', 'NAŚWIETLE GÓRNE', topLightOf),
       textCol('top_light_glazing', 'SZKLENIE NAŚWIETLE GÓRNE', (o) =>

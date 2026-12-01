@@ -51,6 +51,7 @@ function detailSections(order: Order): { title: string; fields: Field[] }[] {
         { label: 'Wizjer', value: str(order.peephole) },
         { label: 'Elektrozaczep', value: str(order.electric_strike) },
         { label: 'Samozamykacz', value: str(order.samozamykacz) },
+        { label: 'Okapnik', value: str(order.okapnik) },
         { label: 'Poszerzenie', value: str(order.extension) },
       ],
     },

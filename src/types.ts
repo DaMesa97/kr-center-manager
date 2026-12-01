@@ -79,6 +79,7 @@ export type Order = {
   sta_sheet?: string
   oslonki?: string
   samozamykacz?: string
+  okapnik?: string
   zaczep?: string
   // Rodzaj intarsji — tylko systemy Titan (JEDNOSTRONNA/DWUSTRONNA), reszta pusta
   intarsja?: string
@@ -496,6 +497,7 @@ export type StaOrderFormData = {
   handle: string
   oslonki: string
   samozamykacz: string
+  okapnik: string
   zaczep: string
   intarsja: string
   stage1: string
@@ -1176,6 +1178,10 @@ export type RecipePart =
   | 'dostawka'
   | 'naswietle'
   | 'other'
+  | 'other2'
+  | 'other3'
+  | 'other4'
+  | 'other5'
 
 export type WarehouseRecipeComponent = {
   id?: number

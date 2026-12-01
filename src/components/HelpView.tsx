@@ -25,6 +25,12 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie',
     body: (
       <>
+        <h4>Wersja 1.1.24: okapnik, słowniki ST, części receptur Inne 2–5</h4>
+        <ul>
+          <li><b>Okapnik</b> (zgłoszenie #171): nowy słownik w Konfiguracji → Słowniki dla STA, Disting i ST, pole „Okapnik” w formularzu zlecenia, kolumna OKAPNIK w tabelach produkcji, na stanowisku i w etykietach oraz kryterium „Okapnik” w recepturach magazynu.</li>
+          <li><b>Słowniki ST</b> (#169): „Panele dekoracyjne” i „Zaczepy” jak w STA i Disting. Receptury dopasowują po nich kryteriami „Panel dekoracyjny” i „Zaczep”. W tabeli ST nowe kolumny PANEL DEKORACYJNY, ZACZEP i OKAPNIK.</li>
+          <li><b>Receptury: części Inne 2 … Inne 5</b> (#170): w „Inne” dwie receptury z tym samym zestawem kryteriów (np. okapnik i listwa, obie tylko po modelu) konkurowały i schodziła jedna. Drugą daj do „Inne 2” — każda część schodzi osobno. Magazyn tych części jest taki sam jak dla „Inne”.</li>
+        </ul>
         <h4>Wersja 1.1.23: poprawka „Coś poszło nie tak” w tabelach</h4>
         <ul>
           <li><b>Tabele z kolumnami chowanymi na wąskim ekranie</b> (m.in. historia komponentu, Komponenty, Stany, Alerty, tabele zleceń): przy niektórych szerokościach tabela przełączała się w kółko między widokiem pełnym a złożonym i aplikacja pokazywała „Coś poszło nie tak” (zgłoszenie #172, historia „Karton 2095 z otworem”). Naprawione.</li>

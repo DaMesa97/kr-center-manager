@@ -24,6 +24,7 @@ const FIELD_LABELS: Record<string, string> = {
   peephole: 'Wizjer',
   electric_strike: 'Elektrozaczep',
   samozamykacz: 'Samozamykacz',
+  okapnik: 'Okapnik',
   threshold_color: 'Kolor progu',
   quantity: 'Ilość',
   notes: 'Uwagi',

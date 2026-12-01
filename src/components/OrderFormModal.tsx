@@ -902,6 +902,14 @@ function OrderFormModal(props: OrderFormModalProps) {
                     options={orderModalOptionsByType.samozamykacz ?? []}
                     placeholder="— wybierz —"
                   />
+                  {/* 1.12 (Dawid #171): okapnik — słownik w Konfiguracji (STA / Disting / ST), kryterium receptur, kolumna w tabeli */}
+                  <SearchableConfigSelect
+                    label="Okapnik"
+                    value={staFormData.okapnik}
+                    onChange={(v) => handleStaFormChange('okapnik', v)}
+                    options={orderModalOptionsByType.okapnik ?? []}
+                    placeholder="— wybierz —"
+                  />
                   <SearchableConfigSelect
                     label="Zaczep"
                     value={staFormData.zaczep}

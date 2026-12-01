@@ -41,6 +41,7 @@ const CONFIG_FIELDS: FieldDef[] = [
   { key: 'hardware', label: 'Okucia' },
   { key: 'handle', label: 'Pochwyt' },
   { key: 'samozamykacz', label: 'Samozamykacz' },
+  { key: 'okapnik', label: 'Okapnik' },
 ]
 
 const EXTRA_FIELDS: FieldDef[] = [

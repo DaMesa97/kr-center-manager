@@ -30,7 +30,7 @@ export const ORDER_LIST_COLUMNS = [
   'bastion_frame_type', 'bastion_frame_range', 'bastion_is_promo', 'bastion_production_priority',
   'bastion_is_production_rush', 'bastion_notes_2', 'bastion_label_qty', 'stock_status', 'stock_issues', 'source',
   'source_metadata', 'bastion_top_panel', 'bastion_side_panel_k', 'bastion_side_panel_p', 'wentylacja', 'intarsja',
-  'erp_ro_number', 'erp_status', 'erp_error', 'erp_updated_at', 'shipped_at', 'shipped_route', 'samozamykacz',
+  'erp_ro_number', 'erp_status', 'erp_error', 'erp_updated_at', 'shipped_at', 'shipped_route', 'samozamykacz', 'okapnik',
 ] as const
 
 /** Kolumny, których nie czyta żaden moduł Wysyłki (lista, biurko logistyki, okna szczegółów) — tylko formularze edycji. */

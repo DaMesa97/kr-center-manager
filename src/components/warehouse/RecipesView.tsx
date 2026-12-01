@@ -287,6 +287,7 @@ function RecipesView({
         Z każdej części do zlecenia schodzi jedna receptura — ta z największą liczbą kryteriów (remis: nowsza).
         Wyjątek: <b>Inne</b> — schodzą wszystkie pasujące (np. okapnik i samozamykacz razem); dwie receptury na tę samą rzecz
         (np. „samozamykacz” i „samozamykacz + kierunek”) dalej się wykluczają i wygrywa dokładniejsza.
+        Gdy dwie różne rzeczy mają ten sam zestaw kryteriów (np. okapnik i listwa, obie tylko po modelu), daj drugą do części <b>Inne 2</b> (… <b>Inne 5</b>) — każda część schodzi osobno.
       </p>
       {loading ? (
         <Spinner center label="Ładowanie receptur…" />

@@ -211,6 +211,12 @@ export const RECIPE_PARTS: { value: RecipePart; label: string }[] = [
   { value: 'dostawka', label: 'Dostawka boczna' },
   { value: 'naswietle', label: 'Naświetle górne' },
   { value: 'other', label: 'Inne' },
+  // 1.12 (Dawid #170): w „Inne” dwie receptury z tym samym zestawem kryteriów konkurują (schodzi jedna) — osobne części
+  // schodzą niezależnie. Magazyn jak „Inne” (migracja okapnik_receptury_inne_2_5).
+  { value: 'other2', label: 'Inne 2' },
+  { value: 'other3', label: 'Inne 3' },
+  { value: 'other4', label: 'Inne 4' },
+  { value: 'other5', label: 'Inne 5' },
 ]
 
 // Katalog pól, po których receptura może dopasowywać (dynamiczne kryteria).
@@ -254,6 +260,7 @@ export const RECIPE_CRITERIA_FIELD_DEFS: Array<{
   { key: 'intarsja', label: 'Intarsja (Titan)', options: ['JEDNOSTRONNA', 'DWUSTRONNA'] },
   { key: 'oslonki', label: 'Osłonki', dict: 'oslonki' },
   { key: 'samozamykacz', label: 'Samozamykacz', dict: 'samozamykacz' },
+  { key: 'okapnik', label: 'Okapnik', dict: 'okapnik' },
   { key: 'prog', label: 'Próg (rodzaj)', dict: 'prog' },
   { key: 'bastion_frame_type', label: 'Ościeżnica (Bastion)', dict: 'oscieznica' },
 ]
@@ -330,6 +337,7 @@ export const CONFIG_DICTIONARIES: ConfigDictionaryDef[] = [
   { key: 'sta-pochwyt', label: 'Pochwyty', category: 'STA', type: 'pochwyt' },
   { key: 'sta-oslonki', label: 'Osłonki', category: 'STA', type: 'oslonki' },
   { key: 'sta-samozamykacz', label: 'Samozamykacz', category: 'STA', type: 'samozamykacz' },
+  { key: 'sta-okapnik', label: 'Okapnik', category: 'STA', type: 'okapnik' },
   { key: 'sta-zaczep', label: 'Zaczepy', category: 'STA', type: 'zaczep' },
 
   { key: 'disting-system', label: 'Systemy', category: 'Disting', type: 'system' },
@@ -351,6 +359,7 @@ export const CONFIG_DICTIONARIES: ConfigDictionaryDef[] = [
   { key: 'disting-pochwyt', label: 'Pochwyty', category: 'Disting', type: 'pochwyt' },
   { key: 'disting-oslonki', label: 'Osłonki', category: 'Disting', type: 'oslonki' },
   { key: 'disting-samozamykacz', label: 'Samozamykacz', category: 'Disting', type: 'samozamykacz' },
+  { key: 'disting-okapnik', label: 'Okapnik', category: 'Disting', type: 'okapnik' },
   { key: 'disting-zaczep', label: 'Zaczepy', category: 'Disting', type: 'zaczep' },
 
   { key: 'st-system', label: 'Systemy', category: 'ST', type: 'system' },
@@ -364,6 +373,10 @@ export const CONFIG_DICTIONARIES: ConfigDictionaryDef[] = [
   { key: 'st-okucia', label: 'Okucia', category: 'ST', type: 'okucia' },
   { key: 'st-pochwyt', label: 'Pochwyty', category: 'ST', type: 'pochwyt' },
   { key: 'st-prog', label: 'Progi', category: 'ST', type: 'prog' },
+  // 1.12 (Dawid #169 / #171): panel dekoracyjny i zaczep jak w STA/Disting (kryteria receptur już są), okapnik
+  { key: 'st-panel', label: 'Panele dekoracyjne', category: 'ST', type: 'panel' },
+  { key: 'st-zaczep', label: 'Zaczepy', category: 'ST', type: 'zaczep' },
+  { key: 'st-okapnik', label: 'Okapnik', category: 'ST', type: 'okapnik' },
 
   { key: 'tech-system', label: 'Systemy', category: 'Techniczne', type: 'system' },
   { key: 'tech-model', label: 'Modele', category: 'Techniczne', type: 'model' },
@@ -575,6 +588,7 @@ export const INITIAL_STA_ORDER_FORM: StaOrderFormData = {
   handle: '',
   oslonki: '',
   samozamykacz: '',
+  okapnik: '',
   zaczep: '',
   intarsja: '',
   stage1: '',

@@ -975,6 +975,7 @@ export function useWarehouse({
         'zaczep',
         'oslonki',
         'samozamykacz',
+        'okapnik',
         'prog',
         'intarsja',
         'wentylacja',
