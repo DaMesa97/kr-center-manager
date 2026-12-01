@@ -274,7 +274,7 @@ Deno.serve(async (req) => {
     };
     const stageCols: Record<string, Array<{ key: string; header: string }>> = {};   // arkusz -> [{klucz etapu, nagłówek}]
     if (etapyMode !== "off") {
-      const info = inspectWorkbook(bytes, 1) as Array<{ name: string; rows: Record<string, Record<string, unknown>> }>;
+      const info = inspectWorkbook(bytes, 1, allSheets) as Array<{ name: string; rows: Record<string, Record<string, unknown>> }>;
       for (const sh of info) {
         if (!allSheets.includes(sh.name)) continue;
         const row1 = Object.values(sh.rows?.["1"] ?? {}).map((v) => String(v ?? "").trim().toUpperCase()).filter(Boolean);

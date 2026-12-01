@@ -2,6 +2,73 @@
 // Lekki parser xlsx/xlsm: rozpakowuje tylko potrzebne arkusze, czyta tylko wskazane kolumny (po nagłówku z wiersza 1).
 import { unzipSync, strFromU8 } from "npm:fflate@0.8.2";
 
+// 01.12 (Make: WORKER_RESOURCE_LIMIT / 546 „CPU Time exceeded” przy Bastionie 7,9 MB): skoroszyt był rozpakowywany
+// 3 razy (inspectWorkbook — WSZYSTKIE arkusze w całości, readSheets, reklamacje) i 3 razy dekodowany sharedStrings.
+// Teraz: jeden cache rozpakowanych plików i sharedStrings na bajty pliku; inspekcja tylko wskazanych arkuszy
+// i tylko początku ich XML (do maxRows).
+const ZIP = new WeakMap();
+function pliki(bytes, nazwy) {
+  let c = ZIP.get(bytes);
+  if (!c) { c = new Map(); ZIP.set(bytes, c); }
+  const brak = nazwy.filter((n) => !c.has(n));
+  if (brak.length) {
+    const chce = new Set(brak);
+    const got = unzipSync(bytes, { filter: (f) => chce.has(f.name) });
+    for (const n of brak) c.set(n, got[n] ?? null);
+  }
+  const out = {};
+  for (const n of nazwy) if (c.get(n)) out[n] = c.get(n);
+  return out;
+}
+
+const SS = new WeakMap();
+function sharedStrings(bytes) {
+  let s = SS.get(bytes);
+  if (s) return s;
+  const f = pliki(bytes, ["xl/sharedStrings.xml"])["xl/sharedStrings.xml"];
+  const ssXml = f ? strFromU8(f) : "";
+  const siPos = [];
+  for (let i = ssXml.indexOf("<si"); i >= 0; i = ssXml.indexOf("<si", i + 3)) {
+    const c = ssXml[i + 3];
+    if (c === ">" || c === " " || c === "/") siPos.push(i);
+  }
+  const cache = new Map();
+  const ss = (k) => {
+    if (cache.has(k)) return cache.get(k);
+    const a = siPos[k];
+    if (a === undefined) return null;
+    const head = ssXml.indexOf(">", a);
+    if (ssXml[head - 1] === "/") { cache.set(k, ""); return ""; }
+    const v = textOf(ssXml.slice(head + 1, ssXml.indexOf("</si>", head)));
+    cache.set(k, v);
+    return v;
+  };
+  SS.set(bytes, ss);
+  return ss;
+}
+
+/** Arkusze skoroszytu: nazwa → ścieżka w zipie (+ ukryty). */
+function arkusze(bytes) {
+  const meta = pliki(bytes, ["xl/workbook.xml", "xl/_rels/workbook.xml.rels"]);
+  const wbXml = strFromU8(meta["xl/workbook.xml"]);
+  const relXml = strFromU8(meta["xl/_rels/workbook.xml.rels"]);
+  const rels = {};
+  for (const m of relXml.matchAll(/<Relationship\b[^>]*>/g)) {
+    const id = /\bId="([^"]+)"/.exec(m[0])?.[1];
+    let t = /\bTarget="([^"]+)"/.exec(m[0])?.[1];
+    if (!id || !t) continue;
+    rels[id] = t.startsWith("/") ? t.slice(1) : "xl/" + t;
+  }
+  const out = [];
+  for (const m of wbXml.matchAll(/<sheet\b[^>]*>/g)) {
+    const name = unesc(/\bname="([^"]*)"/.exec(m[0])?.[1] ?? "");
+    const rid = /\br:id="([^"]+)"/.exec(m[0])?.[1];
+    const hidden = /\bstate="(hidden|veryHidden)"/.test(m[0]);
+    if (rid && rels[rid]) out.push({ name, path: rels[rid], hidden });
+  }
+  return out;
+}
+
 const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 export const unesc = (s) =>
   s.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_, e) =>
@@ -31,45 +98,11 @@ function textOf(xml) {
  * @returns { [sheetName]: { headers: {name: colLetters}, rows: Array<Record<headerName, value>> } | null }
  */
 export function readSheets(bytes, sheetNames, wantedHeaders) {
-  const meta = unzipSync(bytes, { filter: (f) => f.name === "xl/workbook.xml" || f.name === "xl/_rels/workbook.xml.rels" });
-  const wbXml = strFromU8(meta["xl/workbook.xml"]);
-  const relXml = strFromU8(meta["xl/_rels/workbook.xml.rels"]);
-  const rels = {};
-  for (const m of relXml.matchAll(/<Relationship\b[^>]*>/g)) {
-    const id = /\bId="([^"]+)"/.exec(m[0])?.[1];
-    let t = /\bTarget="([^"]+)"/.exec(m[0])?.[1];
-    if (!id || !t) continue;
-    t = t.startsWith("/") ? t.slice(1) : "xl/" + t;
-    rels[id] = t;
-  }
   const paths = {};
-  for (const m of wbXml.matchAll(/<sheet\b[^>]*>/g)) {
-    const name = unesc(/\bname="([^"]*)"/.exec(m[0])?.[1] ?? "");
-    const rid = /\br:id="([^"]+)"/.exec(m[0])?.[1];
-    if (sheetNames.includes(name) && rid && rels[rid]) paths[name] = rels[rid];
-  }
-  const need = new Set(Object.values(paths));
-  const files = unzipSync(bytes, { filter: (f) => need.has(f.name) || f.name === "xl/sharedStrings.xml" });
-
-  // shared strings: indeks pozycji <si>, dekodowanie leniwe
-  const ssXml = files["xl/sharedStrings.xml"] ? strFromU8(files["xl/sharedStrings.xml"]) : "";
-  const siPos = [];
-  for (let i = ssXml.indexOf("<si"); i >= 0; i = ssXml.indexOf("<si", i + 3)) {
-    const c = ssXml[i + 3];
-    if (c === ">" || c === " " || c === "/") siPos.push(i);
-  }
-  const ssCache = new Map();
-  const ss = (k) => {
-    if (ssCache.has(k)) return ssCache.get(k);
-    const a = siPos[k];
-    if (a === undefined) return null;
-    const head = ssXml.indexOf(">", a);
-    if (ssXml[head - 1] === "/") { ssCache.set(k, ""); return ""; }
-    const b = ssXml.indexOf("</si>", head);
-    const v = textOf(ssXml.slice(head + 1, b));
-    ssCache.set(k, v);
-    return v;
-  };
+  for (const s of arkusze(bytes)) if (sheetNames.includes(s.name) && !(s.name in paths)) paths[s.name] = s.path;
+  const files = pliki(bytes, Object.values(paths));
+  // shared strings: indeks pozycji <si>, dekodowanie leniwe (wspólne dla wszystkich odczytów tego pliku)
+  const ss = sharedStrings(bytes);
 
   const out = {};
   for (const name of sheetNames) {
@@ -134,42 +167,24 @@ export function readSheets(bytes, sheetNames, wantedHeaders) {
 }
 
 /** Inspekcja: nagłówek + kilka pierwszych wierszy każdego arkusza (do mapowania kolumn). */
-export function inspectWorkbook(bytes, maxRows = 4) {
-  const meta = unzipSync(bytes, { filter: (f) => f.name === "xl/workbook.xml" || f.name === "xl/_rels/workbook.xml.rels" });
-  const wbXml = strFromU8(meta["xl/workbook.xml"]);
-  const relXml = strFromU8(meta["xl/_rels/workbook.xml.rels"]);
-  const rels = {};
-  for (const m of relXml.matchAll(/<Relationship\b[^>]*>/g)) {
-    const id = /\bId="([^"]+)"/.exec(m[0])?.[1];
-    let t = /\bTarget="([^"]+)"/.exec(m[0])?.[1];
-    if (!id || !t) continue;
-    rels[id] = t.startsWith("/") ? t.slice(1) : "xl/" + t;
-  }
-  const sheets = [];
-  for (const m of wbXml.matchAll(/<sheet\b[^>]*>/g)) {
-    const name = unesc(/\bname="([^"]*)"/.exec(m[0])?.[1] ?? "");
-    const rid = /\br:id="([^"]+)"/.exec(m[0])?.[1];
-    const hidden = /\bstate="(hidden|veryHidden)"/.test(m[0]);
-    if (rid && rels[rid]) sheets.push({ name, path: rels[rid], hidden });
-  }
-  const need = new Set(sheets.map((s) => s.path));
-  const files = unzipSync(bytes, { filter: (f) => need.has(f.name) || f.name === "xl/sharedStrings.xml" });
-  const ssXml = files["xl/sharedStrings.xml"] ? strFromU8(files["xl/sharedStrings.xml"]) : "";
-  const siPos = [];
-  for (let i = ssXml.indexOf("<si"); i >= 0; i = ssXml.indexOf("<si", i + 3)) {
-    const c = ssXml[i + 3];
-    if (c === ">" || c === " " || c === "/") siPos.push(i);
-  }
-  const ss = (k) => {
-    const a = siPos[k];
-    if (a === undefined) return null;
-    const head = ssXml.indexOf(">", a);
-    if (ssXml[head - 1] === "/") return "";
-    return textOf(ssXml.slice(head + 1, ssXml.indexOf("</si>", head)));
+export function inspectWorkbook(bytes, maxRows = 4, onlySheets = null) {
+  const sheets = arkusze(bytes).filter((s) => !onlySheets || onlySheets.includes(s.name));
+  const files = pliki(bytes, sheets.map((s) => s.path));
+  const ss = sharedStrings(bytes);
+  // XML do wiersza maxRows: dekodujemy tylko początek (arkusz z tysiącami wierszy to kilka MB tekstu)
+  const poczatek = (u8) => {
+    const znacznik = new TextEncoder().encode(`<row r="${maxRows + 1}"`);
+    let koniec = u8.length;
+    outer: for (let i = 0; i + znacznik.length <= u8.length; i++) {
+      for (let j = 0; j < znacznik.length; j++) if (u8[i + j] !== znacznik[j]) continue outer;
+      koniec = i;
+      break;
+    }
+    return strFromU8(u8.subarray(0, koniec));
   };
   const out = [];
   for (const s of sheets) {
-    const xml = files[s.path] ? strFromU8(files[s.path]) : "";
+    const xml = files[s.path] ? poczatek(files[s.path]) : "";
     const dim = /<dimension ref="([^"]+)"/.exec(xml)?.[1] ?? null;
     const rows = {};
     const cellRe = /<c r="([A-Z]+)(\d+)"([^>]*?)(\/>|>([\s\S]*?)<\/c>)/g;
