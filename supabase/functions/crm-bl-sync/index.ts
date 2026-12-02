@@ -80,6 +80,30 @@ Deno.serve(async (req) => {
       return odp(200, { ok: true, ...wynik })
     }
 
+    // 02.12 (Tymek): grupa statusów „Reklamacje” + status „Reklamacja” w BL — zamówienia reklamacyjne (0 zł) poza statusami
+    // z automatami Make (Wystaw RO / FPF / FS). Idempotentne: istniejąca grupa / status (po nazwie) nie dubluje się.
+    // Status bez nazwy dla klienta = nie pokazuje się w historii na stronie zamówienia. Id zapisane w crm.ustawienia.
+    if (akcja === 'status_reklamacji') {
+      const dry = body.dry_run === true
+      const g = await bl(token, 'getOrderStatusGroups', {})
+      const grupy = (g.status_groups as Array<{ group_id: number; name: string }> | undefined) ?? []
+      let grupaId = grupy.find((x) => x.name.trim().toLowerCase() === 'reklamacje')?.group_id ?? null
+      const s = await bl(token, 'getOrderStatusList', {})
+      const statusy = (s.statuses as Array<{ id: number; name: string }> | undefined) ?? []
+      let statusId = statusy.find((x) => x.name.trim().toLowerCase() === 'reklamacja')?.id ?? null
+      if (dry) return odp(200, { ok: true, dry_run: true, grupy, grupa_id: grupaId, status_id: statusId })
+      if (!grupaId) grupaId = Number((await bl(token, 'addOrderStatusGroup', { name: 'Reklamacje' })).group_id)
+      if (!statusId) {
+        statusId = Number((await bl(token, 'addOrderStatus', {
+          name: 'Reklamacja', short_name: 'Reklamacja', name_for_customer: '', color: '#7B2FBE', type: 0, group_id: grupaId,
+          comments: 'Zamówienia reklamacyjne (0 zł). Nie przestawiać na Wystaw RO/FPF/FS. Pole „Reklamacja” = nr sprawy R-n z CRM.',
+        })).status_id)
+      }
+      await ustaw(db, 'bl_status_reklamacja', String(statusId), 'Id statusu „Reklamacja” w Baselinkerze (crm-bl-sync status_reklamacji)')
+      await synchronizujStatusy(db, token)
+      return odp(200, { ok: true, akcja, grupa_id: grupaId, status_id: statusId })
+    }
+
     // 27.11: Wysyłki kurierem → przesyłka Rohlig SUUS w Baselinkerze (createPackage). Reszta (statusy, maile, etykieta) po stronie BL.
     if (akcja === 'przesylka') {
       // błąd przesyłki nie nadpisuje wyniku synchronizacji (bl_sync_ostatni_blad)
