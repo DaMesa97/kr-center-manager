@@ -1595,6 +1595,30 @@ export async function fetchZamowieniaReklamacyjne(reklamacjaId: string): Promise
   return lista.map((z) => ({ ...z, status: z.status_id != null ? m.get(z.status_id)?.nazwa ?? null : null, kolor: z.status_id != null ? m.get(z.status_id)?.kolor ?? null : null }))
 }
 
+/** 02.12: zamówienie pierwotne do formularza „Utwórz zamówienie w BL” (dane klienta + pozycje z crm.zamowienia_sklep). */
+export type ZamowieniePierwotne = {
+  bl_id: number; klient: string | null; firma: string | null; email: string | null; telefon: string | null
+  adres: string | null; kod: string | null; miasto: string | null; dostawa_metoda: string | null; data_zlozenia: string | null
+  pozycje: Array<{ nazwa: string; atrybuty: string | null; sku: string | null; ilosc: number; order_product_id?: number | null }>
+}
+export async function fetchZamowieniePierwotne(blId: number): Promise<ZamowieniePierwotne | null> {
+  const { data } = await crm().from('zamowienia_sklep')
+    .select('bl_id, klient, firma, email, telefon, adres, kod, miasto, dostawa_metoda, data_zlozenia, pozycje').eq('bl_id', blId).maybeSingle()
+  return (data as ZamowieniePierwotne | null) ?? null
+}
+export type PozycjaReklamacyjna = { nazwa: string; ilosc: number; order_product_id?: number | null; sku?: string | null; atrybuty?: string | null }
+/** rpc crm.utworz_zamowienie_reklamacyjne — zlecenie; samo zamówienie zakłada w tle crm-bl-sync (addOrder). Zwraca id zlecenia. */
+export async function utworzZamowienieReklamacyjne(reklamacjaId: string, zrodloBlId: number, pozycje: PozycjaReklamacyjna[], uwagi: string | null): Promise<Result<number | null>> {
+  const { data, error } = await crm().rpc('utworz_zamowienie_reklamacyjne', { p_reklamacja: reklamacjaId, p_zrodlo: zrodloBlId, p_pozycje: pozycje, p_uwagi: uwagi })
+  return { data: typeof data === 'number' ? data : data != null ? Number(data) : null, error: crmErrorFrom(error) }
+}
+export type ZlecenieZamowieniaRekl = { id: number; status: 'oczekuje' | 'w_toku' | 'utworzone' | 'blad'; bl_id: number | null; blad: string | null; created_at: string }
+export async function fetchZleceniaZamowienRekl(reklamacjaId: string): Promise<ZlecenieZamowieniaRekl[]> {
+  const { data } = await crm().from('reklamacje_zamowienia_bl').select('id, status, bl_id, blad, created_at')
+    .eq('reklamacja_id', reklamacjaId).order('created_at', { ascending: false }).limit(5)
+  return (data ?? []) as ZlecenieZamowieniaRekl[]
+}
+
 /** Ręczne zgłoszenie z karty klienta (rpc crm.nowa_reklamacja). */
 export async function nowaReklamacja(leadId: string, opis: string, rodzaj: string | null, nr: string | null): Promise<Result<string | null>> {
   const { data, error } = await crm().rpc('nowa_reklamacja', { p_lead: leadId, p_opis: opis, p_rodzaj: rodzaj, p_nr: nr })

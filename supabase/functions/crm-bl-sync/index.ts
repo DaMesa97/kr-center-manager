@@ -147,6 +147,11 @@ Deno.serve(async (req) => {
       return odp(200, { ok: true, akcja, dry_run: body.dry_run === true, usuniete, pominiete })
     }
 
+    // 02.12 (Tymek: „rób przycisk”): zamówienie reklamacyjne w BL z karty sprawy — zob. zamowienieReklamacyjne()
+    if (akcja === 'zamowienie_reklamacyjne') {
+      try { return odp(200, await zamowienieReklamacyjne(db, token, body)) } catch (e) { return odp(500, { ok: false, error: e instanceof Error ? e.message : String(e) }) }
+    }
+
     // 27.11: Wysyłki kurierem → przesyłka Rohlig SUUS w Baselinkerze (createPackage). Reszta (statusy, maile, etykieta) po stronie BL.
     if (akcja === 'przesylka') {
       // błąd przesyłki nie nadpisuje wyniku synchronizacji (bl_sync_ostatni_blad)
@@ -390,6 +395,132 @@ async function odswiezPaczki(db: SupabaseClient, token: string): Promise<number>
     .slice(0, MAX_PACZEK)
   for (const z of doSprawdzenia) await zapiszPaczki(db, token, Number(z.bl_id))
   return doSprawdzenia.length
+}
+
+// --------------------------------------------------------------------------------------------
+// Zamówienie reklamacyjne (02.12): addOrder za 0 zł w statusie „Reklamacja”, pole „Reklamacja” = R-n, adres i dane klienta
+// z zamówienia pierwotnego, pozycje wybrane w CRM (pozycje pierwotnego zamówienia — z jego magazynem / product_id — albo
+// dopisane ręcznie). Pola RO / FPF / FS i inne pola dodatkowe NIE są kopiowane. Faktura: want_invoice = 0.
+// Wejście: { zlecenie_id } (wiersz crm.reklamacje_zamowienia_bl z rpc crm.utworz_zamowienie_reklamacyjne) albo
+// { dry_run: true, symulacja: { reklamacja_id, zrodlo_bl_id, pozycje, uwagi? } } — składa zamówienie bez wysyłania.
+type PozycjaRekl = { nazwa: string; ilosc: number; order_product_id?: number | null; sku?: string | null; atrybuty?: string | null }
+type Zlecenie = { id: number; reklamacja_id: string; zrodlo_bl_id: number; pozycje: PozycjaRekl[]; uwagi: string | null }
+
+async function zamowienieReklamacyjne(db: SupabaseClient, token: string, body: Record<string, unknown>) {
+  const dryRun = body.dry_run === true
+  let zl: Zlecenie
+  if (dryRun && body.symulacja && typeof body.symulacja === 'object') {
+    const x = body.symulacja as Record<string, unknown>
+    zl = { id: 0, reklamacja_id: String(x.reklamacja_id ?? ''), zrodlo_bl_id: Number(x.zrodlo_bl_id), pozycje: (x.pozycje as PozycjaRekl[]) ?? [], uwagi: (x.uwagi as string) ?? null }
+  } else {
+    // weź zlecenie tylko z „oczekuje” — drugie wywołanie (ponowienie pg_net, podwójny klik) nie założy drugiego zamówienia
+    const { data, error } = await db.from('reklamacje_zamowienia_bl').update({ status: 'w_toku', updated_at: new Date().toISOString() })
+      .eq('id', Number(body.zlecenie_id)).eq('status', 'oczekuje').select('id, reklamacja_id, zrodlo_bl_id, pozycje, uwagi').maybeSingle()
+    if (error) throw new Error('Zlecenie: ' + error.message)
+    if (!data) return { ok: false, powod: 'zlecenie nie czeka (już wzięte albo nie istnieje)' }
+    zl = data as Zlecenie
+  }
+  const blad = async (msg: string) => {
+    if (!dryRun && zl.id) await db.from('reklamacje_zamowienia_bl').update({ status: 'blad', blad: msg.slice(0, 500), updated_at: new Date().toISOString() }).eq('id', zl.id)
+    return { ok: false as const, error: msg }
+  }
+  let req: Record<string, unknown>
+  try {
+    const { data: rek } = await db.from('reklamacje').select('id, numer').eq('id', zl.reklamacja_id).maybeSingle()
+    if (!rek) return await blad('Nie ma takiej reklamacji')
+    const nr = `R-${(rek as { numer: number }).numer}`
+    const { data: ust } = await db.from('ustawienia').select('klucz, wartosc').in('klucz', ['bl_status_reklamacja', 'bl_pola_dodatkowe'])
+    const u = new Map(((ust ?? []) as Array<{ klucz: string; wartosc: string }>).map((x) => [x.klucz, x.wartosc]))
+    const statusId = Number(u.get('bl_status_reklamacja'))
+    if (!statusId) return await blad('Brak statusu „Reklamacja” w BL (crm-bl-sync status_reklamacji)')
+    let poleId: string | null = null
+    try { poleId = Object.entries(JSON.parse(u.get('bl_pola_dodatkowe') ?? '{}') as Record<string, string>).find(([, n]) => n.trim().toLowerCase() === 'reklamacja')?.[0] ?? null } catch { /* brak pola */ }
+    if (!poleId) return await blad('Brak pola dodatkowego „Reklamacja” w BL')
+    const pozycje = (zl.pozycje ?? []).filter((p) => p && String(p.nazwa ?? '').trim() && Number(p.ilosc) > 0)
+    if (pozycje.length === 0) return await blad('Brak pozycji')
+
+    const r = await bl(token, 'getOrders', { order_id: zl.zrodlo_bl_id, get_unconfirmed_orders: true })
+    const z = ((r.orders as BlZamowienie[] | undefined) ?? [])[0]
+    if (!z) return await blad(`Nie ma zamówienia ${zl.zrodlo_bl_id} w Baselinkerze`)
+    const s = (v: unknown, n: number) => (v == null ? '' : String(v)).slice(0, n)
+    const produkty = pozycje.map((p) => {
+      const o = p.order_product_id ? (z.products ?? []).find((x) => Number(x.order_product_id) === Number(p.order_product_id)) as Record<string, unknown> | undefined : undefined
+      return {
+        storage: o ? s(o.storage, 20) || 'db' : 'db',
+        storage_id: o ? Number(o.storage_id) || 0 : 0,
+        product_id: o ? s(o.product_id, 50) : '',
+        variant_id: o ? Number(o.variant_id) || 0 : 0,
+        name: s(p.nazwa, 200),
+        sku: s(p.sku ?? o?.sku, 50),
+        ean: o ? s(o.ean, 32) : '',
+        attributes: s(p.atrybuty ?? o?.attributes, 350),
+        price_brutto: 0,
+        tax_rate: o ? Number(o.tax_rate ?? 23) : 23,
+        quantity: Math.max(1, Math.round(Number(p.ilosc))),
+        weight: o ? Number(o.weight) || 0 : 0,
+        // ten sam magazyn co w zamówieniu pierwotnym (inaczej BL bierze domyślny dla źródła zamówienia)
+        ...(o && Number(o.warehouse_id) ? { warehouse_id: Number(o.warehouse_id) } : {}),
+      }
+    })
+    req = {
+      order_status_id: statusId,
+      date_add: Math.floor(Date.now() / 1000),
+      currency: s(z.currency, 3) || 'PLN',
+      payment_method: 'Reklamacja (bez płatności)',
+      payment_method_cod: '0',
+      paid: '1',
+      want_invoice: '0',
+      user_comments: '',
+      admin_comments: s(`Reklamacja ${nr} do zamówienia BL ${zl.zrodlo_bl_id}${zl.uwagi ? ' — ' + zl.uwagi : ''}`, 200),
+      email: s(z.email, 150),
+      phone: s(z.phone, 100),
+      user_login: s(z.user_login, 30),
+      delivery_method: s(z.delivery_method, 30),
+      delivery_price: 0,
+      delivery_fullname: s(z.delivery_fullname, 156),
+      delivery_company: s(z.delivery_company, 156),
+      delivery_address: s(z.delivery_address, 156),
+      delivery_postcode: s(z.delivery_postcode, 100),
+      delivery_city: s(z.delivery_city, 100),
+      delivery_state: s(z.delivery_state, 35),
+      delivery_country_code: s(z.delivery_country_code, 2) || 'PL',
+      delivery_point_id: s(z.delivery_point_id, 40),
+      delivery_point_name: s(z.delivery_point_name, 100),
+      delivery_point_address: s(z.delivery_point_address, 100),
+      delivery_point_postcode: s(z.delivery_point_postcode, 100),
+      delivery_point_city: s(z.delivery_point_city, 100),
+      invoice_fullname: s(z.invoice_fullname, 500),
+      invoice_company: s(z.invoice_company, 500),
+      invoice_nip: s(z.invoice_nip, 100),
+      invoice_address: s(z.invoice_address, 500),
+      invoice_postcode: s(z.invoice_postcode, 20),
+      invoice_city: s(z.invoice_city, 100),
+      invoice_state: s(z.invoice_state, 35),
+      invoice_country_code: s(z.invoice_country_code, 2),
+      custom_extra_fields: { [poleId]: nr },
+      products: produkty,
+    }
+    if (dryRun) return { ok: true, dry_run: true, request: req }
+  } catch (e) {
+    return await blad(e instanceof Error ? e.message : String(e))
+  }
+
+  let w: Record<string, unknown>
+  try {
+    w = await bl(token, 'addOrder', req)
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    // przy zerwanym połączeniu zamówienie mogło powstać — przed ponowieniem trzeba zajrzeć do BL
+    return await blad(`${msg} — zanim spróbujesz ponownie, sprawdź w Baselinkerze, czy zamówienie nie powstało`)
+  }
+  const nowe = Number(w.order_id)
+  await db.from('reklamacje_zamowienia_bl').update({ status: 'utworzone', bl_id: nowe, blad: null, updated_at: new Date().toISOString() }).eq('id', zl.id)
+  // od razu do CRM: trigger zamowienie_reklamacja dopnie je do sprawy po polu „Reklamacja”
+  try {
+    const r2 = await bl(token, 'getOrders', { order_id: nowe, get_unconfirmed_orders: true, include_custom_extra_fields: true })
+    await zapiszZamowienia(db, (r2.orders as BlZamowienie[] | undefined) ?? [])
+  } catch { /* dociągnie zwykła synchronizacja co 15 min */ }
+  return { ok: true, bl_id: nowe }
 }
 
 // --------------------------------------------------------------------------------------------

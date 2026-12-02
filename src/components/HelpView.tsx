@@ -25,6 +25,12 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie',
     body: (
       <>
+        <h4>Wersja 1.1.28: Reklamacje — „Utwórz zamówienie w BL”</h4>
+        <ul>
+          <li><b>W sprawie reklamacji przycisk „Utwórz zamówienie w BL”</b>: wpisz numer zamówienia pierwotnego z Baselinkera i kliknij „Wczytaj” (starsze zamówienia program sam dociągnie z BL), zaznacz pozycje do wysłania albo dopisz „inną pozycję” (część, element), ewentualnie krótką uwagę — „Utwórz w BL”.</li>
+          <li>Program zakłada w Baselinkerze zamówienie za 0 zł z adresem i danymi klienta z zamówienia pierwotnego, w statusie „Reklamacja”, z numerem sprawy w polu „Reklamacja”, bez numerów RO / faktur i bez faktury. Pojawia się w sprawie po kilku–kilkunastu sekundach. Dalej prowadzisz je statusami REK w BL.</li>
+          <li>Jeśli coś pójdzie nie tak, w sprawie widać komunikat — zanim spróbujesz ponownie, zajrzyj do BL, czy zamówienie jednak nie powstało.</li>
+        </ul>
         <h4>Wersja 1.1.27: Reklamacje — zamówienia w Baselinkerze</h4>
         <ul>
           <li><b>Wysyłka w ramach reklamacji</b> = zamówienie za 0 zł w Baselinkerze w grupie statusów „Reklamacje” (Reklamacja → zareklamować u dostawcy → zamówić u dostawcy → czeka na dostawę → do wysyłki → wysłane → zakończona). Te statusy nie uruchamiają wystawiania RO / faktur. Nie kopiuj starego zamówienia — przenosi numery RO i faktury.</li>

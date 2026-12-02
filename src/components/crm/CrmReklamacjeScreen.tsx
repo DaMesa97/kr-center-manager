@@ -11,6 +11,10 @@ import {
   fetchReklamacjeLeada,
   fetchZamowienieReklamacji,
   fetchZamowieniaReklamacyjne,
+  fetchZamowieniePierwotne,
+  fetchZleceniaZamowienRekl,
+  odswiezZamowieniaBl,
+  utworzZamowienieReklamacyjne,
   nowaReklamacja,
   polaczReklamacje,
   przypnijKlientaReklamacji,
@@ -20,6 +24,8 @@ import {
   type KlientDoWyboru,
   type ReklamacjaZmiana,
   type ZamowienieReklamacyjne,
+  type ZamowieniePierwotne,
+  type ZlecenieZamowieniaRekl,
 } from '../../hooks/useCrm'
 import {
   REKLAMACJA_RODZAJ,
@@ -44,6 +50,7 @@ import { BL_PANEL_URL, BL_STATUS_PACZKI } from '../../lib/crmZamowienia'
 import { openExternalUrl } from '../../hooks/useAluOrders'
 import { fmtDateTime } from '../../lib/crmFormat'
 import { supabase } from '../../supabaseClient'
+import { appConfirm } from '../../lib/appDialogs'
 import DataTable, { type DataTableColumn } from '../DataTable'
 import Spinner from '../Spinner'
 import CrmKorespondencja from './CrmKorespondencja'
@@ -438,7 +445,7 @@ export function CrmReklamacjaScreen({ id, currentUser, pushToast, onBack, onOpen
         </div>
       </section>
 
-      <ZamowieniaReklamacyjne reklamacjaId={id} numer={r ? numerReklamacji(r) : ''} odswiez={r?.updated_at ?? ''} />
+      {r && <ZamowieniaReklamacyjne r={r} pushToast={pushToast} />}
 
       <section className="crm-karta">
         <div className="crm-karta-head">
@@ -472,21 +479,52 @@ export function CrmReklamacjaScreen({ id, currentUser, pushToast, onBack, onOpen
 
 /**
  * 02.12 (Tymek): zamówienie za 0 zł w Baselinkerze z polem „Reklamacja” = numer sprawy dopina się tu samo (crm-bl-sync co 15 min).
- * Obieg prowadzi się statusami grupy „Reklamacje” w BL — tu tylko podgląd.
+ * Obieg prowadzi się statusami grupy „Reklamacje” w BL — tu podgląd i przycisk „Utwórz zamówienie w BL” (addOrder w tle).
  */
-function ZamowieniaReklamacyjne({ reklamacjaId, numer, odswiez }: { reklamacjaId: string; numer: string; odswiez: string }) {
+function ZamowieniaReklamacyjne({ r, pushToast }: { r: CrmReklamacja; pushToast: PushToast }) {
   const [lista, setLista] = useState<ZamowienieReklamacyjne[] | null>(null)
+  const [zlecenia, setZlecenia] = useState<ZlecenieZamowieniaRekl[]>([])
+  const [formularz, setFormularz] = useState(false)
+  const [tik, setTik] = useState(0)
+  const numer = numerReklamacji(r)
+
   useEffect(() => {
     let zywy = true
-    void fetchZamowieniaReklamacyjne(reklamacjaId).then((z) => { if (zywy) setLista(z) })
+    void Promise.all([fetchZamowieniaReklamacyjne(r.id), fetchZleceniaZamowienRekl(r.id)]).then(([z, zl]) => {
+      if (!zywy) return
+      setLista(z)
+      setZlecenia(zl)
+    })
     return () => { zywy = false }
-  }, [reklamacjaId, odswiez])
+  }, [r.id, r.updated_at, tik])
+
+  // zlecenie w toku (BL odpowiada kilka–kilkadziesiąt sekund) — odświeżanie co 3 s, aż się skończy
+  const wToku = zlecenia.some((z) => z.status === 'oczekuje' || z.status === 'w_toku')
+  useEffect(() => {
+    if (!wToku) return
+    const t = window.setInterval(() => setTik((x) => x + 1), 3000)
+    return () => window.clearInterval(t)
+  }, [wToku])
+
   if (lista == null) return null
+  const ostatnie = zlecenia[0]
   return (
     <section className="crm-karta">
-      <div className="crm-karta-head"><h3>Zamówienia reklamacyjne w Baselinkerze</h3></div>
+      <div className="crm-karta-head">
+        <h3>Zamówienia reklamacyjne w Baselinkerze</h3>
+        {!formularz && <button type="button" className="btn btn-sm btn-primary" disabled={wToku} onClick={() => setFormularz(true)}>Utwórz zamówienie w BL</button>}
+      </div>
+      {ostatnie && (ostatnie.status === 'oczekuje' || ostatnie.status === 'w_toku') && (
+        <p className="crm-muted"><Spinner inline size={14} /> Zakładam zamówienie w Baselinkerze…</p>
+      )}
+      {ostatnie?.status === 'blad' && <p className="crm-text-bad">Nie udało się założyć zamówienia: {ostatnie.blad}</p>}
+      {formularz && (
+        <FormularzZamowieniaRekl r={r} pushToast={pushToast}
+          onAnuluj={() => setFormularz(false)}
+          onZlecono={() => { setFormularz(false); setTik((x) => x + 1) }} />
+      )}
       {lista.length === 0
-        ? <p className="crm-muted">Brak. Gdy wysyłacie coś w ramach tej reklamacji, załóż w BL zamówienie za 0 zł, ustaw status z grupy „Reklamacje” i wpisz w pole „Reklamacja”: <b>{numer}</b> — dopnie się tu samo w ciągu 15 minut.</p>
+        ? !formularz && <p className="crm-muted">Brak. „Utwórz zamówienie w BL” założy zamówienie za 0 zł z adresem klienta z zamówienia pierwotnego, w statusie „Reklamacja” i z numerem <b>{numer}</b> — bez numerów RO i faktur.</p>
         : (
           <ul className="crm-k3-zam-lista">
             {lista.map((z) => {
@@ -503,6 +541,129 @@ function ZamowieniaReklamacyjne({ reklamacjaId, numer, odswiez }: { reklamacjaId
           </ul>
         )}
     </section>
+  )
+}
+
+type WierszPozycji = { klucz: string; nazwa: string; atrybuty: string | null; sku: string | null; order_product_id: number | null; ilosc: number; wybrana: boolean; wlasna: boolean }
+
+/** Formularz: zamówienie pierwotne (nr BL) → pozycje do wysłania → zlecenie (rpc). Samo addOrder robi crm-bl-sync w tle. */
+function FormularzZamowieniaRekl({ r, pushToast, onAnuluj, onZlecono }: {
+  r: CrmReklamacja
+  pushToast: PushToast
+  onAnuluj: () => void
+  onZlecono: () => void
+}) {
+  const [nrBl, setNrBl] = useState(r.bl_id ? String(r.bl_id) : '')
+  const [zam, setZam] = useState<ZamowieniePierwotne | null>(null)
+  const [wiersze, setWiersze] = useState<WierszPozycji[]>([])
+  const [uwagi, setUwagi] = useState('')
+  const [wczytuje, setWczytuje] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const zywy = useRef(true)
+  useEffect(() => {
+    zywy.current = true
+    return () => { zywy.current = false }
+  }, [])
+
+  const ustawZam = (z: ZamowieniePierwotne) => {
+    setZam(z)
+    setWiersze(z.pozycje.map((p, i) => ({
+      klucz: `p${i}`, nazwa: p.nazwa, atrybuty: p.atrybuty ?? null, sku: p.sku ?? null, order_product_id: p.order_product_id ?? null,
+      ilosc: Math.max(1, Number(p.ilosc) || 1), wybrana: false, wlasna: false,
+    })))
+  }
+
+  /** Najpierw to, co już jest w CRM; zamówienie spoza okna synchronizacji (sprzed 1.11) dociąga się z BL — do ~20 s. */
+  const wczytaj = async () => {
+    const id = Number(nrBl.replace(/\D/g, ''))
+    if (!id) { pushToast('Wpisz numer zamówienia z Baselinkera (8 cyfr).', 'error'); return }
+    setWczytuje(true)
+    setZam(null)
+    const jest = await fetchZamowieniePierwotne(id)
+    if (jest) { ustawZam(jest); setWczytuje(false); return }
+    const e = await odswiezZamowieniaBl(id)
+    if (e) { setWczytuje(false); pushToast(`Nie udało się pobrać zamówienia: ${e.message}`, 'error'); return }
+    for (let i = 0; i < 10 && zywy.current; i++) {
+      await new Promise((res) => window.setTimeout(res, 2000))
+      const z = await fetchZamowieniePierwotne(id)
+      if (z) {
+        if (zywy.current) { ustawZam(z); setWczytuje(false) }
+        return
+      }
+    }
+    if (zywy.current) { setWczytuje(false); pushToast(`Nie znalazłem zamówienia ${id} w Baselinkerze (stare zamówienia z archiwum BL nie wracają).`, 'error') }
+  }
+
+  const zmien = (klucz: string, zmiana: Partial<WierszPozycji>) => setWiersze((ws) => ws.map((w) => (w.klucz === klucz ? { ...w, ...zmiana } : w)))
+  const wybrane = wiersze.filter((w) => w.wybrana && w.nazwa.trim() && w.ilosc > 0)
+
+  const utworz = async () => {
+    if (!zam || wybrane.length === 0) return
+    const ok = await appConfirm(
+      `Założyć w Baselinkerze zamówienie reklamacyjne za 0 zł dla: ${zam.klient || zam.firma || 'klient'} (${[zam.adres, zam.miasto].filter(Boolean).join(', ')})?\n\n`
+        + wybrane.map((w) => `• ${w.nazwa}${w.ilosc > 1 ? ` ×${w.ilosc}` : ''}`).join('\n')
+        + `\n\nStatus „Reklamacja”, pole „Reklamacja” = ${numerReklamacji(r)}.`,
+      { title: 'Zamówienie reklamacyjne w BL', confirmLabel: 'Utwórz w BL' },
+    )
+    if (!ok) return
+    setBusy(true)
+    const res = await utworzZamowienieReklamacyjne(r.id, zam.bl_id,
+      wybrane.map((w) => ({ nazwa: w.nazwa.trim(), ilosc: w.ilosc, order_product_id: w.order_product_id, sku: w.sku, atrybuty: w.atrybuty })),
+      uwagi.trim() || null)
+    setBusy(false)
+    if (res.error) { pushToast(`Nie udało się: ${res.error.message}`, 'error'); return }
+    pushToast('Zakładam zamówienie w Baselinkerze — pojawi się tu za chwilę.', 'success')
+    onZlecono()
+  }
+
+  return (
+    <div className="crm-box crm-rek-zam-form">
+      <div className="crm-rek-zam-wiersz">
+        <label className="crm-pf-field">
+          <span className="crm-pf-label">Zamówienie pierwotne (nr BL)</span>
+          <input type="text" inputMode="numeric" value={nrBl} onChange={(e) => setNrBl(e.target.value)} placeholder="np. 55559961" disabled={wczytuje || busy}
+            onKeyDown={(e) => { if (e.key === 'Enter') void wczytaj() }} />
+        </label>
+        <button type="button" className="btn btn-sm btn-secondary" disabled={wczytuje || busy || !nrBl.trim()} onClick={() => void wczytaj()}>{wczytuje ? 'Wczytuję…' : 'Wczytaj'}</button>
+        <button type="button" className="btn btn-sm btn-secondary" disabled={busy} onClick={onAnuluj}>Anuluj</button>
+      </div>
+      {wczytuje && <p className="crm-muted"><Spinner inline size={14} /> Pobieram zamówienie z Baselinkera…</p>}
+      {zam && (
+        <>
+          <p>
+            Wysyłka do: <b>{zam.klient || zam.firma || '—'}</b>, {[zam.adres, [zam.kod, zam.miasto].filter(Boolean).join(' ')].filter(Boolean).join(', ') || '—'}
+            <span className="crm-muted"> · {[zam.telefon, zam.email].filter(Boolean).join(' · ')}{zam.dostawa_metoda ? ` · ${zam.dostawa_metoda}` : ''}</span>
+          </p>
+          <p className="crm-muted">Zaznacz, co wysyłamy (cena 0 zł). Adres zmienisz w BL po założeniu.</p>
+          <ul className="crm-rek-zam-poz">
+            {wiersze.map((w) => (
+              <li key={w.klucz}>
+                <label>
+                  <input type="checkbox" checked={w.wybrana} disabled={busy} onChange={(e) => zmien(w.klucz, { wybrana: e.target.checked })} />
+                  {w.wlasna
+                    ? <input type="text" value={w.nazwa} placeholder="np. zawias, ościeżnica, klamka…" disabled={busy} onChange={(e) => zmien(w.klucz, { nazwa: e.target.value, wybrana: true })} aria-label="Nazwa pozycji" />
+                    : <span title={w.atrybuty ?? undefined}>{w.nazwa}</span>}
+                </label>
+                <input type="number" min={1} value={w.ilosc} disabled={busy} onChange={(e) => zmien(w.klucz, { ilosc: Math.max(1, Math.round(Number(e.target.value) || 1)) })} aria-label="Ilość" className="crm-rek-zam-ilosc" />
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="crm-link" disabled={busy}
+            onClick={() => setWiersze((ws) => [...ws, { klucz: `w${Date.now()}`, nazwa: '', atrybuty: null, sku: null, order_product_id: null, ilosc: 1, wybrana: true, wlasna: true }])}>
+            + inna pozycja (część, element)
+          </button>
+          <label className="crm-pf-field">
+            <span className="crm-pf-label">Uwagi do zamówienia (w BL, krótko)</span>
+            <input type="text" maxLength={120} value={uwagi} onChange={(e) => setUwagi(e.target.value)} placeholder="np. wymiana skrzydła — porysowane" disabled={busy} />
+          </label>
+          <div className="crm-rek-zam-wiersz">
+            <button type="button" className="btn btn-sm btn-primary" disabled={busy || wybrane.length === 0} onClick={() => void utworz()}>
+              {busy ? 'Zlecam…' : `Utwórz w BL (${wybrane.length} ${wybrane.length === 1 ? 'pozycja' : 'pozycje'})`}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
   )
 }
 

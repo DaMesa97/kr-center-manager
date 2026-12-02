@@ -354,3 +354,11 @@
 .crm-rek-grid textarea, .crm-rek-klienta textarea { width: 100%; box-sizing: border-box; }
 .crm-rek-hint { font-size: 0.82rem; margin-top: 12px; }
 .crm-rek-klienta .crm-k3-zam { grid-template-columns: auto 1fr auto; }
+/* 02.12: formularz „Utwórz zamówienie w BL” w sprawie reklamacji */
+.crm-rek-zam-form { display: flex; flex-direction: column; gap: 8px; max-width: 760px; margin: 6px 0 10px; }
+.crm-rek-zam-wiersz { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.crm-rek-zam-poz { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.crm-rek-zam-poz li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 6px; border-radius: 6px; background: var(--crm-surface-2, rgba(127,127,127,0.06)); }
+.crm-rek-zam-poz label { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.crm-rek-zam-poz label input[type="text"] { flex: 1; min-width: 0; }
+.crm-rek-zam-ilosc { width: 64px; }
