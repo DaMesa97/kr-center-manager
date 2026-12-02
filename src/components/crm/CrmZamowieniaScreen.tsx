@@ -44,6 +44,8 @@ type Props = {
   currentUser: CurrentUser | null
   pushToast: (message: string, variant: ToastVariant) => void
   onOpenLead: (id: string) => void
+  /** 02.12: zamówienie reklamacyjne → sprawa w CRM → Reklamacje */
+  onOpenReklamacja?: (id: string) => void
   /** przejście do zlecenia w zakładce kategorii (tylko gdy użytkownik ma te zakładki) */
   onOpenOrder?: (o: Order) => void
   /** podgląd ekranu bez logowania (dane podane z zewnątrz zamiast pobierania z bazy) — sprawdzanie układu w przeglądarce dev */
@@ -61,6 +63,8 @@ type Wiersz = {
   uwagi: string[]
   termin: string
   wysylka: StanWysylki
+  /** 02.12: wartość pola „Reklamacja” z BL (R-n), gdy zamówienie reklamacyjne */
+  rekl: string | null
 }
 
 const fmtPln = (v: number | null | undefined): string =>
@@ -98,6 +102,7 @@ function pasujeFiltr(w: Wiersz, f: Filtr): boolean {
     case 'uwaga': return w.uwagi.length > 0
     case 'prod': return w.stan === 'prod' || w.stan === 'czesc'
     case 'list': return w.wysylka === 'list'
+    case 'reklamacja': return w.stan === 'reklamacja' || !!w.z.reklamacyjne
     default: return w.stan === f
   }
 }
@@ -123,13 +128,19 @@ function zbuduj(panel: CrmZamowieniaPanel): { wiersze: Wiersz[]; sieroty: Order[
     reklPoZleceniu.set(Number(r.order_id), l)
   }
   const teraz = Date.now()
+  let poleRekl: string | null = null
+  try {
+    const pola = JSON.parse(panel.ustawienia.bl_pola_dodatkowe || '{}') as Record<string, string>
+    poleRekl = Object.entries(pola).find(([, n]) => n.trim().toLowerCase() === 'reklamacja')?.[0] ?? null
+  } catch { poleRekl = null }
   const wiersze = panel.zamowienia.map((z): Wiersz => {
     const zl = (poZam.get(Number(z.bl_id)) ?? []).sort((a, b) => String(a.o.category).localeCompare(String(b.o.category)) || Number(a.o.id) - Number(b.o.id))
     const orders = zl.map((x) => x.o)
     const rekl = orders.flatMap((o) => reklPoZleceniu.get(Number(o.id)) ?? [])
     const status = z.status_id != null ? statusy.get(z.status_id) ?? `status ${z.status_id}` : null
     const stan = stanZamowienia(z, orders, rekl.filter((r) => !r.release_date).length, status)
-    return { z, zlecenia: zl, reklamacje: rekl, stan, status, uwagi: uwagiZamowienia(z, orders, stan, status, teraz), termin: terminWysylki(z) ?? terminZamowienia(orders), wysylka: stanWysylki(z) }
+    return { z, zlecenia: zl, reklamacje: rekl, stan, status, uwagi: uwagiZamowienia(z, orders, stan, status, teraz), termin: terminWysylki(z) ?? terminZamowienia(orders), wysylka: stanWysylki(z),
+      rekl: z.reklamacyjne ? (poleRekl && z.pola_dodatkowe?.[poleRekl] ? String(z.pola_dodatkowe[poleRekl]) : '') : null }
   })
   // otwarte zlecenia Po Drzwi bez pary (bez numeru BL albo z numerem, którego nie ma w Baselinkerze);
   // przed pierwszym pobraniem z BL lista byłaby pełna fałszywych alarmów, więc wtedy pusta
@@ -158,7 +169,7 @@ function ChipZlecenia({ o }: { o: Order }) {
   )
 }
 
-export default function CrmZamowieniaScreen({ pushToast, onOpenLead, onOpenOrder, podglad }: Props) {
+export default function CrmZamowieniaScreen({ pushToast, onOpenLead, onOpenReklamacja, onOpenOrder, podglad }: Props) {
   const [panel, setPanel] = useState<CrmZamowieniaPanel | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<CrmError | null>(null)
@@ -248,7 +259,7 @@ export default function CrmZamowieniaScreen({ pushToast, onOpenLead, onOpenOrder
       key: 'nr', label: 'Zamówienie', sortValue: (w) => w.z.data_zlozenia ?? '',
       render: (w) => (
         <span className="crm-of-klient">
-          <b>{w.z.klient || w.z.firma || '—'}</b>
+          <b>{w.z.klient || w.z.firma || '—'}{w.rekl != null && <> <span className="crm-pill crm-pill--rek" title="Zamówienie reklamacyjne — nie liczy się do sprzedaży">Reklamacja{w.rekl ? ` ${w.rekl}` : ''}</span></>}</b>
           <span className="crm-muted">#{w.z.bl_id} · {fmtDateTime(w.z.data_zlozenia)}{w.z.miasto ? ` · ${w.z.miasto}` : ''}</span>
         </span>
       ),
@@ -376,6 +387,7 @@ export default function CrmZamowieniaScreen({ pushToast, onOpenLead, onOpenOrder
           onPowiaz={(o) => void powiaz(wybrany.z.bl_id, o)}
           onOdepnij={(o, p) => void odepnij(wybrany.z.bl_id, o, p)}
           onOpenOrder={onOpenOrder}
+          onOpenReklamacja={onOpenReklamacja}
         />
       )}
       {sierotaDoPowiazania && (
@@ -393,7 +405,7 @@ export default function CrmZamowieniaScreen({ pushToast, onOpenLead, onOpenOrder
 
 // ---------------------------------------------------------------- karta zamówienia
 
-function KartaZamowienia({ w, pola, busy, onClose, onOdswiez, onKlient, onPowiaz, onOdepnij, onOpenOrder }: {
+function KartaZamowienia({ w, pola, busy, onClose, onOdswiez, onKlient, onPowiaz, onOdepnij, onOpenOrder, onOpenReklamacja }: {
   w: Wiersz
   pola: string | undefined
   busy: boolean
@@ -403,6 +415,7 @@ function KartaZamowienia({ w, pola, busy, onClose, onOdswiez, onKlient, onPowiaz
   onPowiaz: (o: Order) => void
   onOdepnij: (o: Order, p: Powiazanie['powiazanie']) => void
   onOpenOrder?: (o: Order) => void
+  onOpenReklamacja?: (id: string) => void
 }) {
   const { z } = w
   const s = STAN_ZAMOWIENIA[w.stan]
@@ -446,7 +459,9 @@ function KartaZamowienia({ w, pola, busy, onClose, onOdswiez, onKlient, onPowiaz
           <button type="button" className="btn btn-sm btn-secondary" onClick={() => void openExternalUrl(BL_PANEL_URL(z.bl_id))}>Otwórz w Baselinkerze</button>
           {z.strona_klienta && <button type="button" className="btn btn-sm btn-secondary" onClick={() => void openExternalUrl(z.strona_klienta!)} title="Strona zamówienia, którą widzi klient">Strona klienta</button>}
           <button type="button" className="btn btn-sm btn-secondary" disabled={busy} onClick={onKlient} title={z.lead_id ? 'Klient jest już w CRM' : 'Znajdzie klienta po telefonie / mailu albo założy nowego (wygrany)'}>Klient w CRM</button>
+          {z.reklamacja_id && onOpenReklamacja && <button type="button" className="btn btn-sm btn-primary" onClick={() => { onOpenReklamacja(z.reklamacja_id!); onClose() }}>Sprawa reklamacyjna{w.rekl ? ` ${w.rekl}` : ''}</button>}
         </div>
+        {z.reklamacyjne && <p className="crm-muted">Zamówienie reklamacyjne (status z grupy „Reklamacje” albo pole „Reklamacja” w BL) — nie liczy się do sprzedaży ani wartości klienta.{!z.reklamacja_id ? ' Nie dopięte do sprawy: wpisz w BL w pole „Reklamacja” numer sprawy (np. R-5).' : ''}</p>}
 
         {w.uwagi.length > 0 && <div className="crm-zam-alert">{w.uwagi.map((u, i) => <div key={i}>{u}</div>)}</div>}
 

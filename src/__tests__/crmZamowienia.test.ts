@@ -70,6 +70,8 @@ describe('wymaga uwagi', () => {
     expect(u).toHaveLength(1)
     expect(u[0]).toMatch(/nie ma zlecenia/)
     expect(uwagiZamowienia(zam({ oplacone: 0 }), [], 'brak', 'Nowe', TERAZ)).toEqual([])
+    // 02.12: zamówienie reklamacyjne (0 zł z BL) nie alarmuje „nie ma zlecenia”
+    expect(uwagiZamowienia(zam({ reklamacyjne: true }), [], 'brak', 'Reklamacja', TERAZ)).toEqual([])
     expect(uwagiZamowienia(zam({ data_potwierdzenia: '2026-11-25T08:00:00Z' }), [], 'brak', 'Nowe', TERAZ)).toEqual([])
   })
   it('gotowe, a status sklepu stoi na produkcji; anulowane w sklepie przy otwartym zleceniu', () => {

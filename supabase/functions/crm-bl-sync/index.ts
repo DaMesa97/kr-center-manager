@@ -91,17 +91,60 @@ Deno.serve(async (req) => {
       const s = await bl(token, 'getOrderStatusList', {})
       const statusy = (s.statuses as Array<{ id: number; name: string }> | undefined) ?? []
       let statusId = statusy.find((x) => x.name.trim().toLowerCase() === 'reklamacja')?.id ?? null
-      if (dry) return odp(200, { ok: true, dry_run: true, grupy, grupa_id: grupaId, status_id: statusId })
+      // 02.12 (Tymek): obieg jak przy zamówieniu — kolejne statusy w tej samej grupie (dopisywane na końcu, po nazwie)
+      const OBIEG: Array<{ name: string; short_name: string; color: string }> = [
+        { name: 'REK: zareklamować u dostawcy', short_name: 'REK zareklamować', color: '#9B4FD8' },
+        { name: 'REK: zamówić u dostawcy', short_name: 'REK zamówić', color: '#9B4FD8' },
+        { name: 'REK: czeka na dostawę', short_name: 'REK czeka dost.', color: '#B07FE0' },
+        { name: 'REK: do wysyłki', short_name: 'REK do wysyłki', color: '#6A1FA8' },
+        { name: 'REK: wysłane', short_name: 'REK wysłane', color: '#4E1680' },
+        { name: 'REK: zakończona', short_name: 'REK zakończona', color: '#8C8C8C' },
+      ]
+      const poNazwie = (n: string) => statusy.find((x) => x.name.trim().toLowerCase() === n.toLowerCase())?.id ?? null
+      if (dry) return odp(200, { ok: true, dry_run: true, grupy, grupa_id: grupaId, status_id: statusId, obieg: OBIEG.map((o) => ({ ...o, id: poNazwie(o.name) })) })
       if (!grupaId) grupaId = Number((await bl(token, 'addOrderStatusGroup', { name: 'Reklamacje' })).group_id)
+      const KOMENTARZ = 'Zamówienia reklamacyjne (0 zł). Nie przestawiać na Wystaw RO/FPF/FS. Pole „Reklamacja” = nr sprawy R-n z CRM.'
       if (!statusId) {
         statusId = Number((await bl(token, 'addOrderStatus', {
-          name: 'Reklamacja', short_name: 'Reklamacja', name_for_customer: '', color: '#7B2FBE', type: 0, group_id: grupaId,
-          comments: 'Zamówienia reklamacyjne (0 zł). Nie przestawiać na Wystaw RO/FPF/FS. Pole „Reklamacja” = nr sprawy R-n z CRM.',
+          name: 'Reklamacja', short_name: 'Reklamacja', name_for_customer: '', color: '#7B2FBE', type: 0, group_id: grupaId, comments: KOMENTARZ,
         })).status_id)
       }
+      const ids: number[] = [statusId]
+      for (const o of OBIEG) {
+        let id = poNazwie(o.name)
+        if (!id) id = Number((await bl(token, 'addOrderStatus', { ...o, name_for_customer: '', type: 0, group_id: grupaId, comments: KOMENTARZ })).status_id)
+        ids.push(id)
+      }
       await ustaw(db, 'bl_status_reklamacja', String(statusId), 'Id statusu „Reklamacja” w Baselinkerze (crm-bl-sync status_reklamacji)')
+      await ustaw(db, 'bl_statusy_reklamacji', ids.join(','), 'Id wszystkich statusów grupy „Reklamacje” w Baselinkerze (crm-bl-sync status_reklamacji)')
       await synchronizujStatusy(db, token)
-      return odp(200, { ok: true, akcja, grupa_id: grupaId, status_id: statusId })
+      return odp(200, { ok: true, akcja, grupa_id: grupaId, status_id: statusId, statusy: ids })
+    }
+
+    // 02.12: sprzątanie zdublowanych statusów „REK: …” (dwa równoległe wywołania status_reklamacji). Usuwa tylko statusy o nazwie
+    // „REK: …”, których nie ma w crm.ustawienia.bl_statusy_reklamacji i które nie mają żadnego zamówienia.
+    if (akcja === 'usun_duble_reklamacji') {
+      const { data: u } = await db.from('ustawienia').select('wartosc').eq('klucz', 'bl_statusy_reklamacji').maybeSingle()
+      const zostaw = new Set(String(u?.wartosc ?? '').split(',').map(Number).filter((n) => n > 0))
+      if (zostaw.size === 0) return odp(400, { error: 'Brak bl_statusy_reklamacji' })
+      const s = await bl(token, 'getOrderStatusList', {})
+      const lista = (s.statuses as Array<{ id: number; name: string }> | undefined) ?? []
+      const usuniete: number[] = []
+      const pominiete: Array<{ id: number; powod: string }> = []
+      for (const st of lista) {
+        if (!/^REK:/i.test(st.name.trim()) || zostaw.has(st.id)) continue
+        const z = await bl(token, 'getOrders', { status_id: st.id, get_unconfirmed_orders: true })
+        if (((z.orders as unknown[] | undefined) ?? []).length > 0) { pominiete.push({ id: st.id, powod: 'ma zamówienia' }); continue }
+        // BL wymaga statusu docelowego dla zamówień usuwanego statusu — bliźniak o tej samej nazwie, który zostaje
+        const cel = lista.find((x) => x.name.trim() === st.name.trim() && zostaw.has(x.id))?.id ?? [...zostaw][0]
+        if (body.dry_run !== true) await bl(token, 'deleteOrderStatus', { status_id: st.id, target_status_id: cel })
+        usuniete.push(st.id)
+      }
+      if (body.dry_run !== true && usuniete.length) {
+        await db.from('bl_statusy').delete().in('id', usuniete)
+        await synchronizujStatusy(db, token)
+      }
+      return odp(200, { ok: true, akcja, dry_run: body.dry_run === true, usuniete, pominiete })
     }
 
     // 27.11: Wysyłki kurierem → przesyłka Rohlig SUUS w Baselinkerze (createPackage). Reszta (statusy, maile, etykieta) po stronie BL.

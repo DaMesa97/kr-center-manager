@@ -3152,7 +3152,7 @@ export default function CrmView({ currentUser, pushToast, mode = 'pelny', onOpen
       case 'statystyki':
         return <CrmStatystykiScreen />
       case 'zamowienia':
-        return <CrmZamowieniaScreen currentUser={currentUser} pushToast={pushToast} onOpenLead={openLead} onOpenOrder={onOpenOrder} />
+        return <CrmZamowieniaScreen currentUser={currentUser} pushToast={pushToast} onOpenLead={openLead} onOpenReklamacja={openReklamacja} onOpenOrder={onOpenOrder} />
       case 'reklamacje':
         return <CrmReklamacjeScreen onOpenReklamacja={openReklamacja} onOpenLead={openLead} />
       case 'reklamacja':

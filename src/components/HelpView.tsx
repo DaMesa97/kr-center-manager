@@ -25,6 +25,12 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie',
     body: (
       <>
+        <h4>Wersja 1.1.27: Reklamacje — zamówienia w Baselinkerze</h4>
+        <ul>
+          <li><b>Wysyłka w ramach reklamacji</b> = zamówienie za 0 zł w Baselinkerze w grupie statusów „Reklamacje” (Reklamacja → zareklamować u dostawcy → zamówić u dostawcy → czeka na dostawę → do wysyłki → wysłane → zakończona). Te statusy nie uruchamiają wystawiania RO / faktur. Nie kopiuj starego zamówienia — przenosi numery RO i faktury.</li>
+          <li><b>Pole „Reklamacja”</b> w zamówieniu BL = numer sprawy z CRM (np. R-5). Zamówienie dopina się wtedy samo do sprawy (do 15 minut): w sprawie widać jego status z BL i przesyłkę, a sprawa „Nowa” przechodzi na „W toku”.</li>
+          <li><b>Poza sprzedażą</b>: zamówienie reklamacyjne nie robi klienta „Zamówił”, nie wchodzi do wartości klienta i nie alarmuje „brak zlecenia”. Na liście Zamówień ma znaczek „Reklamacja R-n”, a filtr „Reklamacje” je pokazuje.</li>
+        </ul>
         <h4>Wersja 1.1.26: Reklamacje — przewoźnicy, łączenie, załączniki</h4>
         <ul>
           <li><b>Maile od przewoźnika</b> (SUUS, DPD, InPost i inni) o szkodzie w transporcie zakładają reklamację „Transport” u klienta, którego dotyczy przesyłka (po numerze przesyłki, zamówienia albo odbiorcy) — przewoźnik nie staje się klientem. Gdy klienta nie da się ustalić, sprawa ma oznaczenie „klient do przypisania” i przycisk „Przypnij”.</li>

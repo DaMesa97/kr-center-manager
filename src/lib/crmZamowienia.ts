@@ -37,6 +37,10 @@ export type ZamowienieSklep = {
   strona_klienta: string | null
   lead_id: string | null
   synced_at: string
+  /** 02.12: zamówienie reklamacyjne (status z grupy „Reklamacje” albo pole „Reklamacja” = R-n) — poza sprzedażą */
+  reklamacyjne?: boolean
+  /** sprawa w CRM → Reklamacje (po numerze z pola „Reklamacja”) */
+  reklamacja_id?: string | null
 }
 
 export type BlStatus = { id: number; nazwa: string; nazwa_klient: string | null; kolor: string | null; kolejnosc: number | null }
@@ -162,7 +166,7 @@ export function uwagiZamowienia(
 ): string[] {
   const out: string[] = []
   const anulowaneWSklepie = !!statusNazwa && ANUL_RE.test(statusNazwa)
-  if (stan === 'brak' && !anulowaneWSklepie && oplacone(z)) {
+  if (stan === 'brak' && !anulowaneWSklepie && oplacone(z) && !z.reklamacyjne) {
     const od = Date.parse(z.data_potwierdzenia ?? z.data_zlozenia ?? '')
     if (Number.isFinite(od) && teraz - od > DOBA_MS) {
       out.push(`opłacone ${Math.round((teraz - od) / 3600_000)} h temu, nie ma zlecenia w KR Center`)

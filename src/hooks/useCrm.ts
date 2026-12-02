@@ -1363,7 +1363,7 @@ export async function retryMailAnaliza(id: string): Promise<CrmError | null> {
 // ---- Zamówienia ze sklepu (Baselinker → crm.zamowienia_sklep, #144/#153) ----
 
 const ZAMOWIENIE_COLS =
-  'bl_id, shop_order_id, status_id, potwierdzone, data_zlozenia, data_potwierdzenia, data_statusu, klient, firma, email, telefon, adres, kod, miasto, dostawa_metoda, dostawa_cena, paczka_nr, punkt_odbioru, platnosc_metoda, pobranie, oplacone, kwota, waluta, pozycje, uwagi_klienta, uwagi_sklepu, pola_dodatkowe, strona_klienta, lead_id, synced_at, paczki'
+  'bl_id, shop_order_id, status_id, potwierdzone, data_zlozenia, data_potwierdzenia, data_statusu, klient, firma, email, telefon, adres, kod, miasto, dostawa_metoda, dostawa_cena, paczka_nr, punkt_odbioru, platnosc_metoda, pobranie, oplacone, kwota, waluta, pozycje, uwagi_klienta, uwagi_sklepu, pola_dodatkowe, strona_klienta, lead_id, synced_at, paczki, reklamacyjne, reklamacja_id'
 const PO_DRZWI_OR = 'company.ilike.%PO%DRZWI%,company.ilike.%PODRZWI%'
 
 const kawalki = <T,>(xs: T[], n: number): T[][] => {
@@ -1577,6 +1577,22 @@ export async function szukajKlientow(fraza: string): Promise<Result<KlientDoWybo
 export async function fetchZamowienieReklamacji(blId: number): Promise<{ klient: string | null; shop_order_id: string | null; lead_id: string | null } | null> {
   const { data } = await crm().from('zamowienia_sklep').select('klient, shop_order_id, lead_id').eq('bl_id', blId).maybeSingle()
   return (data as { klient: string | null; shop_order_id: string | null; lead_id: string | null } | null) ?? null
+}
+
+/** 02.12: zamówienia reklamacyjne z Baselinkera dopięte do sprawy (pole „Reklamacja” = R-n), ze statusem BL. */
+export type ZamowienieReklamacyjne = {
+  bl_id: number; status_id: number | null; status: string | null; kolor: string | null; data_zlozenia: string | null; data_statusu: string | null
+  pozycje: Array<{ nazwa: string; ilosc: number }>; paczka_nr: string | null; paczki: Array<{ nr: string | null; kurier: string | null; status: number; zwrot?: boolean }> | null
+}
+export async function fetchZamowieniaReklamacyjne(reklamacjaId: string): Promise<ZamowienieReklamacyjne[]> {
+  const { data } = await crm().from('zamowienia_sklep').select('bl_id, status_id, data_zlozenia, data_statusu, pozycje, paczka_nr, paczki')
+    .eq('reklamacja_id', reklamacjaId).order('data_zlozenia', { ascending: false })
+  const lista = (data ?? []) as Array<Omit<ZamowienieReklamacyjne, 'status' | 'kolor'>>
+  if (lista.length === 0) return []
+  const ids = [...new Set(lista.map((z) => z.status_id).filter((x): x is number => x != null))]
+  const { data: st } = ids.length ? await crm().from('bl_statusy').select('id, nazwa, kolor').in('id', ids) : { data: [] }
+  const m = new Map(((st ?? []) as Array<{ id: number; nazwa: string; kolor: string | null }>).map((s) => [s.id, s]))
+  return lista.map((z) => ({ ...z, status: z.status_id != null ? m.get(z.status_id)?.nazwa ?? null : null, kolor: z.status_id != null ? m.get(z.status_id)?.kolor ?? null : null }))
 }
 
 /** Ręczne zgłoszenie z karty klienta (rpc crm.nowa_reklamacja). */

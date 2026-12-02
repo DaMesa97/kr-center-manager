@@ -10,6 +10,7 @@ import {
   fetchReklamacje,
   fetchReklamacjeLeada,
   fetchZamowienieReklamacji,
+  fetchZamowieniaReklamacyjne,
   nowaReklamacja,
   polaczReklamacje,
   przypnijKlientaReklamacji,
@@ -18,6 +19,7 @@ import {
   type CrmError,
   type KlientDoWyboru,
   type ReklamacjaZmiana,
+  type ZamowienieReklamacyjne,
 } from '../../hooks/useCrm'
 import {
   REKLAMACJA_RODZAJ,
@@ -38,7 +40,7 @@ import {
   type ReklamacjaStatus,
   type ReklamacjaWynik,
 } from '../../lib/crmReklamacje'
-import { BL_PANEL_URL } from '../../lib/crmZamowienia'
+import { BL_PANEL_URL, BL_STATUS_PACZKI } from '../../lib/crmZamowienia'
 import { openExternalUrl } from '../../hooks/useAluOrders'
 import { fmtDateTime } from '../../lib/crmFormat'
 import { supabase } from '../../supabaseClient'
@@ -436,6 +438,8 @@ export function CrmReklamacjaScreen({ id, currentUser, pushToast, onBack, onOpen
         </div>
       </section>
 
+      <ZamowieniaReklamacyjne reklamacjaId={id} numer={r ? numerReklamacji(r) : ''} odswiez={r?.updated_at ?? ''} />
+
       <section className="crm-karta">
         <div className="crm-karta-head">
           <h3>Korespondencja</h3>
@@ -461,6 +465,44 @@ export function CrmReklamacjaScreen({ id, currentUser, pushToast, onBack, onOpen
         </section>
       )}
     </div>
+  )
+}
+
+// ---------------------------------------------------------------- zamówienia reklamacyjne w BL
+
+/**
+ * 02.12 (Tymek): zamówienie za 0 zł w Baselinkerze z polem „Reklamacja” = numer sprawy dopina się tu samo (crm-bl-sync co 15 min).
+ * Obieg prowadzi się statusami grupy „Reklamacje” w BL — tu tylko podgląd.
+ */
+function ZamowieniaReklamacyjne({ reklamacjaId, numer, odswiez }: { reklamacjaId: string; numer: string; odswiez: string }) {
+  const [lista, setLista] = useState<ZamowienieReklamacyjne[] | null>(null)
+  useEffect(() => {
+    let zywy = true
+    void fetchZamowieniaReklamacyjne(reklamacjaId).then((z) => { if (zywy) setLista(z) })
+    return () => { zywy = false }
+  }, [reklamacjaId, odswiez])
+  if (lista == null) return null
+  return (
+    <section className="crm-karta">
+      <div className="crm-karta-head"><h3>Zamówienia reklamacyjne w Baselinkerze</h3></div>
+      {lista.length === 0
+        ? <p className="crm-muted">Brak. Gdy wysyłacie coś w ramach tej reklamacji, załóż w BL zamówienie za 0 zł, ustaw status z grupy „Reklamacje” i wpisz w pole „Reklamacja”: <b>{numer}</b> — dopnie się tu samo w ciągu 15 minut.</p>
+        : (
+          <ul className="crm-k3-zam-lista">
+            {lista.map((z) => {
+              const p = (z.paczki ?? [])[0]
+              return (
+                <li key={z.bl_id} className="crm-k3-zam">
+                  <button type="button" className="crm-link" onClick={() => void openExternalUrl(BL_PANEL_URL(z.bl_id))}>{z.bl_id}</button>
+                  <span className="crm-status" style={z.kolor ? { background: z.kolor, color: '#fff' } : undefined}>{z.status ?? '—'}</span>
+                  <span className="crm-muted">{z.pozycje.map((x) => x.nazwa + (x.ilosc > 1 ? ` ×${x.ilosc}` : '')).join(', ') || '—'}</span>
+                  <span className="crm-muted">{p ? `przesyłka ${p.nr ?? ''}: ${p.zwrot ? 'zwrot' : BL_STATUS_PACZKI[Number(p.status)] ?? 'list gotowy'}` : z.paczka_nr ? `list ${z.paczka_nr}` : fmtDateTime(z.data_statusu ?? z.data_zlozenia)}</span>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+    </section>
   )
 }
 
