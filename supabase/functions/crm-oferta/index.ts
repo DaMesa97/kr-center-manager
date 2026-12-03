@@ -25,13 +25,13 @@
 // pozycja (zgodność z aplikacją), `cena_bazowa` = suma cen bazowych, `rozbicie` = dopłaty wszystkich pozycji (× ilość), `cena_razem` = suma.
 
 import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
-import { Dane, policz, wybierzPoNazwach, opisOpcji, rozbicieTekst, bazaNazwy, polaZWyborem, type Produkt, type Grupa, type Wynik, type Pozycja, type Stan } from './kalkulator.ts'
-import { utworzLink } from './koszyk.ts'
+import { Dane, policz, num, pola as polaProduktu, wybierzPoNazwach, opisOpcji, rozbicieTekst, bazaNazwy, polaZWyborem, type Produkt, type Grupa, type Wynik, type Pozycja, type Stan } from './kalkulator.ts'
+import { utworzLink, utworzKupon, zastosujKupon, usunKuponJesliNieuzyty, type KluczWoo } from './koszyk.ts'
 import { claudeJson, type Zuzycie } from './ai.ts'
 import { stylHandlowca, stylDoZapisu } from './styl.ts'
 import { SCHEMA_DOBOR, SCHEMA_MAIL, SCHEMA_POPRAWKA, promptDoboru, promptMaila, promptPoprawki, kandydaci, opisDostawy,
   type Analiza, type Dobor, type Mail, type Poprawka, type Dostawa, type Kanal, promptPytan, SCHEMA_PYTANIA, SCHEMA_NAPRAWA, promptNaprawy, type Naprawa,
-  celeWgWzoru, wzorProduktu, SCHEMA_ZASADA, promptZasady, type ZasadaZPoprawki } from './prompty.ts'
+  celeWgWzoru, wzorProduktu, SCHEMA_ZASADA, promptZasady, type ZasadaZPoprawki, DOPLATA_PID, type DoplataReczna } from './prompty.ts'
 
 const JSON_H = { 'Content-Type': 'application/json' }
 const odp = (status: number, dane: unknown) => new Response(JSON.stringify(dane), { status, headers: JSON_H })
@@ -52,6 +52,8 @@ type Oferta = {
   wyslano_at?: string | null
   /** 28.11 tryb próbny: czy system wysłałby tę ofertę sam (ocena z PIERWSZEGO policzenia, potem się nie zmienia) */
   samodzielnie?: unknown
+  /** 03.12: kupon rabatowy WooCommerce w koszyku tej oferty (PD-XXXXXX) i rabat %, który oferta ma mieć (przechodzi na kolejne wersje) */
+  kupon?: string | null; kupon_procent?: number | string | null
 }
 
 /** Domyślny limit kwoty oferty wysyłanej bez handlowca (ustawienie crm.ustawienia 'oferty_auto_limit' nadpisuje). */
@@ -88,6 +90,14 @@ type PozycjaOferty = {
 type Poz = { product_id: number; ilosc: number; wybory: Record<string, string | number>; opis: string }
 const zaokr = (x: number) => Math.round(x * 100) / 100
 const MAKS_POZYCJI = 12
+
+/** 03.12: pozycja „Dopłata” (#48122) — kwota wpisana przez handlowca, zawsze 1 szt. (pole Barn2 jest flat_fee: przy 2 szt. sklep liczy kwotę raz),
+ *  powód w `opis` (i w polu „Powód dopłaty”, jeśli karta sklepu je pokazuje — dziś tylko zalogowanym, grupa „ADMIN - dopłaty”). */
+const jestDoplata = (p: { product_id: number }) => p.product_id === DOPLATA_PID
+function pozycjeDoplat(doplaty: DoplataReczna[] | undefined): Poz[] {
+  return (doplaty ?? []).map((d) => ({ kwota: zaokr(Number(d?.kwota) || 0), powod: String(d?.powod ?? '').trim() })).filter((d) => d.kwota > 0)
+    .map((d) => ({ product_id: DOPLATA_PID, ilosc: 1, wybory: { 'Dopłata': d.kwota }, opis: d.powod }))
+}
 
 /** Rodzaj dostawy: z poprawki handlowca, z poprzedniej wersji oferty albo z analizy rozmowy; nieustalone = kurier + wpis do „sprawdź”. */
 function ustalDostawe(zRozmowy: unknown, zOferty: Oferta['dostawa'], zPoprawki: string | undefined): Dostawa {
@@ -277,7 +287,7 @@ ${notatka.slice(0, 6000)}`
       const pids = [...new Set(pozycje.map((p) => p.product_id))]
       const dane = await zaladujDane(db, pids)
       daneP = dane
-      const pr = promptPoprawki(pozycje, kand, poprawkaTekst, pids.map((pid) => opisOpcji(dane, pid)).join('\n\n'))
+      const pr = promptPoprawki(pozycje, kand, poprawkaTekst, pids.map((pid) => opisOpcji(dane, pid)).join('\n\n'), Number(o.kupon_procent) || 0)
       const r = await claudeJson<Poprawka>(pr.system, pr.user, SCHEMA_POPRAWKA, 'high', 'poprawka')
       zuzycie.push(r.zuzycie)
       poprawkaWynik = r.dane
@@ -302,7 +312,7 @@ ${notatka.slice(0, 6000)}`
     const pw = poprawkaWynik!
     mailWzor = o.mail_temat && o.mail_tresc ? { temat: o.mail_temat, tresc: o.mail_tresc } : null
     uwagiDoMaila = pw.do_maila ?? ''
-    if (pw.od_nowa || /\b(od nowa|jeszcze raz|zr[oó]b (to )?(jeszcze|ponownie)|przelicz (wszystko|ca[łl]o[śs][ćc]))/i.test(poprawkaTekst) && !pw.zmiany.length && !pw.usun.length && !(pw.nowe_pozycje ?? []).length) {
+    if (pw.od_nowa || /\b(od nowa|jeszcze raz|zr[oó]b (to )?(jeszcze|ponownie)|przelicz (wszystko|ca[łl]o[śs][ćc]))/i.test(poprawkaTekst) && !pw.zmiany.length && !pw.usun.length && !(pw.nowe_pozycje ?? []).length && !(pw.doplaty ?? []).length) {
       odNowa = true
       analizaDoboru = { ...analiza, poprawka_handlowca: [analiza.poprawka_handlowca, poprawkaTekst].filter(Boolean).join('\n') }
     }
@@ -329,14 +339,16 @@ ${notatka.slice(0, 6000)}`
       }
     }
     for (const n of pw.nowe_pozycje ?? []) {
-      sprawdzKandydata(n.product_id, 'dopisało')
+      if (!jestDoplata(n)) sprawdzKandydata(n.product_id, 'dopisało')
       pozycje.push({ product_id: n.product_id, ilosc: Math.max(1, Math.round(n.ilosc || 1)), wybory: zWyborow(n.wybory), opis: n.opis ?? '' })
     }
     if (pw.usun_pozycje?.length) {
       const usun = new Set(pw.usun_pozycje)
       pozycje = pozycje.filter((_, i) => !usun.has(i + 1))
-      if (!pozycje.length) throw new Error('Poprawka usunęła wszystkie pozycje oferty; zostaw przynajmniej jedne drzwi')
+      if (!pozycje.some((p) => !jestDoplata(p))) throw new Error('Poprawka usunęła wszystkie pozycje oferty; zostaw przynajmniej jedne drzwi')
     }
+    // 03.12: nowe dopłaty ręczne na końcu (po usun_pozycje, które numeruje pozycje sprzed poprawki)
+    pozycje.push(...pozycjeDoplat(pw.doplaty))
     if (pozycje.length > MAKS_POZYCJI) throw new Error(`Za dużo pozycji w ofercie (${pozycje.length}, maks. ${MAKS_POZYCJI})`)
     const zmienione = new Set([...pw.zmiany.map((z) => z.pole.toLowerCase()), ...pw.usun.map((u) => u.toLowerCase())])
     // 27.11 (v14 FHU KATO): po podmianie Otto 49 #31052 → #65452 w „sprawdź” zostawało „pochwytu nie da się skonfigurować w #31052”
@@ -411,12 +423,39 @@ ${notatka.slice(0, 6000)}`
     if (!Object.keys(pozycje[0].wybory).length && dobor.wybory?.length) pozycje[0].wybory = zWyborow(dobor.wybory)
     for (const p of pozycje) sprawdzKandydata(p.product_id, 'wybrało do pozycji')
     if (odNowa) dobor = { ...dobor, uzasadnienie: `dobrane od nowa na prośbę handlowca („${poprawkaTekst.slice(0, 120)}”): ${dobor.uzasadnienie}` }
+    // 03.12: dopłaty ręczne z doboru; „od nowa” bez nowych dopłat zachowuje dopłaty z poprzedniej wersji (handlowiec je wpisał, dobór ich nie widzi)
+    const doplaty = pozycjeDoplat(dobor.doplaty)
+    pozycje.push(...(doplaty.length || !odNowa ? doplaty : pozycjeZOferty(o).filter(jestDoplata)))
+    if (pozycje.length > MAKS_POZYCJI) throw new Error(`Za dużo pozycji w ofercie (${pozycje.length}, maks. ${MAKS_POZYCJI})`)
   }
+
+  // 03.12: rabat % na całość (kupon w koszyku). Zostaje z poprzedniej wersji / poprzedniego liczenia, dopóki handlowiec go nie zmieni
+  // albo nie usunie (poprawka: -1 = bez zmian, 0 = usuń, >0 = nowy); dobór (świeży / „od nowa”) może go tylko ustawić.
+  const uwagiRabatu: string[] = []
+  let rabatProcent = Number(o.kupon_procent) || 0
+  const rabatPoprawki = trybPoprawki ? Number(poprawkaWynik?.rabat_procent ?? -1) : -1
+  const rabatZadany = rabatPoprawki >= 0 ? rabatPoprawki : (!trybPoprawki || odNowa) && Number(dobor.rabat_procent) > 0 ? Number(dobor.rabat_procent) : null
+  if (rabatZadany !== null) {
+    if (Number.isFinite(rabatZadany) && rabatZadany >= 0 && rabatZadany <= 50) rabatProcent = rabatZadany
+    else uwagiRabatu.push(`Rabat ${rabatZadany}% poza zakresem (0–50%) — pominięty${rabatProcent > 0 ? `, zostaje ${rabatProcent}%` : ''}. Wpisz poprawką właściwy rabat.`)
+  }
+  rabatProcent = rabatProcent > 0 && rabatProcent <= 50 ? zaokr(rabatProcent) : 0
+
+  // 03.12: dopłaty zawsze na końcu (pierwsza pozycja = drzwi: product_id / produkt oferty i nazwa w aplikacji)
+  pozycje = [...pozycje.filter((p) => !jestDoplata(p)), ...pozycje.filter(jestDoplata)]
 
   // cena (kod): każda pozycja osobno, potem suma
   const wiele = pozycje.length > 1
   const pref = (i: number) => (wiele ? `Poz. ${i + 1}: ` : '')
   const dane = await zaladujDane(db, [...new Set(pozycje.map((p) => p.product_id))])
+  // 03.12: pole „Powód dopłaty” wypełniamy tylko, gdy karta #48122 je pokazuje (gość widzi dziś samą kwotę) — inaczej powód jest tylko w ofercie i mailu
+  const polePowodu = pozycje.some(jestDoplata) && polaProduktu(dane, DOPLATA_PID).some(({ o }) => o.name.trim().toLowerCase() === 'powód dopłaty')
+  for (const p of pozycje) {
+    if (!jestDoplata(p)) continue
+    // kwota z poprawki bywa tekstem („2 450 zł”) — num() wziąłby z tego 2
+    if ('Dopłata' in p.wybory) p.wybory['Dopłata'] = zaokr(num(String(p.wybory['Dopłata']).replace(/\s|zł/gi, '')))
+    if (polePowodu && p.opis && !('Powód dopłaty' in p.wybory)) p.wybory['Powód dopłaty'] = p.opis
+  }
   let wyniki: Wynik[] = []
   let wybory: Stan[] = []
   let nieznanePoz: string[][] = []
@@ -425,7 +464,10 @@ ${notatka.slice(0, 6000)}`
     pozycje.forEach((p) => {
       const r = wybierzPoNazwach(dane, p.product_id, p.wybory)
       wybory.push(r.wybory)
-      wyniki.push(policz(dane, p.product_id, r.wybory, p.ilosc))
+      const w = policz(dane, p.product_id, r.wybory, p.ilosc)
+      // dopłata: w rozbiciu, mailu i pozycjach oferty widać powód, nie „Dopłata: kwota wpisana ręcznie”
+      if (jestDoplata(p) && p.opis) { w.nazwa = `Dopłata: ${p.opis}`; w.pozycje = w.pozycje.map((x) => x.typ === 'reczna' ? { ...x, grupa: 'Dopłata', wybor: p.opis } : x) }
+      wyniki.push(w)
       nieznanePoz.push(r.nieznane)
     })
   }
@@ -453,16 +495,21 @@ ${notatka.slice(0, 6000)}`
   }
   const nieznane: string[] = nieznanePoz.flatMap((lista, i) => lista.map((n) => pref(i) + n))
   const razem = zaokr(wyniki.reduce((s, w) => s + w.razem, 0))
-  const sztuk = pozycje.reduce((s, p) => s + p.ilosc, 0)
-  const nazwaOferty = wiele ? `${wyniki[0].nazwa} (+${pozycje.length - 1} ${pozycje.length === 2 ? 'pozycja' : pozycje.length <= 5 ? 'pozycje' : 'pozycji'}, ${sztuk} szt.)`
-    : sztuk > 1 ? `${wyniki[0].nazwa} × ${sztuk} szt.` : wyniki[0].nazwa
+  // 03.12: dopłaty nie liczą się do pozycji ani sztuk drzwi w nazwie oferty („Titan G-01 × 2 szt. + dopłata”, nie „+1 pozycja, 3 szt.”)
+  const drzwiPoz = pozycje.filter((p) => !jestDoplata(p)).length
+  const nDoplat = pozycje.length - drzwiPoz
+  const sztuk = pozycje.filter((p) => !jestDoplata(p)).reduce((s, p) => s + p.ilosc, 0)
+  const nazwaOferty = (drzwiPoz > 1 ? `${wyniki[0].nazwa} (+${drzwiPoz - 1} ${drzwiPoz === 2 ? 'pozycja' : drzwiPoz <= 5 ? 'pozycje' : 'pozycji'}, ${sztuk} szt.)`
+    : sztuk > 1 ? `${wyniki[0].nazwa} × ${sztuk} szt.` : wyniki[0].nazwa) + (nDoplat ? (nDoplat > 1 ? ` + ${nDoplat} dopłaty` : ' + dopłata') : '')
 
   // koszyk (sklep): produkty po kolei na jednej sesji
   let link: string | null = null, waznyDo: Date | null = null, koszykZgodny: boolean | null = null, koszykUwaga: string | null = null
+  let koszykSesja: { token: string | null; nonce: string | null } | null = null
   if (!BEZ_LINKU) {
     try {
       const k = await utworzLink(dane, pozycje.map((p, i) => ({ pid: p.product_id, wybory: wybory[i], ilosc: p.ilosc })))
       link = k.link; waznyDo = k.wazny_do
+      koszykSesja = { token: k.token, nonce: k.nonce }
       koszykZgodny = Math.abs(k.suma_koszyka - razem) < 0.005
       if (!koszykZgodny) koszykUwaga = `Koszyk sklepu policzył ${k.suma_koszyka.toFixed(2)} zł, kalkulator ${razem.toFixed(2)} zł. Nie wysyłaj bez wyjaśnienia różnicy.`
       if (k.bledy.length) koszykUwaga = (koszykUwaga ? koszykUwaga + ' ' : '') + 'Sklep zgłosił: ' + k.bledy.join('; ')
@@ -471,16 +518,63 @@ ${notatka.slice(0, 6000)}`
     }
   }
 
+  // 03.12 (właściciel): rabat % = jednorazowy kupon WooCommerce naliczony od razu w koszyku z linku. Błąd kuponu nie psuje oferty —
+  // koszyk zostaje bez rabatu, „sprawdź” mówi dlaczego, mail podaje ceny przed rabatem (jak dotąd).
+  let kupon: { kod: string; procent: number; kwota: number } | null = null
+  let klucz: KluczWoo | null = null
+  // kupon koszyka, który ta oferta właśnie zastępuje (ten sam wiersz, jeszcze niewysłany); wysłanej wersji nie ruszamy — klient ma jej link
+  const staryKupon = !o.wyslano_at && o.kupon && /^PD-/i.test(o.kupon) ? o.kupon : null
+  if (rabatProcent > 0 || staryKupon) {
+    const { data: kw, error: eK } = await db.rpc('klucz_woo')
+    if (eK) console.error('klucz_woo:', eK.message)
+    const kk = kw as { key?: string; secret?: string } | null
+    klucz = kk?.key && kk?.secret ? { key: kk.key, secret: kk.secret } : null
+  }
+  if (rabatProcent > 0) {
+    if (!klucz) uwagiRabatu.push(`Rabat ${rabatProcent}% tylko w mailu — brak klucza WooCommerce w sejfie (crm.ustaw_klucz_woo).`)
+    else if (!link || !koszykSesja?.token) uwagiRabatu.push(`Rabat ${rabatProcent}% tylko w mailu — nie ma koszyka, do którego można dodać kupon.`)
+    else {
+      let kod: string | null = null
+      try {
+        const wersjaDocelowa = trybPoprawki && o.wyslano_at ? o.wersja + 1 : o.wersja
+        kod = (await utworzKupon(klucz, { procent: rabatProcent, wazny_do: waznyDo ?? new Date(Date.now() + 14 * 86_400_000), opis: `CRM Po Drzwi: oferta ${o.id} v${wersjaDocelowa}` })).kod
+        const s = await zastosujKupon(koszykSesja, kod)
+        kupon = { kod, procent: rabatProcent, kwota: s.rabat }
+        // WooCommerce zaokrągla rabat na każdej linii koszyka osobno — dopuszczamy grosz na linię
+        const oczekiwany = zaokr(razem * rabatProcent / 100)
+        if (Math.abs(s.rabat - oczekiwany) > 0.01 * Math.max(1, s.linii) + 0.005) {
+          koszykZgodny = false
+          koszykUwaga = (koszykUwaga ? koszykUwaga + ' ' : '') + `Kupon ${kod}: koszyk odjął ${s.rabat.toFixed(2)} zł, a ${rabatProcent}% od ${razem.toFixed(2)} zł to ${oczekiwany.toFixed(2)} zł. Nie wysyłaj bez wyjaśnienia różnicy.`
+        }
+      } catch (e) {
+        const blad = e instanceof Error ? e.message : String(e)
+        // kupon utworzony, ale nienaliczony — kasujemy, żeby nie wisiał w sklepie
+        const usun = kod ? await usunKuponJesliNieuzyty(klucz, kod).catch((x) => String(x)) : null
+        uwagiRabatu.push(`Rabat ${rabatProcent}% NIE jest w koszyku: ${blad}${usun ? ` (kupon ${kod}: ${usun})` : ''}. Mail podaje ceny przed rabatem.`)
+      }
+    }
+  }
+  if (staryKupon && klucz && staryKupon.toUpperCase() !== kupon?.kod) {
+    const b = await usunKuponJesliNieuzyty(klucz, staryKupon).catch((x) => String(x))
+    if (b) console.error(`stary kupon ${staryKupon}:`, b)
+  }
+  /** cena oferty: z kuponem = po rabacie z koszyka (tyle zapłaci klient), bez kuponu = kalkulator */
+  const cena = kupon ? zaokr(razem - kupon.kwota) : razem
+  if (kupon) uwagiDoMaila = [uwagiDoMaila, `Rabat ${kupon.procent}% na całość jest już naliczony w koszyku z linku (kupon ${kupon.kod}). Napisz to jednym zdaniem, kod podaj tylko do wglądu (klient nie musi go wpisywać); kwoty bierz z „Wycena” (po rabacie).`].filter(Boolean).join('\n')
+  else if (rabatProcent > 0) uwagiDoMaila = [uwagiDoMaila, `Na całość przysługuje rabat ${rabatProcent}%, ale NIE ma go w koszyku z linku: napisz, że podane kwoty są przed rabatem. Nie przeliczaj kwot i nie pisz, że rabat jest w koszyku.`].filter(Boolean).join('\n')
+
   // dostawa (poza koszykiem)
   const dostawa = ustalDostawe(analiza.dane?.dostawa, o.dostawa, poprawkaWynik?.dostawa)
 
   // mail (AI)
-  const rozbicie = rozbicieTekst(wyniki, { opis: opisDostawy(dostawa), koszt: dostawa.koszt })
+  const rozbicie = rozbicieTekst(wyniki, { opis: opisDostawy(dostawa), koszt: dostawa.koszt }, kupon)
   const konfiguracja = {
     pozycje: pozycje.map((p, i) => ({ lp: i + 1, produkt: wyniki[i].nazwa, product_id: p.product_id, ilosc: p.ilosc, opis: p.opis || undefined, wybory: p.wybory,
       cena_szt: wyniki[i].razem_szt, cena_pozycji: wyniki[i].razem })),
     drzwi_razem: razem, dostawa: opisDostawy(dostawa), zalozenia: dobor.zalozenia ?? [], domyslne: dobor.domyslne ?? [],
     poza_wycena: (dobor.poza_wycena ?? '').trim(),
+    ...(kupon ? { rabat: { procent: kupon.procent, kupon: kupon.kod, kwota: kupon.kwota, drzwi_po_rabacie: cena, w_koszyku: true } }
+      : rabatProcent > 0 ? { rabat: { procent: rabatProcent, w_koszyku: false } } : {}),
   }
   const waznyTxt = waznyDo ? waznyDo.toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', ', godz.') : null
   // #159: mail w stylu handlowca oferty (ten, kto zlecił / wpisał poprawkę → ostatnio piszący do klienta → domyślny z ustawień)
@@ -502,6 +596,12 @@ ${notatka.slice(0, 6000)}`
     sprawdz.push(...w.uwagi.map((u) => pref(i) + u))
   })
   sprawdz.push(...uwagiPoprawki)
+  // 03.12: dopłata ręczna to zawsze decyzja handlowca; gdy sklep nie przyjmuje powodu w koszyku, mówimy, gdzie on jest
+  if (nDoplat) sprawdz.push(`Dopłata ręczna w ofercie: ${pozycje.filter(jestDoplata).map((p) => `${num(p.wybory['Dopłata']).toFixed(2)} zł (${p.opis || 'bez powodu'})`).join('; ')}.`
+    + (polePowodu ? '' : ' Koszyk sklepu pokazuje samą kwotę („Dopłata”), powód jest tylko w ofercie i w mailu.'))
+  // 03.12: rabat — naliczony kuponem albo dlaczego nie
+  if (kupon) sprawdz.push(`Rabat ${kupon.procent}% naliczony w koszyku kuponem ${kupon.kod} (−${kupon.kwota.toFixed(2)} zł, jednorazowy, ważny do wygaśnięcia linku).`)
+  sprawdz.push(...uwagiRabatu)
   sprawdz.push(...niezrozumiane.map((n) => `Poprawka niezrozumiana przez system: ${n}`))
   const mailDo = analiza.email || o.mail_do || lead?.email || null
   if (!mailDo) sprawdz.push('Brak adresu e-mail klienta')
@@ -510,6 +610,8 @@ ${notatka.slice(0, 6000)}`
   const cenaBazowa = zaokr(wyniki.reduce((s, w) => s + w.cena_bazowa * w.ilosc, 0))
   const rozbicieZapis: Pozycja[] = wyniki.flatMap((w, i) => w.pozycje.map((x) => ({
     ...x, grupa: wiele ? `Poz. ${i + 1} · ${x.grupa}` : x.grupa, kwota: x.typ === 'flat_fee' ? x.kwota : zaokr(x.kwota * w.ilosc) })))
+  // 03.12: rabat z kuponu jako ujemna pozycja rozbicia (kwota z koszyka sklepu)
+  if (kupon) rozbicieZapis.push({ grupa: 'Rabat', opcja: `Rabat ${kupon.procent}%`, wybor: `kupon ${kupon.kod}`, kwota: -kupon.kwota, typ: 'rabat' })
   const pozycjeZapis: PozycjaOferty[] = pozycje.map((p, i) => ({
     lp: i + 1, product_id: p.product_id, produkt: wyniki[i].nazwa, ilosc: p.ilosc, wybory: p.wybory, opis: p.opis,
     cena_bazowa: wyniki[i].cena_bazowa, cena_szt: wyniki[i].razem_szt, cena_razem: wyniki[i].razem, rozbicie: wyniki[i].pozycje,
@@ -517,7 +619,8 @@ ${notatka.slice(0, 6000)}`
   const koszt = sumaKosztu(zuzycie)
   const pola = {
     product_id: pozycje[0].product_id, produkt: nazwaOferty, wybory: pozycje[0].wybory, pozycje: pozycjeZapis, zalozenia: dobor.zalozenia ?? [], sprawdz, dobor, analiza,
-    cena_bazowa: cenaBazowa, cena_razem: razem, rozbicie: rozbicieZapis, koszyk_zgodny: koszykZgodny,
+    cena_bazowa: cenaBazowa, cena_razem: cena, rozbicie: rozbicieZapis, koszyk_zgodny: koszykZgodny,
+    kupon: kupon?.kod ?? null, kupon_procent: rabatProcent > 0 ? rabatProcent : null,
     link_koszyka: link, link_wazny_do: waznyDo?.toISOString() ?? null, mail_do: mailDo, mail_temat: mail.temat, mail_tresc: mail.tresc, mail_styl: stylDoZapisu(styl, true),
     dostawa: dostawa.rodzaj, dostawa_koszt: dostawa.koszt,
     koszt_ai_usd: koszt, zuzycie_tokenow: zuzycie, status: 'do_sprawdzenia', liczenie_od: null, uwagi: null as string | null, pytania: [] as string[],
@@ -534,7 +637,7 @@ ${notatka.slice(0, 6000)}`
     // poprawia tę samą ofertę — bez nowej wersji (jedna oferta doszła tak do v19). Historia poprawek = zdarzenia 'poprawka'.
     const { error } = await db.from('oferty').update({ ...pola, poprawka: poprawkaTekst, poprawka_wynik: poprawkaWynik }).eq('id', o.id)
     if (error) throw new Error('Nie zapisano poprawki: ' + error.message)
-    await zdarzeniePoprawki(`v${o.wersja}, poprawka przed wysłaniem: „${poprawkaTekst.slice(0, 200)}” | ${poprawkaWynik?.streszczenie ?? ''} | cena ${o.cena_razem ?? '-'} → ${razem} zł`)
+    await zdarzeniePoprawki(`v${o.wersja}, poprawka przed wysłaniem: „${poprawkaTekst.slice(0, 200)}” | ${poprawkaWynik?.streszczenie ?? ''} | cena ${o.cena_razem ?? '-'} → ${cena} zł`)
   } else if (trybPoprawki) {
     // oferta już wysłana klientowi → nowa wersja (klient ma porównanie z tym, co dostał)
     wersja = o.wersja + 1
@@ -545,24 +648,24 @@ ${notatka.slice(0, 6000)}`
     if (error) throw new Error('Nie zapisano nowej wersji: ' + error.message)
     ofertaId = nowa.id
     await db.from('oferty').update({ status: 'robocza', liczenie_od: null }).eq('id', o.id)
-    await zdarzeniePoprawki(`v${o.wersja} → v${wersja}: „${poprawkaTekst.slice(0, 200)}” | ${poprawkaWynik?.streszczenie ?? ''} | cena ${o.cena_razem ?? '-'} → ${razem} zł`)
+    await zdarzeniePoprawki(`v${o.wersja} → v${wersja}: „${poprawkaTekst.slice(0, 200)}” | ${poprawkaWynik?.streszczenie ?? ''} | cena ${o.cena_razem ?? '-'} → ${cena} zł`)
   } else {
     // tryb próbny: ocena tylko przy pierwszym policzeniu (później handlowiec już coś dopisał / poprawiał)
     let samodzielnie: ReturnType<typeof ocenaSamodzielna> | null = null
     if (!o.samodzielnie) {
       const { data: lim } = await db.from('ustawienia').select('wartosc').eq('klucz', 'oferty_auto_limit').maybeSingle()
       const limit = Number(String(lim?.wartosc ?? '').replace(/\s/g, '')) || LIMIT_SAMODZIELNIE_ZL
-      samodzielnie = ocenaSamodzielna({ pewnosc: String(dobor.pewnosc ?? ''), link, koszykZgodny, sprawdz, mailDo, kwota: razem + dostawa.koszt, limit,
-        analiza, odReki: wyniki.some((w) => /od r[eę]ki/i.test(w.nazwa)), cena: razem })
+      samodzielnie = ocenaSamodzielna({ pewnosc: String(dobor.pewnosc ?? ''), link, koszykZgodny, sprawdz, mailDo, kwota: cena + dostawa.koszt, limit,
+        analiza, odReki: wyniki.some((w) => /od r[eę]ki/i.test(w.nazwa)), cena })
     }
     const { error } = await db.from('oferty').update(samodzielnie ? { ...pola, samodzielnie } : pola).eq('id', o.id)
     if (error) throw new Error('Nie zapisano oferty: ' + error.message)
     await zdarzenie(db, { lead_id: o.lead_id, oferta_id: o.id, typ: 'przeliczono', kto: userId,
-      opis: `${wiele ? `${pozycje.length} pozycje: ` : ''}${opisPozycji.slice(0, 200)} | ${razem} zł | koszyk ${koszykZgodny === null ? 'brak' : koszykZgodny ? 'zgodny' : 'ROZJAZD'} | pewność ${dobor.pewnosc}`,
+      opis: `${wiele ? `${pozycje.length} pozycje: ` : ''}${opisPozycji.slice(0, 200)} | ${cena} zł${kupon ? ` (rabat ${kupon.procent}%)` : ''} | koszyk ${koszykZgodny === null ? 'brak' : koszykZgodny ? 'zgodny' : 'ROZJAZD'} | pewność ${dobor.pewnosc}`,
       dane: { koszt_usd: koszt, sprawdz, pozycje: pozycje.length, sztuk } })
   }
   if (o.lead_id) {
-    await db.from('leady').update({ nastepna_akcja: 'przygotuj_oferte', akcja_opis: `Sprawdź i wyślij ofertę: ${(razem + dostawa.koszt).toFixed(0)} zł z dostawą, ${nazwaOferty.slice(0, 80)}`.slice(0, 500) }).eq('id', o.lead_id)
+    await db.from('leady').update({ nastepna_akcja: 'przygotuj_oferte', akcja_opis: `Sprawdź i wyślij ofertę: ${(cena + dostawa.koszt).toFixed(0)} zł z dostawą, ${nazwaOferty.slice(0, 80)}`.slice(0, 500) }).eq('id', o.lead_id)
   }
   // 28.11 (Tymek: „wykorzystywać wiedzę o korektach, żeby system popełniał mniej błędów”): z poprawki handlowca albo jego
   // odpowiedzi na pytania systemu AI wyciąga OGÓLNĄ zasadę (nie jednorazowe życzenie klienta) i zapisuje ją jako PROPOZYCJĘ
@@ -579,7 +682,7 @@ ${notatka.slice(0, 6000)}`
     if (er?.waitUntil) er.waitUntil(nauka)
     else await nauka
   }
-  return { oferta_id: ofertaId, wersja, cena: razem, pozycje: pozycje.length, sztuk, dostawa: dostawa.rodzaj, dostawa_koszt: dostawa.koszt, koszyk_zgodny: koszykZgodny, koszt_usd: Number(koszt.toFixed(4)) }
+  return { oferta_id: ofertaId, wersja, cena, pozycje: pozycje.length, sztuk, dostawa: dostawa.rodzaj, dostawa_koszt: dostawa.koszt, koszyk_zgodny: koszykZgodny, koszt_usd: Number(koszt.toFixed(4)) }
 }
 
 /** Pozycje do liczenia poprawki: z `oferty.pozycje` (nowe oferty) albo z product_id + wybory (oferty sprzed 2026-11-16). */
@@ -611,7 +714,10 @@ function ustawWybor(w: Record<string, string | number>, pole: string, wybor: str
 /** Których pozycji dotyczy poprawka: numer od 1 albo 0 = wszystkie. */
 function celePoprawki(pozycje: Poz[], nr: number | undefined): Poz[] {
   const n = Math.round(nr ?? 0)
-  return n >= 1 && n <= pozycje.length ? [pozycje[n - 1]] : pozycje
+  if (n >= 1 && n <= pozycje.length) return [pozycje[n - 1]]
+  // 03.12: „wszystkie pozycje” = wszystkie drzwi; dopłata ręczna zmienia się tylko wskazana numerem (kolor czy nowy produkt jej nie dotyczą)
+  const drzwi = pozycje.filter((p) => !jestDoplata(p))
+  return drzwi.length ? drzwi : pozycje
 }
 
 // --------------------------------------------------------------------------------------------

@@ -360,6 +360,8 @@ export function polaFormularza(dane: Dane, pid: number, wybory: Stan): [string, 
     const vals = Array.isArray(v) ? v : [v]
     for (const x of vals) {
       if (typy.get(oid) === 'product') out.push([`wpo-option[option-${oid}][product_ids][${x}][]`, String(x)])
+      // 03.12: kwota wpisywana ręcznie (Dopłata #48122: <input type="number" name="wpo-option[option-14612]">) — jedna wartość bez [], jak przeglądarka
+      else if (typy.get(oid) === 'customer_price') out.push([`wpo-option[option-${oid}]`, String(x)])
       else out.push([`wpo-option[option-${oid}][]`, String(x)])
     }
   }
@@ -368,7 +370,7 @@ export function polaFormularza(dane: Dane, pid: number, wybory: Stan): [string, 
 
 /** Rozbicie ceny jako tekst (do maila i do zadania). Dostawa jest poza koszykiem sklepu, więc osobno.
  *  Kilka pozycji (różne drzwi) = kilka bloków z numerem pozycji, liczbą sztuk i ceną pozycji, potem suma. */
-export function rozbicieTekst(wynik: Wynik | Wynik[], dostawa?: { opis: string; koszt: number }): string {
+export function rozbicieTekst(wynik: Wynik | Wynik[], dostawa?: { opis: string; koszt: number }, rabat?: { procent: number; kwota: number; kod: string } | null): string {
   const lista = Array.isArray(wynik) ? wynik : [wynik]
   const razem = zaokr(lista.reduce((s, w) => s + w.razem, 0))
   const blok = (w: Wynik) => {
@@ -379,10 +381,16 @@ export function rozbicieTekst(wynik: Wynik | Wynik[], dostawa?: { opis: string; 
   let t: string
   if (lista.length === 1) t = blok(lista[0])
   else t = lista.map((w, i) => `POZYCJA ${i + 1}: ${w.nazwa}${w.ilosc > 1 ? ` × ${w.ilosc} szt.` : ''}\n${blok(w)}\n= pozycja ${w.razem.toFixed(2)} zł`).join('\n\n')
-  t += `\nDRZWI RAZEM ${razem.toFixed(2)} zł brutto (23% VAT), tyle pokazuje koszyk sklepu`
+  // 03.12: rabat = kupon jednorazowy naliczony w koszyku sklepu (kwota z koszyka, nie liczona tutaj)
+  const poRabacie = rabat ? zaokr(razem - rabat.kwota) : razem
+  t += `\nDRZWI RAZEM ${razem.toFixed(2)} zł brutto (23% VAT)${rabat ? '' : ', tyle pokazuje koszyk sklepu'}`
+  if (rabat) {
+    t += `\n- ${rabat.kwota.toFixed(2)} zł rabat ${rabat.procent}% (kupon ${rabat.kod}, już naliczony w koszyku z linku)`
+      + `\nPO RABACIE ${poRabacie.toFixed(2)} zł brutto, tyle pokazuje koszyk sklepu`
+  }
   if (dostawa) {
     t += `\n+ ${dostawa.koszt.toFixed(2)} zł ${dostawa.opis} (poza koszykiem, wybierane przy zamówieniu)`
-      + `\nRAZEM Z DOSTAWĄ ${(razem + dostawa.koszt).toFixed(2)} zł brutto`
+      + `\nRAZEM Z DOSTAWĄ ${(poRabacie + dostawa.koszt).toFixed(2)} zł brutto`
   }
   return t
 }

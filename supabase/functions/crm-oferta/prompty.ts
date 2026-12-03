@@ -29,6 +29,26 @@ export type Analiza = {
 /** Kategoria „drzwi wewnętrzne dostępne od ręki” w sklepie — link do maila, gdy klient chce sam wybrać modele (Perzanowski 24.11) */
 export const LINK_OD_REKI = 'https://podrzwi.pl/kategoria/drzwi-wewnetrzne/drzwi-wewnetrzne-od-reki/'
 
+/** 03.12: produkt sklepu „Dopłata” (#48122): cena 0 zł, pole Barn2 „Dopłata” (customer_price, kwotę wpisuje kupujący, flat_fee).
+ *  Handlowiec dodaje nim do koszyka dopłatę za coś spoza pól produktu (dostawka boczna, elektrozaczep…). Nie ma „drzwi” w nazwie,
+ *  więc nigdy nie jest kandydatem — dobór i poprawka zwracają dopłaty osobno (`doplaty`), a pozycję dokłada kod. */
+export const DOPLATA_PID = 48122
+export const SCHEMA_DOPLATY = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      kwota: { type: 'number', description: 'Kwota dopłaty brutto w zł, ŁĄCZNIE (np. 2 szt. po 400 zł = 800)' },
+      powod: { type: 'string', description: 'Krótki powód dopłaty, np. „Dostawka boczna 52 cm, przeszklenie przezroczyste”' },
+    },
+    required: ['kwota', 'powod'],
+    additionalProperties: false,
+  },
+  description: 'Dopłaty ręczne (produkt sklepu „Dopłata”), TYLKO gdy handlowiec wprost podał kwotę dopłaty w zł za coś, czego nie ma w polach produktu, '
+    + 'np. „dopłata 2450 zł za dostawkę boczną 52 cm”. Nigdy nie wymyślaj kwoty. Zwykle pusta lista.',
+} as const
+export type DoplataReczna = { kwota: number; powod: string }
+
 /** Jedna pozycja oferty sklepowej: produkt z kandydatów + jego wybory + liczba identycznych sztuk (kilka drzwi w jednej ofercie, 2026-11-16). */
 export const SCHEMA_POZYCJA = {
   type: 'object',
@@ -59,13 +79,16 @@ export const SCHEMA_DOBOR = {
       description: 'Gdy `pasuje` = false: 2–5 krótkich, konkretnych pytań do handlowca (który je zada klientowi albo odpowie sam), których odpowiedzi pozwolą dobrać produkt ze sklepu — np. „Drzwi wejściowe do mieszkania czy na zewnątrz budynku?”, „Który system: Titan (stalowe) czy Bastion (drewniane)?”, „Jaki wzór/model?”, „Rozmiar i kierunek?”. Jeśli sklep na pewno nie ma takiego produktu (EI, przetarg), jedno pytanie o to, czy wycenić ręcznie. Gdy `pasuje` = true: pusta lista.' },
     poza_wycena: { type: 'string',
       description: 'Potrzeby poboczne klienta, których NIE wyceniamy w tej ofercie, jedno–dwa zdania do maila: np. „Dodatkowo drzwi wewnętrzne z magazynu do łazienki i 2 pokoi, klient sam wybierze modele” albo „Tunel 120 cm do sprawdzenia”. Pusty tekst, gdy klient chce tylko to, co w ofercie.' },
+    doplaty: SCHEMA_DOPLATY,
+    rabat_procent: { type: 'number', description: 'Rabat procentowy na całą ofertę, TYLKO gdy handlowiec wprost go podał (np. „rabat 7% na całość” → 7). '
+      + 'Kod nalicza go kuponem w koszyku; Ty nie przeliczasz cen. 0 = brak rabatu (zwykle).' },
   },
-  required: ['product_id', 'uzasadnienie', 'wybory', 'zalozenia', 'domyslne', 'pewnosc', 'pasuje', 'pozycje', 'pytania', 'poza_wycena'],
+  required: ['product_id', 'uzasadnienie', 'wybory', 'zalozenia', 'domyslne', 'pewnosc', 'pasuje', 'pozycje', 'pytania', 'poza_wycena', 'doplaty', 'rabat_procent'],
   additionalProperties: false,
 } as const
 export type PozycjaDoboru = { product_id: number; ilosc: number; wybory: { pole: string; wybor: string }[]; opis: string }
 export type Dobor = { product_id: number; uzasadnienie: string; wybory: { pole: string; wybor: string }[]; zalozenia: string[]; domyslne?: string[]; pewnosc: string; pasuje?: boolean; pozycje?: PozycjaDoboru[]
-  pytania?: string[]; poza_wycena?: string }
+  pytania?: string[]; poza_wycena?: string; doplaty?: DoplataReczna[]; rabat_procent?: number }
 
 /** Brak kandydatów w prefiltrze (24.11): zamiast „nie dobrano” system pyta o to, co pozwoli dobrać produkt. */
 export const SCHEMA_PYTANIA = {
@@ -117,12 +140,18 @@ export const SCHEMA_POPRAWKA = {
     usun_pozycje: { type: 'array', items: { type: 'integer' }, description: 'Numery pozycji (od 1) do skasowania z oferty; zwykle pusta lista' },
     nowe_pozycje: { type: 'array', items: SCHEMA_POZYCJA, description: 'Dodatkowe drzwi dopisane poprawką, każda z PEŁNYMI wyborami jak w spisie pól; zwykle pusta lista' },
     od_nowa: { type: 'boolean', description: 'true, gdy handlowiec prosi o przeliczenie / dobór od nowa („zrób jeszcze raz”, „policz od nowa”, „jeszcze raz całość”) albo obecne wybory są tak pomieszane (pola z innego produktu), że trzeba dobrać wszystko od zera; wtedy zmiany/usun zostaw puste. Inaczej false.' },
+    doplaty: { ...SCHEMA_DOPLATY, description: 'NOWE dopłaty ręczne do dopisania (produkt sklepu „Dopłata” #' + DOPLATA_PID + '), gdy handlowiec prosi o dopłatę kwotą, '
+      + 'np. „dodaj dopłatę 2450 zł za dostawkę boczną 52 cm, przeszklenie przezroczyste”. Każda to osobna pozycja oferty. Dopłat, które już są w ofercie, nie powtarzaj '
+      + '(zmiana kwoty istniejącej dopłaty = `zmiany` pola „Dopłata” z `pozycja` = jej numer; usunięcie = `usun_pozycje`). Nigdy nie wymyślaj kwoty. Zwykle pusta lista.' },
+    rabat_procent: { type: 'number', description: 'Rabat procentowy na całą ofertę: -1 = poprawka nie mówi o rabacie (zwykle; obecny rabat zostaje), '
+      + '0 = handlowiec usuwa rabat, liczba > 0 = nowy rabat (np. „rabat 7% na całość” → 7). Kod nalicza go kuponem w koszyku; nie przeliczasz cen '
+      + 'i nie opisujesz tego rabatu w `do_maila`.' },
   },
-  required: ['product_id', 'zmiany', 'usun', 'do_maila', 'niezrozumiane', 'dostawa', 'streszczenie', 'pozycja', 'ilosc', 'usun_pozycje', 'nowe_pozycje', 'od_nowa'],
+  required: ['product_id', 'zmiany', 'usun', 'do_maila', 'niezrozumiane', 'dostawa', 'streszczenie', 'pozycja', 'ilosc', 'usun_pozycje', 'nowe_pozycje', 'od_nowa', 'doplaty', 'rabat_procent'],
   additionalProperties: false,
 } as const
 export type Poprawka = { product_id: number; zmiany: { pole: string; wybor: string }[]; usun: string[]; do_maila: string; niezrozumiane: string[]; dostawa: '' | 'kurier' | 'odbior_osobisty'; streszczenie: string
-  pozycja?: number; ilosc?: number; usun_pozycje?: number[]; nowe_pozycje?: PozycjaDoboru[]; od_nowa?: boolean }
+  pozycja?: number; ilosc?: number; usun_pozycje?: number[]; nowe_pozycje?: PozycjaDoboru[]; od_nowa?: boolean; doplaty?: DoplataReczna[]; rabat_procent?: number }
 
 /** 27.11: naprawa po policzeniu — pozycje z brakującymi wymaganymi polami albo wyborami spoza spisu pól (pełne wybory od nowa). */
 export const SCHEMA_NAPRAWA = {
@@ -201,7 +230,12 @@ export function promptDoboru(analiza: Analiza, kand: Kandydat[], spisy: string, 
     + 'KILKA DRZWI: jeśli klient potrzebuje więcej niż jednych drzwi (`ilosc` > 1, kilka rozmiarów, kierunków, wzorów albo modeli), wypisz je w `pozycje`: '
     + 'każda inna konfiguracja to osobna pozycja (ten sam produkt z innymi wyborami albo inny kandydat), identyczne sztuki łącz przez `ilosc`, '
     + 'w `opis` wpisz, czym pozycja się różni (np. „łazienkowe 80 lewe”). `product_id` i `wybory` to zawsze pierwsza pozycja. Jedne drzwi = jedna pozycja. '
-    + 'Gdy wybierasz produkt bez spisu pól (poza 3 najlepszymi), użyj tych samych nazw pól, co w spisach tej samej rodziny produktów.\n\n'
+    + 'Gdy wybierasz produkt bez spisu pól (poza 3 najlepszymi), użyj tych samych nazw pól, co w spisach tej samej rodziny produktów. '
+    // 03.12: dopłata ręczna produktem sklepu „Dopłata” (#48122), np. „dopłata 2450 zł za dostawkę boczną”
+    + 'DOPŁATA: jeśli handlowiec (`poprawka_handlowca`, `odpowiedzi_handlowca`, notatka) wprost podał dopłatę kwotą w zł za coś spoza pól produktu, wpisz ją do `doplaty` '
+    + '(kwota łączna brutto + krótki powód); nie dodawaj jej do `pozycje` ani `zalozenia`. Bez podanej kwoty `doplaty` zostaje puste. '
+    // 03.12: rabat procentowy = kupon w koszyku (liczy kod)
+    + 'RABAT: jeśli handlowiec wprost podał rabat procentowy na ofertę (np. „rabat 7% na całość”), wpisz liczbę do `rabat_procent`; cen nie przeliczasz.\n\n'
     + zasadyTekst + SLOWNIK
   const lista = kand.map((p) => `- #${p.id}: ${p.nazwa} (cena bazowa ${p.cena} zł)`).join('\n')
   const user = `Dane z rozmowy:\n${JSON.stringify(analiza, null, 1)}\n\nKandydaci (produkt główny i produkty pozycji tylko z tej listy):\n${lista}\n\nSpis pól i wyborów dla 3 najlepszych kandydatów:\n${spisy}`
@@ -266,7 +300,7 @@ export function promptMaila(transkrypcja: string, analiza: Analiza, konfiguracja
 
 export type PozycjaPoprawki = { product_id: number; ilosc: number; wybory: Record<string, string | number>; opis: string }
 
-export function promptPoprawki(pozycje: PozycjaPoprawki[], kand: Kandydat[], poprawka: string, opisOpcji: string) {
+export function promptPoprawki(pozycje: PozycjaPoprawki[], kand: Kandydat[], poprawka: string, opisOpcji: string, rabat = 0) {
   const wiele = pozycje.length > 1
   const system = 'Handlowiec Po Drzwi sprawdził ofertę przygotowaną automatycznie i napisał poprawkę zwykłym językiem. Odwzorowujesz '
     + 'ją na konkretne zmiany konfiguracji produktu ze sklepu podrzwi.pl. Odpowiadasz wyłącznie JSON-em wg schematu. '
@@ -284,11 +318,20 @@ export function promptPoprawki(pozycje: PozycjaPoprawki[], kand: Kandydat[], pop
     + 'Jeśli produkt, o który prosi handlowiec, JUŻ jest w ofercie (handlowiec mógł patrzeć na starszą wersję), NIE przenoś go na inną pozycję '
     + 'i nie zmieniaj produktu żadnej pozycji — uznaj to za spełnione (`product_id` = 0) i napisz to w `streszczenie`; wykonaj tylko pozostałe zmiany. '
     + 'Nigdy nie zamieniaj jednego wzoru na inny (np. Libre na Otto) w pozycji, której poprawka wprost nie wskazuje. '
-    + 'Gdy handlowiec prosi o zrobienie / przeliczenie oferty od nowa („zrób jeszcze raz”, „policz od nowa”) bez wskazania konkretnej zmiany, ustaw `od_nowa` = true (nie wpisuj tego do `niezrozumiane`) — system dobierze wszystko od zera.\n\n' + SLOWNIK
+    + 'Gdy handlowiec prosi o zrobienie / przeliczenie oferty od nowa („zrób jeszcze raz”, „policz od nowa”) bez wskazania konkretnej zmiany, ustaw `od_nowa` = true (nie wpisuj tego do `niezrozumiane`) — system dobierze wszystko od zera. '
+    // 03.12 (25.11: „dodaj do koszyka produkt »dopłata«, powód elektrozaczep i kontaktron, 2 szt. po 400 zł” → „tego produktu nie ma na liście”)
+    + `DOPŁATA: sklep ma produkt „Dopłata” (#${DOPLATA_PID}, także link …/produkt/usluga-montazu/ albo …/produkt/doplata/) z polem na kwotę i powodem. `
+    + 'Gdy handlowiec prosi o dopłatę kwotą (np. „dopłata 2450 zł za dostawkę boczną 52 cm, przeszklenie przezroczyste”), wpisz ją do `doplaty` '
+    + '(kwota ŁĄCZNA brutto: 2 szt. po 400 zł = 800 zł, powód krótko, z liczbą sztuk, jeśli padła). Nie dawaj #' + DOPLATA_PID + ' w `product_id` ani w `nowe_pozycje`. '
+    + 'Gdy prosi o dopłatę bez kwoty, wpisz to do `niezrozumiane`. '
+    // 03.12: rabat procentowy na całość = jednorazowy kupon WooCommerce naliczony w koszyku (dotąd lądował tylko w treści maila)
+    + 'RABAT: rabat procentowy na całą ofertę („rabat 7% na całość”, „daj mu 5%”) wpisz do `rabat_procent` (nie do `do_maila`, nie przeliczaj cen); '
+    + '„bez rabatu” / „usuń rabat” = 0; poprawka, która o rabacie nie mówi = -1. Rabat kwotowy („300 zł taniej”) to nie `rabat_procent`: wpisz go do `niezrozumiane`.\n\n' + SLOWNIK
   const obecne = new Set(pozycje.map((p) => p.product_id))
   const lista = kand.filter((p) => !obecne.has(p.id)).map((p) => `- #${p.id}: ${p.nazwa} (cena bazowa ${p.cena} zł)`).join('\n')
   const spis = pozycje.map((p, i) => `${i + 1}. produkt #${p.product_id}${p.ilosc > 1 ? ` × ${p.ilosc} szt.` : ''}${p.opis ? ` (${p.opis})` : ''}: ${JSON.stringify(p.wybory)}`).join('\n')
   const user = (wiele ? `Obecne pozycje oferty:\n${spis}` : `Obecny produkt: #${pozycje[0].product_id}${pozycje[0].ilosc > 1 ? ` × ${pozycje[0].ilosc} szt.` : ''}\nObecne wybory: ${JSON.stringify(pozycje[0].wybory)}`)
+    + (rabat > 0 ? `\nObecny rabat na całą ofertę: ${rabat}%` : '')
     + `\n\nPoprawka handlowca: „${poprawka}”\n\n`
     + `Spis pól i wyborów ${wiele ? 'obecnych produktów' : 'obecnego produktu'}:\n${opisOpcji}\n\n`
     + `Inne produkty, gdyby poprawka zmieniała model lub system (w przeciwnym razie product_id = 0):\n${lista || '- brak'}`
