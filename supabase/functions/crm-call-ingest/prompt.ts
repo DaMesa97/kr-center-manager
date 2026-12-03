@@ -27,6 +27,7 @@ export const ZASADA_POTENCJALU = `Potencjał sprzedażowy (pole \`potencjal\`; z
 - nie — brak szans na sprzedaż: klient wprost zrezygnował albo nie chce oferty; odmówił podania danych i kontaktu (np. nie chce wyceny na maila ani telefonu); pomyłka, zły numer; pyta o produkt lub usługę, których nie sprzedajemy; sprzedawca, dostawca, ankieta, reklama, spam; rozmowa czysto informacyjna bez żadnej chęci zakupu;
 - niepewny — nie da się tego ocenić (np. rozmowa urwana, klient „zastanowi się”, ale nie odmówił kontaktu). W razie wątpliwości wybierz niepewny, nie nie.
 Przykład „nie”: klientka szuka drzwi wewnętrznych od ręki, słyszy, że od ręki są tylko białe, rezygnuje, nie podaje danych i odmawia wyceny na maila → potencjal: nie, powod_braku_potencjalu: „chciała drzwi wewnętrzne od ręki w innym kolorze niż biały, zrezygnowała i odmówiła wyceny”.
+Przykład „nie” (03.12): klient pyta tylko o termin realizacji lub montażu (albo o cenę „mniej więcej”), słyszy odpowiedź, dziękuje i się rozłącza — nie mówi, jakie drzwi, nie podaje danych, nie prosi o ofertę ani kontakt → potencjal: nie, powod_braku_potencjalu: „pytał tylko o termin, nic nie ustalono i nie prosił o ofertę ani kontakt”.
 \`powod_braku_potencjalu\`: przy „nie” jedno krótkie zdanie, dlaczego (bez nazwisk i numerów); przy „tak” i „niepewny” pusty tekst. Przy „nie” \`nastepna_akcja\` = brak.`
 
 export const SCHEMA_ANALIZA = {

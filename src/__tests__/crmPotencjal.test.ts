@@ -17,6 +17,14 @@ describe('decyzjaLeada — czy z analizy założyć klienta', () => {
     expect(decyzjaLeada({ typ: 'klient', potencjal: 'tak' }, false)).toBe('nowy')
   })
 
+  it('03.12: niepewny bez żadnego kroku (nastepna_akcja brak) → bez klienta; niepewny z krokiem → nowy', () => {
+    expect(decyzjaLeada({ typ: 'zapytanie', potencjal: 'niepewny', nastepna_akcja: 'brak' }, false, true)).toBe('bez_potencjalu')
+    expect(decyzjaLeada({ typ: 'zapytanie', potencjal: 'niepewny', nastepna_akcja: 'dopytaj' }, false, true)).toBe('nowy')
+    expect(decyzjaLeada({ typ: 'zapytanie', potencjal: 'tak', nastepna_akcja: 'brak' }, false, true)).toBe('nowy')
+    expect(decyzjaLeada({ typ: 'zapytanie', potencjal: 'niepewny', nastepna_akcja: 'brak' }, true, true)).toBe('istniejacy')
+    expect(decyzjaLeada({ typ: 'reklamacja', potencjal: 'niepewny', nastepna_akcja: 'brak' }, false, true)).toBe('nowy')
+  })
+
   it('starsza analiza bez pola potencjal albo bzdura → jak dotąd (nowy klient)', () => {
     expect(decyzjaLeada({ typ: 'zapytanie' }, false)).toBe('nowy')
     expect(decyzjaLeada({ typ: 'zapytanie', potencjal: 'moze' }, false)).toBe('nowy')
