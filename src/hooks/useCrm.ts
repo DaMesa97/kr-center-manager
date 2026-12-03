@@ -617,6 +617,8 @@ export type OfertaOficjalnaForm = {
   /** brief pkt 29 (#160): kilka plików naraz (w tym zrzuty wklejone Ctrl+V); razem z tekstem */
   konfiguracja_pliki: File[]
   konfiguracja_tekst: string
+  /** 03.12: produkty ze sklepu podrzwi.pl w tej samej ofercie (link albo nazwa + ilość, po jednym w linii) */
+  sklep_tekst: string
   producent: string
   uslugi: CrmUsluga[]
   zakres: string
@@ -648,7 +650,8 @@ export async function zlecOferteOficjalna(leadId: string, f: OfertaOficjalnaForm
     sciezki.push(sciezka)
   }
   const tekst = f.konfiguracja_tekst.trim() || null
-  if (!sciezki.length && !tekst) return { data: null, error: { kind: 'other', message: 'Dodaj plik z konfiguratora albo wklej treść konfiguracji.' } }
+  const sklep = f.sklep_tekst.trim() || null
+  if (!sciezki.length && !tekst && !sklep) return { data: null, error: { kind: 'other', message: 'Dodaj plik z konfiguratora, wklej treść konfiguracji albo produkty ze sklepu.' } }
   // runda 10: „150 m2” / „ok. 150” dawały NaN i do bazy szedł null bez słowa (pole steruje kontrolą VAT 8%)
   const m2 = parsePowierzchnia(f.powierzchnia_m2)
   if (m2 != null && Number.isNaN(m2)) {
@@ -667,6 +670,8 @@ export async function zlecOferteOficjalna(leadId: string, f: OfertaOficjalnaForm
     p_powierzchnia_m2: m2,
     p_producent: f.producent.trim() || null,
     p_konfiguracja_pliki: sciezki,
+    // 03.12: tylko gdy są — stara baza bez tego parametru dalej przyjmie zlecenie
+    ...(sklep ? { p_sklep_tekst: sklep } : {}),
   })
   return { data: (data as string | null) ?? null, error: crmErrorFrom(error) }
 }

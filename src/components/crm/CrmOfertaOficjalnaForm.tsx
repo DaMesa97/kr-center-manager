@@ -34,6 +34,7 @@ const ACCEPT_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'
 const empty = (): OfertaOficjalnaForm => ({
   konfiguracja_pliki: [],
   konfiguracja_tekst: '',
+  sklep_tekst: '',
   producent: '',
   uslugi: [{ nazwa: 'Montaż', netto: 0 }],
   zakres: CRM_ZAKRES_PODPOWIEDZI[0],
@@ -132,8 +133,8 @@ export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCr
     setF((s) => ({ ...s, uslugi: s.uslugi.map((u, j) => (j === i ? { ...u, ...patch } : u)) }))
 
   const onSave = async () => {
-    if (f.konfiguracja_pliki.length === 0 && !f.konfiguracja_tekst.trim()) {
-      pushToast('Dodaj plik lub zrzut z konfiguratora albo wklej treść konfiguracji', 'error')
+    if (f.konfiguracja_pliki.length === 0 && !f.konfiguracja_tekst.trim() && !f.sklep_tekst.trim()) {
+      pushToast('Dodaj plik lub zrzut z konfiguratora, wklej treść konfiguracji albo produkty ze sklepu', 'error')
       return
     }
     // stawka VAT jest źródłem prawdy z konfiguracji producenta (crm-oferta-pdf v3); obiekt/rodzaj/m² tylko do kontroli
@@ -206,6 +207,10 @@ export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCr
         <label className="crm-pf-field crm-pf-field--wide">
           <span className="crm-pf-label">Treść konfiguracji (opcjonalnie, razem z plikami)</span>
           <textarea className="crm-fix-textarea" rows={5} value={f.konfiguracja_tekst} onChange={(e) => set('konfiguracja_tekst', e.target.value)} placeholder="Skopiuj z wydruku konfiguratora: pozycje, ilości, ceny. Tekst i pliki liczą się razem — tę samą konfigurację w dwóch postaciach system policzy raz." disabled={busy} />
+        </label>
+        <label className="crm-pf-field crm-pf-field--wide">
+          <span className="crm-pf-label">Produkty ze sklepu podrzwi.pl (opcjonalnie) — w tym samym PDF</span>
+          <textarea className="crm-fix-textarea" rows={3} value={f.sklep_tekst} onChange={(e) => set('sklep_tekst', e.target.value)} placeholder={'Po jednym w linii: link do produktu albo nazwa, ilość. Cenę weźmie ze sklepu; własną cenę dopisz na końcu, np.\nhttps://podrzwi.pl/produkt/komplet-okuc-haga-… x2\nwizjer szerokokątny czarny 1 szt. 40 zł'} disabled={busy} />
         </label>
       </div>
 
