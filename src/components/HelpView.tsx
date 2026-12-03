@@ -28,6 +28,9 @@ const SECTIONS: Section[] = [
         <h4>Wersja 1.1.29: CRM — „Nie realizujemy”</h4>
         <ul>
           <li><b>„Nie realizujemy”</b> w „Do zrobienia”: przy zadaniu z ofertą (Otwórz ofertę / Sprawdź ustalenia / system liczy) osobny przycisk, a przy „Zapytaj o decyzję” i „Dopytaj” — w panelu „Zrobione” opcja „Nie realizujemy…”. Wpisujesz krótko dlaczego (np. niewykonalny wymiar) — zadanie znika, otwarte oferty klienta dostają „Odrzucona”, klient trafia do „Przegrany” z powodem „nie realizujemy” (w statystykach osobno od rezygnacji klienta). Ten sam powód jest też w formularzu „Przegrany” na karcie klienta.</li>
+          <li><b>Opiekun klienta</b>: na karcie klienta pole „Opiekun”. Ustawia się samo — kto pierwszy obsłużył (odebrał telefon w Ringostacie, dostał mail na swoją skrzynkę, zlecił ofertę, dodał klienta ręcznie); mail na kontakt@ i telefon bez przypisanej osoby zostawiają klienta „bez opiekuna”. W „Do zrobienia” przełącznik „Moje / Wszystkie” (Moje = moi klienci i bez opiekuna), na liście Klientów filtr i kolumna „Opiekun”. Zmiana opiekuna jest w historii klienta.</li>
+          <li><b>Karta oferty</b>: sekcja „Korespondencja z klientem” — maile i rozmowy bez przechodzenia na kartę klienta.</li>
+          <li><b>Oferta z montażem + produkty ze sklepu</b> w jednym PDF: pole „Produkty ze sklepu podrzwi.pl” w formularzu (link albo nazwa i ilość, ceny ze sklepu).</li>
           <li><b>„Zamówił” zamyka zadania sprzedażowe</b>: „Zapytaj o decyzję” i „Sprawdź i wyślij ofertę” znikają przy zamówieniu (także z Baselinkera); pomiar, montaż, reklamacja i „Dopytaj” zostają. Automat nie ustawia już „Zapytaj o decyzję” klientom „Zamówił” / „Przegrany”.</li>
         </ul>
         <h4>Wersja 1.1.28: Reklamacje — „Utwórz zamówienie w BL”</h4>

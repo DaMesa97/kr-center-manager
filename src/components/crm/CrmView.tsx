@@ -81,6 +81,7 @@ import {
   type CrmZadanieRow,
   type CrmWynik,
   oznaczWynik,
+  ustawOpiekuna,
   noweZamowienie,
   fetchZamowieniaKlienta,
   konfiguracjaPliki,
@@ -116,6 +117,8 @@ import CrmStatystykiScreen from './CrmStatystykiScreen'
 import CrmZamowieniaScreen from './CrmZamowieniaScreen'
 import CrmKorespondencja from './CrmKorespondencja'
 import CrmHistoria, { OpisRozwijany } from './CrmHistoria'
+import { useOpiekunowie } from '../../hooks/useOpiekunowie'
+import { imieOpiekuna, pasujeOpiekun, zapamietajFiltr, zapamietanyFiltr } from '../../lib/crmOpiekun'
 import { ZADANIE_RODZAJE, ZADANIE_RODZAJ_KROTKO, terminZadania, zadaniePoCo, zadanieRodzaj, type ZadanieRodzaj } from '../../lib/crmZadania'
 import { telHref, zadzwonDo } from '../../lib/crmTelefon'
 import { etapyKlienta, zamowilBezMontazu } from '../../lib/crmKarta'
@@ -431,6 +434,9 @@ function ZadaniaScreen({
   const [etykietaFilter, setEtykietaFilter] = useState('')
   // v2 (20.11): filtr po rodzaju zadania — telefony / oferty / pomiary i montaże
   const [rodzajFilter, setRodzajFilter] = useState<ZadanieRodzaj | ''>('')
+  // 03.12: opiekun — domyślnie „Moje” (moje + bez opiekuna)
+  const [kogo, setKogo] = useState<'moje' | 'wszyscy'>(() => (zapamietanyFiltr('zadania', 'moje') === 'wszyscy' ? 'wszyscy' : 'moje'))
+  const opiekunowie = useOpiekunowie()
   // walk-in (brief pkt 13.1): formularz „Dodaj klienta” nad listą
   const [nowyKlient, setNowyKlient] = useState(false)
 
@@ -549,7 +555,8 @@ function ZadaniaScreen({
         : CRM_AKCJA[r.nastepna_akcja ?? '']?.label ?? 'Zadanie'
 
   // filtr po rodzaju (z licznikiem) + grupy Zaległe / Dziś / Później
-  const poEtykiecie = etykietaFilter ? rows.filter((r) => (r.etykiety ?? []).includes(etykietaFilter)) : rows
+  const poOpiekunie = rows.filter((r) => pasujeOpiekun(r.opiekun, kogo, currentUser?.id))
+  const poEtykiecie = etykietaFilter ? poOpiekunie.filter((r) => (r.etykiety ?? []).includes(etykietaFilter)) : poOpiekunie
   const licznikRodzaju = new Map<ZadanieRodzaj, number>()
   for (const r of poEtykiecie) {
     const k = zadanieRodzaj(r.nastepna_akcja)
@@ -598,6 +605,15 @@ function ZadaniaScreen({
         />
       )}
       <div className="crm-filtry">
+        <div className="crm-seg" role="group" aria-label="Czyje zadania">
+          {(['moje', 'wszyscy'] as const).map((k) => (
+            <button key={k} type="button" className={`crm-seg-btn${kogo === k ? ' crm-seg-btn--on' : ''}`} aria-pressed={kogo === k}
+              title={k === 'moje' ? 'Moi klienci i klienci bez opiekuna' : 'Zadania wszystkich'}
+              onClick={() => { setKogo(k); zapamietajFiltr('zadania', k) }}>
+              {k === 'moje' ? 'Moje' : 'Wszystkie'} <span className="crm-seg-n">{k === 'moje' ? rows.filter((r) => pasujeOpiekun(r.opiekun, 'moje', currentUser?.id)).length : rows.length}</span>
+            </button>
+          ))}
+        </div>
         <div className="crm-seg" role="group" aria-label="Rodzaj zadania">
           <button type="button" className={`crm-seg-btn${!rodzajFilter ? ' crm-seg-btn--on' : ''}`} onClick={() => setRodzajFilter('')} aria-pressed={!rodzajFilter}>
             Wszystko <span className="crm-seg-n">{poEtykiecie.length}</span>
@@ -642,6 +658,8 @@ function ZadaniaScreen({
                           {' · '}
                           <button type="button" className="crm-dz-klient" onClick={() => onOpenLead(r.id)} title="Otwórz kartę klienta">{leadName(r)}</button>
                           {r.oferta?.nazwa ? <span className="crm-muted"> · {r.oferta.nazwa}</span> : null}
+                          {kogo === 'wszyscy' && r.opiekun && r.opiekun !== currentUser?.id ? <span className="crm-muted" title="Opiekun klienta"> · {imieOpiekuna(opiekunowie, r.opiekun) ?? 'inny opiekun'}</span> : null}
+                          {!r.opiekun ? <span className="crm-muted" title="Klient bez opiekuna — przypisz na karcie klienta"> · bez opiekuna</span> : null}
                         </span>
                         <span className="crm-dz-poco" title={pelnyOpis || undefined}>{zadaniePoCo(r.akcja_opis, CRM_AKCJA[r.nastepna_akcja ?? '']?.hint) || '—'}</span>
                       </div>
@@ -692,6 +710,32 @@ function ZadaniaScreen({
           </ul>
         </section>
       )}
+    </div>
+  )
+}
+
+/** 03.12: opiekun klienta na karcie — zwykłe pole wyboru; zmiana zapisuje się od razu (historia w bazie). */
+function OpiekunWiersz({ lead, pushToast, onZmiana }: { lead: CrmLead; pushToast: Props['pushToast']; onZmiana: () => void }) {
+  const lista = useOpiekunowie()
+  const [busy, setBusy] = useState(false)
+  const zmien = async (v: string) => {
+    setBusy(true)
+    const err = await ustawOpiekuna(lead.id, v || null)
+    setBusy(false)
+    if (err) { pushToast(`Nie udało się zmienić opiekuna: ${err.message}`, 'error'); return }
+    pushToast(v ? `Opiekun: ${lista.find((u) => u.id === v)?.nazwa ?? ''}` : 'Klient bez opiekuna', 'success')
+    onZmiana()
+  }
+  return (
+    <div>
+      <dt>Opiekun</dt>
+      <dd>
+        <select value={lead.opiekun ?? ''} disabled={busy} onChange={(e) => void zmien(e.target.value)} aria-label="Opiekun klienta">
+          <option value="">— bez opiekuna —</option>
+          {lista.map((u) => <option key={u.id} value={u.id}>{u.nazwa}</option>)}
+          {lead.opiekun && !lista.some((u) => u.id === lead.opiekun) ? <option value={lead.opiekun}>(osoba bez dostępu do CRM)</option> : null}
+        </select>
+      </dd>
     </div>
   )
 }
@@ -2827,6 +2871,7 @@ function LeadScreen({
                   </dd>
                 </div>
               )}
+              <OpiekunWiersz lead={lead} pushToast={pushToast} onZmiana={() => void load(true)} />
               <div><dt>Skąd przyszedł</dt><dd>{lead.zrodlo ? CRM_KANAL[lead.zrodlo]?.label ?? lead.zrodlo : '—'}{lead.zrodlo_szczegol ? ` — ${lead.zrodlo_szczegol}` : ''}{lead.kampania ? `, kampania „${lead.kampania}”` : ''}</dd></div>
               <div><dt>Pierwszy kontakt</dt><dd>{fmtDate(lead.created_at)}</dd></div>
               {lead.ostatnia_rozmowa_at && <div><dt>Ostatnia rozmowa</dt><dd>{fmtDateTime(lead.ostatnia_rozmowa_at)}</dd></div>}

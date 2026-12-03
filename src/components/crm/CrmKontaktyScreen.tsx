@@ -17,6 +17,8 @@ import DataTable, { type DataTableColumn } from '../DataTable'
 import { CRM_WYNIK_POWOD, LEJEK_KOLUMNY, LEJEK_ZAMKNIETE_DNI, lejekPodsumowanie, opisWyniku, ruchWLejku, swiezoZamkniety, wartoscKlienta, type LejekStatus } from '../../lib/crmWynik'
 import Spinner from '../Spinner'
 import { useOnCrmReshow } from './crmActive'
+import { useOpiekunowie } from '../../hooks/useOpiekunowie'
+import { imieOpiekuna, pasujeOpiekun, zapamietajFiltr, zapamietanyFiltr } from '../../lib/crmOpiekun'
 
 type Props = {
   currentUser: CurrentUser | null
@@ -63,6 +65,9 @@ export default function CrmKontaktyScreen({ currentUser, pushToast, onOpenLead, 
   const [kanal, setKanal] = useState('')
   const [etykieta, setEtykieta] = useState('')
   const [bezZadania, setBezZadania] = useState(false)
+  // 03.12: opiekun klienta (filtr zapamiętany; domyślnie wszyscy — lejek i kafelki sprzedaży liczą całość)
+  const [opiekunF, setOpiekunF] = useState(() => zapamietanyFiltr('klienci', 'wszyscy'))
+  const opiekunowie = useOpiekunowie()
   // makieta 18.11: widok Lista / Lejek (pamiętany na komputerze)
   const [widok, setWidok] = useState<'lista' | 'lejek'>(() => {
     try {
@@ -221,6 +226,7 @@ export default function CrmKontaktyScreen({ currentUser, pushToast, onOpenLead, 
         if (kanal && (l.zrodlo ?? '') !== kanal) return false
         if (etykieta && !(l.etykiety ?? []).includes(etykieta)) return false
         if (bezZadania && l.nastepna_akcja) return false
+        if (!pasujeOpiekun(l.opiekun, opiekunF, currentUser?.id)) return false
         if (!nq) return true
         // brief pkt 26: szukamy też po danych klientów połączonych w tego (inne_kontakty)
         const inne = l.inne_kontakty ?? []
@@ -231,7 +237,7 @@ export default function CrmKontaktyScreen({ currentUser, pushToast, onOpenLead, 
         return false
       })
       .sort((a, b) => aktywnosc(b).localeCompare(aktywnosc(a)))
-  }, [rows, q, status, kanal, etykieta, bezZadania])
+  }, [rows, q, status, kanal, etykieta, bezZadania, opiekunF, currentUser?.id])
   // 01.12: klient założony tylko z powodu reklamacji (nowy, bez oferty) — na liście tak, w lejku i kafelkach sprzedaży nie
   const sprzedaz = useMemo(() => filtered.filter((l) => !(l.tylko_reklamacja && (l.status ?? 'nowy') === 'nowy')), [filtered])
 
@@ -297,8 +303,9 @@ export default function CrmKontaktyScreen({ currentUser, pushToast, onOpenLead, 
         },
       },
       { key: 'aktywnosc', label: 'Ostatni kontakt', sortValue: (r) => aktywnosc(r), render: (r) => <span className="crm-muted">{fmtDateTime(aktywnosc(r))}</span> },
+      { key: 'opiekun', label: 'Opiekun', sortValue: (r) => imieOpiekuna(opiekunowie, r.opiekun) ?? '', render: (r) => <span className="crm-muted">{imieOpiekuna(opiekunowie, r.opiekun) ?? '—'}</span> },
     ],
-    [onOpenLead, onOpenOferta],
+    [onOpenLead, onOpenOferta, opiekunowie],
   )
 
   const etykietyLista = [...etyk.mapa.values()].filter((e) => e.aktywna)
@@ -344,6 +351,12 @@ export default function CrmKontaktyScreen({ currentUser, pushToast, onOpenLead, 
         <select value={etykieta} onChange={(e) => setEtykieta(e.target.value)} aria-label="Etykieta">
           <option value="">Każda etykieta</option>
           {etykietyLista.map((e) => <option key={e.slug} value={e.slug}>{e.nazwa}</option>)}
+        </select>
+        <select value={opiekunF} onChange={(e) => { setOpiekunF(e.target.value); zapamietajFiltr('klienci', e.target.value) }} aria-label="Opiekun">
+          <option value="wszyscy">Opiekun: wszyscy</option>
+          <option value="moje">Moi (i bez opiekuna)</option>
+          <option value="bez">Bez opiekuna</option>
+          {opiekunowie.map((u) => <option key={u.id} value={u.id}>{u.nazwa}</option>)}
         </select>
         <label className="crm-check-inline">
           <input type="checkbox" checked={bezZadania} onChange={(e) => setBezZadania(e.target.checked)} /> bez zadania

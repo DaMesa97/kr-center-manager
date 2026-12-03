@@ -70,6 +70,8 @@ export type CrmLead = {
   wynik_at?: string | null
   /** kto oznaczył (auth.uid); null = automat */
   wynik_kto?: string | null
+  /** 03.12: osoba odpowiedzialna (auth.uid); null = bez opiekuna */
+  opiekun?: string | null
 }
 
 /** Wpis w leady.inne_kontakty po połączeniu duplikatów (brief pkt 26) */

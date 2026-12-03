@@ -561,6 +561,18 @@ export async function fetchKontakty(): Promise<Result<CrmKontaktRow[]>> {
   return { data: leads.map((l) => ({ ...l, ostatnia_oferta: byLead.get(l.id) ?? null })), error: null }
 }
 
+/** 03.12: osoby z dostępem do CRM (do wyboru opiekuna). */
+export async function fetchUzytkownicyCrm(): Promise<Result<Array<{ id: string; nazwa: string }>>> {
+  const { data, error } = await crm().rpc('uzytkownicy_crm')
+  return { data: (data ?? []) as Array<{ id: string; nazwa: string }>, error: crmErrorFrom(error) }
+}
+
+/** 03.12: opiekun klienta (null = bez opiekuna); historia zmian zapisuje się w bazie (trigger). */
+export async function ustawOpiekuna(leadId: string, opiekun: string | null): Promise<CrmError | null> {
+  const { error } = await crm().from('leady').update({ opiekun }).eq('id', leadId)
+  return crmErrorFrom(error)
+}
+
 /** Dane kontaktowe klienta (karta klienta, edycja): telefon normalizowany do +48…, 23505 = numer już jest u innego klienta. */
 export async function updateLeadDane(id: string, d: { nazwa: string; telefon: string; email: string; miejscowosc: string; profil_social?: string; zrodlo?: string | null; zrodlo_szczegol?: string; firma?: CrmFirmaPola }): Promise<CrmError | null> {
   if (d.firma && d.firma.nip.trim() && !nipPoprawny(d.firma.nip)) return { kind: 'other', message: 'NIP jest niepoprawny — 10 cyfr, sprawdź, czy nie ma literówki.' }
