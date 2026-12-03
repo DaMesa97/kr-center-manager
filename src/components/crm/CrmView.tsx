@@ -860,7 +860,7 @@ function OfertyList({ mode, onOpenOferta, onOpenLead }: { mode: CrmMode; onOpenO
         render: (r) => (
           <span className="crm-of-klient">
             <span>{r.status === 'wstrzymana' ? 'Ustalenia do sprawdzenia' : tytulOferty(r)}</span>
-            <span className="crm-muted">{r.rodzaj === 'oficjalna' ? `Z montażem${r.numer ? ` · nr ${r.numer}` : ''}` : 'Sklep'}</span>
+            <span className="crm-muted">{r.rodzaj === 'oficjalna' ? `PDF${r.numer ? ` · nr ${r.numer}` : ''}${r.z_montazem === false ? ' · bez montażu' : ''}` : 'Sklep'}</span>
           </span>
         ),
       },
@@ -1359,7 +1359,7 @@ function OfertaScreen({
             </div>
           )}
           <div className="crm-k3-head-sub">
-            {oficjalna ? `Oferta z montażem nr ${oferta.numer ?? '…'}` : 'Oferta ze sklepu'}
+            {oficjalna ? `Oferta z PDF nr ${oferta.numer ?? '…'}` : 'Oferta ze sklepu'}
             {` · wersja ${oferta.wersja} · utworzona ${fmtDateTime(oferta.created_at)}`}
             {/* sprawdzil null przy wyslano_at = wykryte automatycznie w folderze Wysłane (crm-mail-sent) */}
             {oferta.wyslano_at ? ` · wysłana ${fmtDateTime(oferta.wyslano_at)} (${oferta.sprawdzil ? names.get(oferta.sprawdzil) ?? '…' : 'wykryto automatycznie w poczcie'})` : ''}
@@ -2465,7 +2465,7 @@ function LeadScreen({
       </div>
       <div className="crm-k3-oferta-top">
         <span className="crm-muted" title={CRM_OFERTA_RODZAJ[o.rodzaj ?? 'sklep']?.title}>
-          <StatusBadge status={o.status} /> {o.rodzaj === 'oficjalna' ? `z montażem${o.numer ? ` ${o.numer}` : ''}` : 'sklep'} · v{o.wersja} · {fmtDate(o.created_at)}
+          <StatusBadge status={o.status} /> {o.rodzaj === 'oficjalna' ? `PDF${o.numer ? ` ${o.numer}` : ''}${o.z_montazem === false ? ' bez montażu' : ''}` : 'sklep'} · v{o.wersja} · {fmtDate(o.created_at)}
         </span>
         <button type="button" className="crm-link" onClick={() => onOpenOferta(o.id)}>Otwórz</button>
       </div>
@@ -3057,7 +3057,7 @@ function LeadScreen({
                 {nowaOfertaMenu && (
                   <div className="crm-menu-lista" role="menu">
                     <button type="button" role="menuitem" className="crm-menu-item" onClick={() => { setNowaOfertaMenu(false); setNotatkaEdit(true) }}>Z notatki — system dobierze i policzy</button>
-                    <button type="button" role="menuitem" className="crm-menu-item" onClick={() => { setNowaOfertaMenu(false); setOficForm(true) }}>Z montażem — PDF z konfiguracji producenta</button>
+                    <button type="button" role="menuitem" className="crm-menu-item" onClick={() => { setNowaOfertaMenu(false); setOficForm(true) }}>Z PDF — z konfiguracji producenta (z montażem albo bez)</button>
                   </div>
                 )}
               </div>

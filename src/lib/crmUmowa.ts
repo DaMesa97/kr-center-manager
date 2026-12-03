@@ -43,7 +43,7 @@ export function umowaZablokowanaPowod(oferty: OfertaDoUmowy[]): string | null {
   if (zMontazem.some((o) => policzona(o) && pozycjeBezCeny(o) > 0)) {
     return 'Oferta z montażem ma pozycje z ceną 0 zł — popraw ją („Poproś o zmianę” z cenami albo „gratis”), potem zrobisz umowę.'
   }
-  return 'Oferta z montażem jest odrzucona, wygasła albo to stara wersja. Przygotuj nową ofertę przyciskiem „Oferta z montażem” — z niej zrobisz umowę.'
+  return 'Oferta z montażem jest odrzucona, wygasła albo to stara wersja. Przygotuj nową ofertę z PDF z zaznaczonym montażem — z niej zrobisz umowę.'
 }
 
 export function umowyKlienta<T extends Pick<CrmDokument, 'rodzaj' | 'status'>>(dokumenty: T[]): T[] {

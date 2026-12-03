@@ -227,9 +227,9 @@ export default function CrmDokumentForm({ rodzaj, lead, ofertyDoUmowy, umowy, is
         <>
           <div className="crm-pf-grid">
             <label className="crm-pf-field crm-pf-field--wide">
-              <span className="crm-pf-label">Oferta oficjalna z montażem *</span>
+              <span className="crm-pf-label">Oferta z PDF (z montażem) *</span>
               {ofertyDoUmowy.length === 0 ? (
-                <span className="crm-muted">Brak policzonej oferty oficjalnej z montażem — najpierw „Oferta z montażem”.</span>
+                <span className="crm-muted">Brak policzonej oferty z PDF z montażem — najpierw „Nowa oferta → Z PDF” z zaznaczonym montażem.</span>
               ) : (
                 <select value={ofertaId} onChange={(e) => setOfertaId(e.target.value)} disabled={busy || Boolean(istniejacy)}>
                   {ofertyDoUmowy.map((o) => <option key={o.id} value={o.id}>nr {o.numer ?? '…'} v{o.wersja} · {fmtPln(o.brutto)} brutto{o.status === 'zaakceptowana' ? ' · PRZYJĘTA' : ''}{o.streszczenie ? ` · ${o.streszczenie}` : ''}</option>)}

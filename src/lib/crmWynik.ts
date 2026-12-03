@@ -191,7 +191,7 @@ export function tytulOferty(o: { nazwa?: string | null; produkt?: string | null;
   if (p) return p
   const s = o.streszczenie?.replace(/\s+/g, ' ').trim()
   if (s) return s.length > 60 ? `${s.slice(0, 59).trimEnd()}…` : s
-  return o.rodzaj === 'oficjalna' ? `Oferta z montażem${o.numer ? ` nr ${o.numer}` : ''}` : 'Oferta ze sklepu'
+  return o.rodzaj === 'oficjalna' ? `Oferta z PDF${o.numer ? ` nr ${o.numer}` : ''}` : 'Oferta ze sklepu'
 }
 
 /**

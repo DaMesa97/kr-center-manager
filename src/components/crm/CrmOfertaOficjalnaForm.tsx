@@ -145,7 +145,7 @@ export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCr
       pushToast(`Nie udało się zlecić oferty: ${res.error.message}`, 'error')
       return
     }
-    pushToast('Zlecono ofertę z montażem — system przepisuje pozycje i robi PDF (ok. pół minuty)', 'success')
+    pushToast('Zlecono ofertę z PDF — system przepisuje pozycje i robi PDF (ok. pół minuty)', 'success')
     onCreated(res.data)
   }
 
@@ -156,7 +156,7 @@ export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCr
     <section className="crm-box crm-pf crm-ofic-form" onPaste={onPaste}>
       <div className="crm-screen-head">
         <div className="crm-screen-title">
-          <h4>Oferta z montażem (PDF) · {klient}</h4>
+          <h4>Oferta z PDF · {klient}</h4>
           <div className="crm-screen-sub">Ceny i stawkę VAT przepisujemy z konfiguracji producenta, usługi wpisujesz sam. Dane o obiekcie są opcjonalne — służą do kontroli, czy stawka z pliku ma sens.</div>
         </div>
       </div>
