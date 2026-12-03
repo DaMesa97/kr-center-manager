@@ -25,6 +25,11 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie',
     body: (
       <>
+        <h4>Wersja 1.1.29: CRM — „Nie realizujemy”</h4>
+        <ul>
+          <li><b>„Nie realizujemy”</b> w „Do zrobienia”: przy zadaniu z ofertą (Otwórz ofertę / Sprawdź ustalenia / system liczy) osobny przycisk, a przy „Zapytaj o decyzję” i „Dopytaj” — w panelu „Zrobione” opcja „Nie realizujemy…”. Wpisujesz krótko dlaczego (np. niewykonalny wymiar) — zadanie znika, otwarte oferty klienta dostają „Odrzucona”, klient trafia do „Przegrany” z powodem „nie realizujemy” (w statystykach osobno od rezygnacji klienta). Ten sam powód jest też w formularzu „Przegrany” na karcie klienta.</li>
+          <li><b>„Zamówił” zamyka zadania sprzedażowe</b>: „Zapytaj o decyzję” i „Sprawdź i wyślij ofertę” znikają przy zamówieniu (także z Baselinkera); pomiar, montaż, reklamacja i „Dopytaj” zostają. Automat nie ustawia już „Zapytaj o decyzję” klientom „Zamówił” / „Przegrany”.</li>
+        </ul>
         <h4>Wersja 1.1.28: Reklamacje — „Utwórz zamówienie w BL”</h4>
         <ul>
           <li><b>W sprawie reklamacji przycisk „Utwórz zamówienie w BL”</b>: wpisz numer zamówienia pierwotnego z Baselinkera i kliknij „Wczytaj” (starsze zamówienia program sam dociągnie z BL), zaznacz pozycje do wysłania albo dopisz „inną pozycję” (część, element), ewentualnie krótką uwagę — „Utwórz w BL”.</li>

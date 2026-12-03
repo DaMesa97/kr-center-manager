@@ -459,6 +459,25 @@ function ZadaniaScreen({
 
   // brief pkt 20: „Zrobione” pyta, co dalej — v3 (27.11): pytanie rozwija się pod wierszem, a nie nad listą (scroll gubił miejsce)
   const [zrobioneDla, setZrobioneDla] = useState<CrmZadanieRow | null>(null)
+  // 03.12 (#173, Magda): „Nie realizujemy” — oferta niewykonalna / nie przystępujemy; formularz pod wierszem
+  const [nieRealDla, setNieRealDla] = useState<CrmZadanieRow | null>(null)
+  const otworzNieRealizujemy = (r: CrmZadanieRow) => {
+    setZrobioneDla(null)
+    setNieRealDla((cur) => (cur?.id === r.id ? null : r))
+  }
+  const confirmNieRealizujemy = async (notatka: string) => {
+    if (!nieRealDla) return
+    const r = nieRealDla
+    setBusy(r.id)
+    const err = await oznaczWynik(r.id, 'przegrany', { powod: 'nie_realizujemy', notatka, ofertaId: r.oferta?.id ?? null })
+    setBusy(null)
+    if (err) { pushToast(`Nie udało się zamknąć: ${err.message}`, 'error'); return }
+    pushToast(`${leadName(r)}: nie realizujemy — zadanie i oferty zamknięte`, 'success')
+    setNieRealDla(null)
+    await load(true)
+  }
+  /** zadania sprzedażowe, przy których można odpuścić klienta */
+  const nieRealMozna = (r: CrmZadanieRow) => r.nastepna_akcja === 'przygotuj_oferte' || r.nastepna_akcja === 'follow_up' || r.nastepna_akcja === 'dopytaj'
   const handleZrobione = (lead: CrmZadanieRow) => {
     if (!currentUser) return
     setZrobioneDla((cur) => (cur?.id === lead.id ? null : lead))
@@ -493,15 +512,20 @@ function ZadaniaScreen({
         Zadzwoń
       </button>
     ) : null
+    const nieReal = (
+      <button type="button" className="btn btn-sm btn-secondary" disabled={busy === r.id} aria-expanded={nieRealDla?.id === r.id} onClick={() => otworzNieRealizujemy(r)} title="Oferta niewykonalna albo nie przystępujemy — zamknie zadanie i oferty, klient trafi do „Przegrany” (nie realizujemy)">
+        Nie realizujemy
+      </button>
+    )
     if (r.nastepna_akcja === 'przygotuj_oferte') {
       if (r.oferta?.status === 'przelicz') {
-        return { a1: <span className="crm-dz-liczy" title={r.oferta.liczenie_od ? `liczy się od ${fmtTime(r.oferta.liczenie_od)}` : 'czeka na przeliczenie'}>system liczy ofertę…</span>, a2: null }
+        return { a1: <span className="crm-dz-liczy" title={r.oferta.liczenie_od ? `liczy się od ${fmtTime(r.oferta.liczenie_od)}` : 'czeka na przeliczenie'}>system liczy ofertę…</span>, a2: nieReal }
       }
       if (r.oferta?.status === 'wstrzymana') {
-        return { a1: <button type="button" className="btn btn-sm btn-primary" onClick={() => onOpenOferta(r.oferta!.id)} title="Ustalenia z rozmowy / maila czekają na Twoją akceptację — dopiero wtedy system policzy ofertę">Sprawdź ustalenia</button>, a2: null }
+        return { a1: <button type="button" className="btn btn-sm btn-primary" onClick={() => onOpenOferta(r.oferta!.id)} title="Ustalenia z rozmowy / maila czekają na Twoją akceptację — dopiero wtedy system policzy ofertę">Sprawdź ustalenia</button>, a2: nieReal }
       }
       if (r.oferta) {
-        return { a1: <button type="button" className="btn btn-sm btn-primary" onClick={() => onOpenOferta(r.oferta!.id)}>Otwórz ofertę</button>, a2: null }
+        return { a1: <button type="button" className="btn btn-sm btn-primary" onClick={() => onOpenOferta(r.oferta!.id)}>Otwórz ofertę</button>, a2: nieReal }
       }
       return { a1: <button type="button" className="btn btn-sm btn-secondary" onClick={() => onOpenLead(r.id)} title="Brak aktywnej oferty — zobacz klienta">Zobacz klienta</button>, a2: zrobione() }
     }
@@ -630,7 +654,13 @@ function ZadaniaScreen({
                     {ak.notka && <div className="crm-dz-notka">{ak.notka}</div>}
                     {zrobioneDla?.id === r.id && (
                       <div className="crm-dz-dalej">
-                        <CrmZadanieDialog key={r.id} klient={leadName(r)} biezaceZadanie={r.nastepna_akcja} busy={busy === r.id} onConfirm={confirmZrobione} onCancel={() => setZrobioneDla(null)} />
+                        <CrmZadanieDialog key={r.id} klient={leadName(r)} biezaceZadanie={r.nastepna_akcja} busy={busy === r.id} onConfirm={confirmZrobione} onCancel={() => setZrobioneDla(null)}
+                          onNieRealizujemy={nieRealMozna(r) ? () => otworzNieRealizujemy(r) : undefined} />
+                      </div>
+                    )}
+                    {nieRealDla?.id === r.id && (
+                      <div className="crm-dz-dalej">
+                        <NieRealizujemyForm key={r.id} klient={leadName(r)} oferta={!!r.oferta} busy={busy === r.id} onConfirm={(n) => void confirmNieRealizujemy(n)} onCancel={() => setNieRealDla(null)} />
                       </div>
                     )}
                   </article>
@@ -663,6 +693,29 @@ function ZadaniaScreen({
         </section>
       )}
     </div>
+  )
+}
+
+/** 03.12 (#173): „Nie realizujemy” — powód (obowiązkowy) i potwierdzenie; zapis: oznacz_wynik przegrany / nie_realizujemy. */
+function NieRealizujemyForm({ klient, oferta, busy, onConfirm, onCancel }: { klient: string; oferta: boolean; busy: boolean; onConfirm: (notatka: string) => void; onCancel: () => void }) {
+  const [notatka, setNotatka] = useState('')
+  const [brak, setBrak] = useState(false)
+  const zapisz = () => { if (!notatka.trim()) { setBrak(true); return } onConfirm(notatka.trim()) }
+  return (
+    <section className="crm-box crm-wynik-form" aria-label="Nie realizujemy">
+      <h4>Nie realizujemy — {klient}</h4>
+      <label className="crm-pf-field crm-wynik-notatka">
+        <span className="crm-pf-label">Dlaczego? (krótko)</span>
+        <input type="text" value={notatka} autoFocus disabled={busy} maxLength={300} placeholder="np. niewykonalny wymiar, nie robimy takich drzwi, za mała ilość"
+          onChange={(e) => { setNotatka(e.target.value); setBrak(false) }} onKeyDown={(e) => { if (e.key === 'Enter') zapisz() }} />
+      </label>
+      <p className="crm-muted">Zadanie zniknie z „Do zrobienia”{oferta ? ', oferty klienta dostaną status „Odrzucona”' : ''}, a klient trafi do „Przegrany” z powodem „nie realizujemy” (osobno od rezygnacji klienta w statystykach). Wróci po kliknięciu „Przywróć do gry” albo gdy sam się odezwie.</p>
+      <div className="crm-mail-actions">
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={zapisz}>{busy ? <Spinner inline size={14} /> : null} Zamknij — nie realizujemy</button>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={onCancel}>Anuluj</button>
+        {brak && <span className="crm-text-bad">Wpisz krótko, dlaczego nie realizujemy.</span>}
+      </div>
+    </section>
   )
 }
 

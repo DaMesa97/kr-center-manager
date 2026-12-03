@@ -34,6 +34,8 @@ type Props = {
   onCancel: () => void
   /** #150: edycja istniejącego zadania — wartości startowe; zapis bez zdarzenia „zrobione”. `termin` = obecny nastepny_krok (RRRR-MM-DD) */
   edycja?: { akcja: string; zaDni: number; opis: string; termin?: string | null }
+  /** 03.12 (#173): „Nie realizujemy…” — zamyka klienta po naszej stronie (formularz w miejscu wywołującego) */
+  onNieRealizujemy?: () => void
 }
 
 const OPCJE: Array<{ akcja: string | null; label: string; hint: string }> = [
@@ -45,7 +47,7 @@ const OPCJE: Array<{ akcja: string | null; label: string; hint: string }> = [
   { akcja: 'montaz', label: 'Montaż', hint: 'Umówiony montaż — termin = dzień montażu' },
 ]
 
-export default function CrmZadanieDialog({ klient, biezaceZadanie, busy, onConfirm, onCancel, edycja }: Props) {
+export default function CrmZadanieDialog({ klient, biezaceZadanie, busy, onConfirm, onCancel, edycja, onNieRealizujemy }: Props) {
   const dodaj = biezaceZadanie == null
   const [akcja, setAkcja] = useState<string | null>(edycja ? edycja.akcja : 'follow_up')
   const [zaDni, setZaDni] = useState<number>(edycja ? edycja.zaDni : CRM_FOLLOW_UP_DAYS)
@@ -122,6 +124,11 @@ export default function CrmZadanieDialog({ klient, biezaceZadanie, busy, onConfi
           {busy ? <Spinner inline size={14} /> : null} {edycja ? 'Zapisz zmiany' : dodaj ? 'Dodaj zadanie' : 'Zapisz'}
         </button>
         <button type="button" className="btn btn-sm btn-secondary" disabled={busy} onClick={onCancel}>Anuluj</button>
+        {onNieRealizujemy && (
+          <button type="button" className="btn btn-sm btn-secondary crm-dz-nierealizujemy" disabled={busy} onClick={onNieRealizujemy} title="Oferta niewykonalna albo nie przystępujemy — klient trafi do „Przegrany” z powodem „nie realizujemy”">
+            Nie realizujemy…
+          </button>
+        )}
       </div>
     </section>
   )

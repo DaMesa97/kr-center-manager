@@ -9,6 +9,8 @@ export const CRM_WYNIK_POWOD: Record<string, string> = {
   konkurencja: 'wybrał konkurencję',
   brak_kontaktu: 'brak kontaktu',
   rezygnacja: 'rezygnacja z zakupu',
+  /** 03.12 (#173): decyzja po naszej stronie — oferta niewykonalna / nie przystępujemy */
+  nie_realizujemy: 'nie realizujemy',
   inne: 'inne',
 }
 

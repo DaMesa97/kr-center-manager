@@ -31,14 +31,14 @@ export default function WynikPrzegranyForm({ busy, hint, onConfirm, onCancel }: 
           disabled={busy}
           onClick={() => {
             // serwer (brief pkt 31): powód obowiązkowy, przy „inne” także notatka
-            if (!powod || (powod === 'inne' && !notatka.trim())) { setBrak(true); return }
+            if (!powod || ((powod === 'inne' || powod === 'nie_realizujemy') && !notatka.trim())) { setBrak(true); return }
             onConfirm(powod, notatka)
           }}
         >
           {busy ? <Spinner inline size={14} /> : null} Oznacz jako przegrany
         </button>
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={onCancel}>Anuluj</button>
-        {brak && <span className="crm-text-bad">{!powod ? 'Wybierz powód.' : 'Przy „inne” wpisz krótko, co się stało.'}</span>}
+        {brak && <span className="crm-text-bad">{!powod ? 'Wybierz powód.' : powod === 'nie_realizujemy' ? 'Wpisz krótko, dlaczego nie realizujemy.' : 'Przy „inne” wpisz krótko, co się stało.'}</span>}
       </div>
     </section>
   )
