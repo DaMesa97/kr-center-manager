@@ -696,6 +696,56 @@ function ZadaniaScreen({
   )
 }
 
+/** 03.12 (Tymek: „na karcie oferty brakuje historii korespondencji i rozmów z klientem … trzeba przeskakiwać między kartami”):
+ *  maile (z treścią) i rozmowy klienta na karcie oferty; ładowane przy pierwszym rozwinięciu. */
+function KorespondencjaKlienta({ leadId, onOpenMail }: { leadId: string; onOpenMail?: (id: string) => void }) {
+  const [otwarte, setOtwarte] = useState(true)
+  const [tab, setTab] = useState<'maile' | 'rozmowy'>('maile')
+  const [maile, setMaile] = useState<CrmMail[] | null>(null)
+  const [rozmowy, setRozmowy] = useState<CrmRozmowa[] | null>(null)
+  useEffect(() => {
+    if (!otwarte || maile) return
+    let zywy = true
+    void Promise.all([fetchMaileLeada(leadId, { zTrescia: true }), fetchRozmowy(leadId)]).then(([m, r]) => {
+      if (!zywy) return
+      setMaile(m.data)
+      setRozmowy(r.data)
+    })
+    return () => { zywy = false }
+  }, [leadId, otwarte, maile])
+  return (
+    <section className="crm-karta crm-o2-kor">
+      <div className="crm-karta-head">
+        <h3>Korespondencja z klientem</h3>
+        <div className="crm-seg" role="tablist" aria-label="Maile i rozmowy">
+          <button type="button" role="tab" aria-selected={tab === 'maile'} className={`crm-seg-btn${tab === 'maile' ? ' crm-seg-btn--on' : ''}`} onClick={() => { setTab('maile'); setOtwarte(true) }}>
+            Maile{maile ? ` (${maile.length})` : ''}
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'rozmowy'} className={`crm-seg-btn${tab === 'rozmowy' ? ' crm-seg-btn--on' : ''}`} onClick={() => { setTab('rozmowy'); setOtwarte(true) }}>
+            Rozmowy{rozmowy ? ` (${rozmowy.length})` : ''}
+          </button>
+          <button type="button" className="crm-link" onClick={() => setOtwarte((v) => !v)}>{otwarte ? 'zwiń' : 'rozwiń'}</button>
+        </div>
+      </div>
+      {otwarte && (maile == null ? <Spinner /> : tab === 'maile'
+        ? (maile.length ? <CrmKorespondencja maile={maile} onOpenMail={onOpenMail ?? (() => {})} /> : <p className="crm-muted">Brak maili z tym klientem.</p>)
+        : (rozmowy && rozmowy.length ? (
+          <ul className="crm-calls">
+            {rozmowy.map((r) => (
+              <li key={r.id} className="crm-call">
+                <div className="crm-call-head">
+                  <span>{fmtDateTime(r.data_rozmowy ?? r.created_at)}</span>
+                  <span className="crm-muted">{r.kierunek === 'wychodzaca' ? 'dzwoniliśmy my' : 'dzwonił klient'}{r.odebrana === false ? ' · nieodebrana' : r.czas_s ? ` · ${Math.max(1, Math.round(r.czas_s / 60))} min` : ''}</span>
+                </div>
+                <p>{r.podsumowanie || <span className="crm-muted">bez podsumowania</span>}</p>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="crm-muted">Brak rozmów z tym klientem.</p>))}
+    </section>
+  )
+}
+
 /** 03.12 (#173): „Nie realizujemy” — powód (obowiązkowy) i potwierdzenie; zapis: oznacz_wynik przegrany / nie_realizujemy. */
 function NieRealizujemyForm({ klient, oferta, busy, onConfirm, onCancel }: { klient: string; oferta: boolean; busy: boolean; onConfirm: (notatka: string) => void; onCancel: () => void }) {
   const [notatka, setNotatka] = useState('')
@@ -872,6 +922,7 @@ function OfertaScreen({
   onOpenLead,
   onOpenOferta,
   onZastapOferte,
+  onOpenMail,
 }: {
   id: string
   mode: CrmMode
@@ -880,6 +931,8 @@ function OfertaScreen({
   onBack: () => void
   onOpenLead: (id: string) => void
   onOpenOferta: (id: string) => void
+  /** 03.12: korespondencja klienta na karcie oferty — klik w mail */
+  onOpenMail?: (id: string) => void
   /** przejście na nową wersję BEZ dokładania ekranu do historii („Wróć” nie wraca do starej) */
   onZastapOferte: (id: string) => void
 }) {
@@ -1615,6 +1668,9 @@ function OfertaScreen({
           </div>
         </div>
       </details>
+
+      {/* 03.12 (Tymek): maile i rozmowy z klientem na karcie oferty — bez przeskakiwania na kartę klienta przy pisaniu maila */}
+      {oferta.lead_id && <KorespondencjaKlienta leadId={oferta.lead_id} onOpenMail={onOpenMail} />}
 
       {/* 5. HISTORIA — tylko tryb pełny (właściciel ocenia, gdzie system się myli) */}
       {mode === 'pelny' && (
@@ -3225,7 +3281,7 @@ export default function CrmView({ currentUser, pushToast, mode = 'pelny', onOpen
       case 'ustawienia':
         return mode === 'pelny' ? <CrmUstawieniaScreen currentUser={currentUser} pushToast={pushToast} onOpenOferta={openOferta} onOpenLead={openLead} /> : null
       case 'oferta':
-        return <OfertaScreen id={s.id} mode={mode} currentUser={currentUser} pushToast={pushToast} onBack={back} onOpenLead={openLead} onOpenOferta={openOferta} onZastapOferte={zastapOferte} />
+        return <OfertaScreen id={s.id} mode={mode} currentUser={currentUser} pushToast={pushToast} onBack={back} onOpenLead={openLead} onOpenOferta={openOferta} onZastapOferte={zastapOferte} onOpenMail={openMail} />
       case 'lead':
         return <LeadScreen id={s.id} mode={mode} currentUser={currentUser} pushToast={pushToast} onBack={back} onDeleted={() => goTop('kontakty')} onOpenOferta={openOferta} onOpenMail={openMail} onOpenLead={openLead} onOpenReklamacja={openReklamacja} />
     }
