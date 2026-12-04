@@ -78,6 +78,15 @@ async function testZapisu(t: string, b: { akcja?: string; drive?: string; id?: s
     const r = await g(t, `${item}/workbook/worksheets/${encodeURIComponent(b.tabela ?? '')}/range(address='A1')`, { method: 'PATCH', body: JSON.stringify({ values: [['test zapisu']] }) })
     return { plik: nazwa, arkusz: b.tabela, status: r.status, blad: blad(r.json) }
   }
+  if (b.akcja === 'ochrona_test') {
+    // na arkuszu bez ochrony: załóż ochronę bez hasła → zdejmij → załóż (czy API umie przełączać ochronę bez hasła)
+    const wp = `${item}/workbook/worksheets/${encodeURIComponent(b.tabela ?? '')}/protection`
+    const p1 = await g(t, `${wp}/protect`, { method: 'POST', body: JSON.stringify({ options: { allowFormatCells: false } }) })
+    const s1 = await g(t, wp)
+    const u1 = await g(t, `${wp}/unprotect`, { method: 'POST' })
+    const s2 = await g(t, wp)
+    return { arkusz: b.tabela, zalozenie: p1.status < 300 ? 'ok' : blad(p1.json), po_zalozeniu: s1.json.protected, zdjecie: u1.status < 300 ? 'ok' : blad(u1.json), po_zdjeciu: s2.json.protected }
+  }
   // arkusze zamówień mają ochronę arkusza: zdejmij (opcjonalnie hasłem), dopisz, załóż z tymi samymi opcjami
   const ark = await g(t, `${tab}/worksheet?$select=name`)
   const wsPath = `${item}/workbook/worksheets/${encodeURIComponent(String(ark.json.name ?? ''))}/protection`
@@ -89,7 +98,7 @@ async function testZapisu(t: string, b: { akcja?: string; drive?: string; id?: s
   if (pr.json.protected) {
     const u = await g(t, `${wsPath}/unprotect`, { method: 'POST', body: JSON.stringify({ password: haslo }) })
     zdjeta = u.status < 300 ? 'tak' : blad(u.json)
-    if (u.status >= 300) return { plik: nazwa, arkusz: ark.json.name, ochrona: zdjeta }
+    if (u.status >= 300) return { plik: nazwa, arkusz: ark.json.name, ochrona: zdjeta, haslo_z_sekretu: !b.haslo && !!Deno.env.get('EXCEL_HASLO_ARKUSZY'), dlugosc_hasla: haslo.length }
   }
   const add = await g(t, `${tab}/rows/add`, { method: 'POST', body: JSON.stringify({ values: [b.wiersz ?? []] }) })
   let zalozona: unknown = 'nie trzeba'
@@ -106,7 +115,7 @@ Deno.serve(async (req) => {
   try { rola = JSON.parse(atob((req.headers.get('authorization') ?? '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).role ?? '' } catch { /* zły token */ }
   if (rola !== 'service_role') return odp(401, { error: 'Brak uprawnień' })
   const body = await req.json().catch(() => ({})) as { akcja?: string; region?: string; q?: string; drive?: string; id?: string; nazwa?: string; tabela?: string; wiersz?: unknown[]; haslo?: string }
-  if (body.akcja === 'kopia' || body.akcja === 'lista' || body.akcja === 'nazwa' || body.akcja === 'naglowki' || body.akcja === 'dodaj_test' || body.akcja === 'ochrona' || body.akcja === 'komorka_test') {
+  if (body.akcja === 'kopia' || body.akcja === 'lista' || body.akcja === 'nazwa' || body.akcja === 'naglowki' || body.akcja === 'dodaj_test' || body.akcja === 'ochrona' || body.akcja === 'komorka_test' || body.akcja === 'ochrona_test') {
     try { return odp(200, await testZapisu(await token(), body)) } catch (e) { return odp(200, { error: e instanceof Error ? e.message : String(e) }) }
   }
   if (body.akcja !== 'test') return odp(400, { error: 'Nieznana akcja' })
