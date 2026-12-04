@@ -1,9 +1,8 @@
 // Zapis zamówienia z bota do skoroszytów przez Microsoft Graph (zamiast UiPath + makra) — 04–05.12.2026.
 // Wołane z orders-intake (po utworzeniu zlecenia w programie) oraz z excel-graph (podgląd / test na kopiach „TEST …”).
-// Przełącznik: integration_settings.excel_bot_zapis = lista kategorii oddzielona przecinkami (np. „Bastion,ST”); pusto = UiPath jak dotąd.
-// Zasada: najpierw odczyt i sprawdzenie WSZYSTKICH tabel (numery, liczba kolumn), dopiero potem zapis. Gdy nic nie zapisano
-// (walidacja, błąd odczytu) → orders-intake zwraca excel = 'uipath' i Make woła UiPath jak wcześniej. Gdy zapisano choć jeden
-// wiersz → 'program' (bez dubla od UiPath), a błąd reszty idzie do logu excel_bot_zapisy (status 'czesciowo').
+// Przełącznik: integration_settings.excel_bot_zapis = lista kategorii oddzielona przecinkami (np. „Bastion,ST”); pusto = nikt nie wpisuje.
+// Zasada: najpierw odczyt i sprawdzenie WSZYSTKICH tabel (numery, liczba kolumn), dopiero potem zapis. Od 05.12 bez UiPath:
+// awaria (nic nie zapisano) → kolejka excel_bot_kolejka i ponowienie co 15 min; walidacja albo zapis częściowy → Weryfikacja.
 // Stanów magazynowych z makr NIE odtwarzamy (05.12: magazyn przechodzi do programu, pliki magazynowe w Excelu nieużywane).
 import { g, blad, token } from './graph.ts'
 import { wierszBastion, dzisSerial, nastepnyNumer, type Payload } from './bot.ts'
@@ -93,7 +92,7 @@ export function planuj(kategoria: string, p: Payload): Plan {
       webhook: () => null, // makro Disting dla BOT webhooka praktycznie nie wysyła (1 z 35 w 30 dni) — nie zmieniamy zachowania
     }
   }
-  throw new Walidacja(`Kategoria ${kategoria}: zapis przez program jeszcze nieobsługiwany (zostaje UiPath)`)
+  throw new Walidacja(`Kategoria ${kategoria}: zapis przez program jeszcze nieobsługiwany (zlecenie do Weryfikacji)`)
 }
 
 export async function wlaczoneKategorie(sb: Sb): Promise<string[]> {
@@ -247,7 +246,7 @@ export async function zapiszBota(sb: Sb, p: Payload, opt: { tryb: 'podglad' | 't
   }
 }
 
-// Czy program wpisał coś do Excela (wtedy Make NIE woła UiPath — inaczej byłby dubel)
+// Czy program wpisał coś do Excela (choć jeden wiersz — wtedy nie ponawiamy, żeby nie było dubla)
 export const programWpisal = (w: WynikZapisu) => w.ok || (w.zapisane?.length ?? 0) > 0
 
 // Po zapisie do oryginałów: numer arkusza w zleceniach (baza + noga ST Titana) + webhook jak z makra (Make 1119694)
@@ -279,4 +278,64 @@ export async function poZapisie(sb: Sb, p: Payload, orderId: number | undefined,
   if (url.startsWith('https://hook.') && w.webhook) {
     await fetch(url, { method: 'POST', body: w.webhook }).catch((e) => console.error('excel-bot webhook:', e))
   }
+}
+
+// ── 05.12.2026: bez UiPath. Awaria Excela/Graph → kolejka (ponowienie co 15 min, cron excel_bot_ponow → orders-intake
+// akcja 'ponow_excel'), odrzucenie z walidacji makra albo zapis częściowy → zlecenie do Weryfikacji z powodem. ──
+const PONOW_CO_MIN = 15, PONOW_MAX = 12
+
+export async function doWeryfikacji(sb: Sb, orderId: number, tekst: string): Promise<void> {
+  const { data } = await sb.from('orders').select('extra_fields').eq('id', orderId).maybeSingle()
+  const ef = (data?.extra_fields ?? {}) as Record<string, unknown>
+  const warnings = Array.isArray(ef.warnings) ? (ef.warnings as unknown[]).map(String) : []
+  if (!warnings.includes(tekst)) warnings.push(tekst)
+  await sb.from('orders').update({ extra_fields: { ...ef, needs_review: true, warnings } }).eq('id', orderId)
+}
+
+export type PoZapisie = 'program' | 'czesciowo' | 'kolejka' | 'odrzucone' | 'poddane'
+
+export async function poZapisieLubBledzie(sb: Sb, p: Payload, orderId: number, w: WynikZapisu, proba = 1): Promise<PoZapisie> {
+  const kat = String(p.category ?? '')
+  const teraz = new Date().toISOString()
+  const kolejka = (pola: Record<string, unknown>) =>
+    sb.from('excel_bot_kolejka').upsert({ order_id: orderId, payload: p, proby: proba, updated_at: teraz, ...pola }, { onConflict: 'order_id' }).then(() => null, (e: unknown) => console.error('excel-bot kolejka:', e))
+  if (programWpisal(w)) {
+    await poZapisie(sb, p, orderId, w).catch((e) => console.error('excel-bot poZapisie:', e))
+    if (proba > 1) await kolejka({ status: 'ok', ostatni_blad: null })
+    if (w.ok) return 'program'
+    const wpisane = (w.zapisane ?? []).map((z) => `${z.plik} / ${z.tabela} nr ${z.nr}`).join(', ')
+    await doWeryfikacji(sb, orderId, `Excel (${kat}): wpisano tylko ${wpisane}, reszta nie weszła: ${w.blad ?? 'nieznany błąd'}`)
+    return 'czesciowo'
+  }
+  const bladTxt = w.blad ?? 'nieznany błąd'
+  if (bladTxt.startsWith('Walidacja: ')) {
+    await doWeryfikacji(sb, orderId, `Nie wpisano do Excela (${kat}): ${bladTxt.slice('Walidacja: '.length)}`)
+    await kolejka({ status: 'odrzucone', ostatni_blad: bladTxt })
+    return 'odrzucone'
+  }
+  if (proba >= PONOW_MAX) {
+    await doWeryfikacji(sb, orderId, `Nie wpisano do Excela (${kat}) po ${PONOW_MAX} próbach: ${bladTxt}`)
+    await kolejka({ status: 'poddane', ostatni_blad: bladTxt })
+    return 'poddane'
+  }
+  await kolejka({ status: 'czeka', ostatni_blad: bladTxt, nastepna_proba: new Date(Date.now() + PONOW_CO_MIN * 60_000).toISOString() })
+  return 'kolejka'
+}
+
+// Cron co 15 min: ponowienie zapisów, które nie weszły z powodu awarii (maks. 10 na raz)
+export async function ponowKolejke(sb: Sb): Promise<{ id: number; order_id: number; wynik: string }[]> {
+  const { data } = await sb.from('excel_bot_kolejka').select('id, order_id, payload, proby')
+    .eq('status', 'czeka').lte('nastepna_proba', new Date().toISOString()).order('nastepna_proba').limit(10)
+  const wyniki: { id: number; order_id: number; wynik: string }[] = []
+  for (const r of (data ?? []) as { id: number; order_id: number; payload: Payload; proby: number }[]) {
+    const { data: o } = await sb.from('orders').select('id, extra_fields').eq('id', r.order_id).maybeSingle()
+    if (!o || (o.extra_fields as Record<string, unknown> | null)?.excel_zapis) {
+      await sb.from('excel_bot_kolejka').update({ status: 'ok', updated_at: new Date().toISOString(), ostatni_blad: o ? 'już w Excelu' : 'zlecenie usunięte' }).eq('id', r.id)
+      wyniki.push({ id: r.id, order_id: r.order_id, wynik: 'pominiete' })
+      continue
+    }
+    const w = await zapiszBota(sb, r.payload, { tryb: 'zapis', orderId: r.order_id })
+    wyniki.push({ id: r.id, order_id: r.order_id, wynik: await poZapisieLubBledzie(sb, r.payload, r.order_id, w, r.proby + 1) })
+  }
+  return wyniki
 }

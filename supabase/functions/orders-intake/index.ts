@@ -1,6 +1,6 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.43.0'
-import { zapiszBota, poZapisie, wlaczoneKategorie, programWpisal } from '../excel-graph/zapis.ts'
+import { zapiszBota, wlaczoneKategorie, poZapisieLubBledzie, ponowKolejke } from '../excel-graph/zapis.ts'
 
 // Helper: bezpieczny JSON parse
 const safeJsonParse = (text: string): unknown => {
@@ -254,6 +254,22 @@ serve(async (req) => {
     return jsonResponse({ error: 'Method not allowed' }, 405)
   }
 
+  // 05.12.2026: cron excel_bot_ponow (co 15 min) — ponowienie zapisów do Excela po awarii. Autoryzacja kluczem wewnętrznym
+  // (vault crm_oferta_key, jak funkcje CRM), nie kluczem API integracji; bez wpisu w api_logs.
+  const kluczWew = req.headers.get('x-internal-key')
+  if (kluczWew) {
+    const sbUrl = Deno.env.get('SUPABASE_URL')!, sbKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+    const { data: oczekiwany } = await createClient(sbUrl, sbKey, { db: { schema: 'crm' } }).rpc('klucz_wewnetrzny')
+    if (!oczekiwany || kluczWew !== oczekiwany) return jsonResponse({ error: 'Unauthorized' }, 401)
+    const b = safeJsonParse(await req.text()) as Record<string, unknown> | null
+    if (b?.akcja !== 'ponow_excel') return jsonResponse({ error: 'Nieznana akcja' }, 400)
+    try {
+      return jsonResponse({ ok: true, ponowione: await ponowKolejke(createClient(sbUrl, sbKey)) }, 200)
+    } catch (e) {
+      return jsonResponse({ ok: false, blad: e instanceof Error ? e.message : String(e) }, 500)
+    }
+  }
+
   // Pobierz API key z header
   const apiKey = req.headers.get('x-api-key') || req.headers.get('X-API-Key')
   if (!apiKey) {
@@ -358,19 +374,20 @@ serve(async (req) => {
       await reserveStock(supabase, Number(result.order_id))
     }
 
-    // 3c) 04.12.2026: wiersz w skoroszycie „Zamówienia *.xlsm” wpisuje program (Microsoft Graph) zamiast UiPath + makra —
-    // tylko dla kategorii z integration_settings.excel_bot_zapis. Make (6060012) woła UiPath tylko, gdy excel ≠ 'program',
-    // więc przy wyłączonym przełączniku albo błędzie zapisu wszystko działa jak wcześniej.
-    let excel: { tryb: 'program' | 'uipath'; nr?: number; blad?: string } = { tryb: 'uipath' }
+    // 3c) wiersz w skoroszycie „Zamówienia *.xlsm” wpisuje program (Microsoft Graph) — od 05.12.2026 bez UiPath.
+    // excel: 'program' (wpisane), 'kolejka' (awaria Excela — cron ponowi co 15 min), 'odrzucone' / 'czesciowo' / 'poddane'
+    // (zlecenie w Weryfikacji z powodem), 'wylaczone' (kategoria poza integration_settings.excel_bot_zapis — nikt nie wpisuje).
+    let excel: { tryb: string; nr?: number; blad?: string } = { tryb: 'wylaczone' }
     if (result?.order_id) {
+      const orderId = Number(result.order_id)
       try {
         if ((await wlaczoneKategorie(supabase)).includes(String(body.category ?? ''))) {
-          const w = await zapiszBota(supabase, body, { tryb: 'zapis', orderId: Number(result.order_id) })
-          excel = programWpisal(w) ? { tryb: 'program', nr: w.nr, blad: w.blad } : { tryb: 'uipath', blad: w.blad }
-          if (programWpisal(w)) await poZapisie(supabase, body, Number(result.order_id), w).catch((e) => console.error('excel-bot poZapisie:', e))
+          const w = await zapiszBota(supabase, body, { tryb: 'zapis', orderId })
+          excel = { tryb: await poZapisieLubBledzie(supabase, body, orderId, w), nr: w.nr, blad: w.blad }
         }
       } catch (e) {
-        excel = { tryb: 'uipath', blad: e instanceof Error ? e.message : String(e) }
+        excel = { tryb: 'blad', blad: e instanceof Error ? e.message : String(e) }
+        console.error('excel-bot 3c:', e)
       }
     }
 
