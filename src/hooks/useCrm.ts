@@ -688,6 +688,73 @@ export async function zlecOferteOficjalna(leadId: string, f: OfertaOficjalnaForm
   return { data: (data as string | null) ?? null, error: crmErrorFrom(error) }
 }
 
+// ---- Nowe liczenie ofert (04.12.2026, na razie test superadmina): tabela pozycji + pytania, funkcja crm-oferta-tabela ----
+// Oferta ma crm.oferty.liczenie (jsonb) i nigdy nie dostaje statusu 'przelicz' — stary crm-oferta-pdf jej nie rusza.
+// Logika pytań/sum/rabatu: supabase/functions/crm-oferta-tabela/logika.ts (ten sam plik liczy w funkcji i na ekranie).
+export const CRM_EDGE_TABELA = 'crm-oferta-tabela'
+
+/** Upload plików + rpc zlec_oferte_tabela (status robocza, liczenie.stan = czyta) + start odczytu w tle. */
+export async function zlecOferteTabela(leadId: string, f: OfertaOficjalnaForm): Promise<Result<string | null>> {
+  const pliki = f.konfiguracja_pliki.slice(0, KONFIGURACJA_MAX_PLIKOW)
+  const sciezki: string[] = []
+  const stamp = Date.now()
+  for (let i = 0; i < pliki.length; i++) {
+    const file = pliki[i]
+    const ext = (file.name.split('.').pop() || 'pdf').toLowerCase().replace(/[^a-z0-9]/g, '') || 'pdf'
+    const sciezka = `${leadId}/konfiguracja-${stamp}-${i}.${ext}`
+    const up = await supabase.storage.from(CRM_DOKUMENTY_BUCKET).upload(sciezka, file, { contentType: file.type || undefined, upsert: false })
+    if (up.error) {
+      if (sciezki.length) await supabase.storage.from(CRM_DOKUMENTY_BUCKET).remove(sciezki)
+      return { data: null, error: { kind: 'other', message: `Nie udało się wgrać pliku „${file.name}”: ${up.error.message}` } }
+    }
+    sciezki.push(sciezka)
+  }
+  const tekst = f.konfiguracja_tekst.trim() || null
+  const sklep = f.sklep_tekst.trim() || null
+  if (!sciezki.length && !tekst && !sklep) return { data: null, error: { kind: 'other', message: 'Dodaj plik z konfiguratora, wklej treść konfiguracji albo produkty ze sklepu.' } }
+  const m2 = parsePowierzchnia(f.powierzchnia_m2)
+  if (m2 != null && Number.isNaN(m2)) {
+    if (sciezki.length) await supabase.storage.from(CRM_DOKUMENTY_BUCKET).remove(sciezki)
+    return { data: null, error: { kind: 'other', message: `Nie rozumiem powierzchni „${f.powierzchnia_m2.trim()}” — wpisz samą liczbę m², np. 150 albo 82,5.` } }
+  }
+  const { data, error } = await crm().rpc('zlec_oferte_tabela', {
+    p_lead_id: leadId,
+    p_konfiguracja_pliki: sciezki,
+    p_konfiguracja_tekst: tekst,
+    p_uslugi: f.uslugi.filter((u) => u.nazwa.trim()).map((u) => ({ nazwa: u.nazwa.trim(), netto: Number(u.netto) || 0, zrodlo: 'recznie' })),
+    p_z_montazem: f.z_montazem,
+    p_lokal_mieszkalny: f.lokal_mieszkalny,
+    p_rodzaj_lokalu: f.rodzaj_lokalu || null,
+    p_powierzchnia_m2: m2,
+    p_producent: f.producent.trim() || null,
+    p_sklep_tekst: sklep,
+    p_tryb: 'pdf',
+  })
+  if (error) return { data: null, error: crmErrorFrom(error) }
+  const id = (data as string | null) ?? null
+  // odczyt rusza w tle; błąd startu nie kasuje oferty — ekran pokaże „Czytaj ponownie”
+  if (id) await ofertaTabelaAkcja(id, 'odczytaj')
+  return { data: id, error: null }
+}
+
+/** crm-oferta-tabela: 'odczytaj' (AI → tabela) albo 'generuj' (tabela → PDF + mail). Odpowiedź od razu, praca w tle (ekran słucha realtime). */
+export async function ofertaTabelaAkcja(ofertaId: string, akcja: 'odczytaj' | 'generuj'): Promise<CrmError | null> {
+  try {
+    const { data, error } = await supabase.functions.invoke<{ ok?: boolean; error?: string }>(CRM_EDGE_TABELA, { body: { akcja, oferta_id: ofertaId } })
+    if (error) return { kind: 'other', message: await fnErrorMessage(error, 'Funkcja crm-oferta-tabela nie odpowiada') }
+    if (!data?.ok) return { kind: 'other', message: data?.error || 'Funkcja crm-oferta-tabela nie przyjęła zlecenia' }
+    return null
+  } catch (e) {
+    return { kind: 'other', message: e instanceof Error ? e.message : 'Błąd funkcji crm-oferta-tabela' }
+  }
+}
+
+/** Zapis edycji tabeli (pozycje, usługi, liczenie: VAT, rabat, zakres) wprost w crm.oferty (RLS oferty_crm_all). */
+export async function zapiszTabeleOferty(ofertaId: string, patch: Record<string, unknown>): Promise<CrmError | null> {
+  const { error } = await crm().from('oferty').update(patch).eq('id', ofertaId)
+  return crmErrorFrom(error)
+}
+
 /** Link do pobrania dokumentu z prywatnego bucketu crm-dokumenty (PDF oferty, plik konfiguracji), ważny 10 min. */
 export async function signedUrlDokument(sciezka: string): Promise<Result<string | null>> {
   const { data, error } = await supabase.storage.from(CRM_DOKUMENTY_BUCKET).createSignedUrl(sciezka, 600)

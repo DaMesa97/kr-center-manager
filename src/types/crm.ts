@@ -309,6 +309,8 @@ export type CrmOferta = {
   /** oferta z notatki handlowca (brief pkt 15, klient z salonu): treść notatki; rozmowa_id i mail_id puste */
   notatka?: string | null
   // ---- oferta oficjalna z montażem, PDF (brief pkt 21) ----
+  /** 04.12: nowe liczenie (tabela pozycji + pytania, crm-oferta-tabela); null = stary przepływ. Kształt: Liczenie w supabase/functions/crm-oferta-tabela/logika.ts */
+  liczenie?: unknown
   /** 'sklep' (link do koszyka, dotychczasowe) | 'oficjalna' (PDF, załącznik do umowy) */
   rodzaj?: 'sklep' | 'oficjalna' | string | null
   /** RRRR/MM/NNN z crm.liczniki; ten sam numer dla wszystkich wersji */

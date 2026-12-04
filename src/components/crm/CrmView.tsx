@@ -59,6 +59,7 @@ import {
   fetchZdarzenia,
   markOfertaWyslana,
   requestOfertaPrzelicz,
+  zapiszTabeleOferty,
   retryOfertaPrzelicz,
   zlecOferteWstrzymana,
   polaczLeady,
@@ -104,6 +105,7 @@ function dozwoloneStatusyDokumentu(d: { status: string; rodzaj: string }): strin
   return wszystkie.filter((k) => k !== d.status)
 }
 import { openExternalUrl } from '../../hooks/useAluOrders'
+import { isSuperadminRole } from '../../lib/permissions'
 import CrmTelefon from './CrmTelefon'
 import DataTable, { type DataTableColumn } from '../DataTable'
 import Spinner from '../Spinner'
@@ -129,6 +131,8 @@ import { ileOdm } from '../../utils/odmiana'
 import { KROKI_OFERTY, brakCenOferty, brakCenOpis, brakDoboruOferty, krokOferty, prosbyOferty, pytaniaOferty, stanOferty, tekstOdpowiedzi, ustaleniaLista, wersjeOferty } from '../../lib/crmOferta'
 import CrmZadanieDialog from './CrmZadanieDialog'
 import CrmOfertaOficjalnaForm from './CrmOfertaOficjalnaForm'
+import CrmOfertaTabela from './CrmOfertaTabela'
+import { liczenieZ } from '../../../supabase/functions/crm-oferta-tabela/logika.ts'
 import CrmDokumentForm, { type DokumentRodzaj } from './CrmDokumentForm'
 import { PROTOKOL_ZABLOKOWANY, moznaOdstapicOdUmowy, ofertyDoUmowy as wybierzOfertyDoUmowy, powodOdstapienia, umowaZablokowanaPowod, umowyKlienta } from '../../lib/crmUmowa'
 import CrmPolaczPanel from './CrmPolaczPanel'
@@ -1140,6 +1144,18 @@ function OfertaScreen({
       </div>
     )
   }
+  // 04.12: nowe liczenie (tabela pozycji + pytania) — do wygenerowania PDF własny ekran; potem zwykły ekran oferty
+  const liczenieT = oferta.liczenie ? liczenieZ(oferta.liczenie) : null
+  if (liczenieT && liczenieT.stan !== 'gotowa') {
+    return <CrmOfertaTabela oferta={oferta} klient={leadName(oferta.lead)} pushToast={pushToast} onBack={onBack} onOpenLead={onOpenLead} />
+  }
+  const handleWrocDoTabeli = async () => {
+    if (!liczenieT) return
+    if (!(await appConfirm('Wrócić do tabeli pozycji? Po zmianach zrobisz PDF i mail od nowa (ten sam numer i wersja, dopóki oferta nie jest wysłana).', { title: 'Edytuj tabelę', confirmLabel: 'Tak, do tabeli' }))) return
+    const err = await zapiszTabeleOferty(oferta.id, { liczenie: { ...liczenieT, stan: 'tabela' }, status: 'robocza' })
+    if (err) { pushToast(`Nie udało się: ${err.message}`, 'error'); return }
+    void load(true)
+  }
 
   const sprawdz = asStrings(oferta.sprawdz)
   const zalozenia = asStrings(oferta.zalozenia)
@@ -1443,7 +1459,16 @@ function OfertaScreen({
       <div className="crm-k2-main crm-o2-main">
 
       {/* POPROŚ O ZMIANĘ (v3, 27.11): jedno pole na wszystko — cena, pozycje, ustalenia, treść maila — i pod nim każda prośba z odpowiedzią systemu */}
-      {!wstrzymana && !brakDoboru && krok !== 'stara' && (
+      {liczenieT && (
+        <section className="crm-k3-prosby" aria-label="Zmiana oferty">
+          <h4>Zmiana oferty</h4>
+          <p className="crm-muted crm-k3-prosby-opis">Oferta z nowego liczenia (test): zmiany robisz w tabeli pozycji, potem PDF i mail powstają od nowa.</p>
+          <div className="crm-k3-prosby-akcje">
+            <button type="button" className="btn btn-primary" disabled={saving || ['wyslana', 'zaakceptowana', 'odrzucona'].includes(oferta.status)} onClick={() => void handleWrocDoTabeli()}>Wróć do tabeli</button>
+          </div>
+        </section>
+      )}
+      {!liczenieT && !wstrzymana && !brakDoboru && krok !== 'stara' && (
         <section className="crm-k3-prosby" aria-label="Poproś o zmianę">
           <h4>Poproś o zmianę</h4>
           <p className="crm-muted crm-k3-prosby-opis">
@@ -2834,12 +2859,14 @@ function LeadScreen({
           leadId={lead.id}
           klient={leadName(lead)}
           pushToast={pushToast}
-          onCreated={() => {
+          onCreated={(ofertaId, nowe) => {
             setOficForm(false)
             setZleconoAt(Date.now())
-            void load(true)
+            if (nowe && ofertaId) onOpenOferta(ofertaId)
+            else void load(true)
           }}
           onCancel={() => setOficForm(false)}
+          pozwolNoweLiczenie={isSuperadminRole(currentUser?.role)}
         />
       )}
 

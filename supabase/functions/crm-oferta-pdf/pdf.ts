@@ -19,6 +19,8 @@ export type DaneOferty = {
   handlowiec: { imie: string; tel: string; email: string }
   pozycje: Pozycja[]; uslugi: Usluga[]
   sumy: { towar: number; uslugi: number; razem: number }
+  /** 04.12 (nowe liczenie): rabat jedną linijką w sumach; razem = już po rabacie. Brak = układ jak dotąd. */
+  rabat?: { etykieta: string; kwota: number } | null
   vat: WynikVat
   zakres: string | null
   uwagi: string[]
@@ -196,10 +198,11 @@ export async function generujPdf(d: DaneOferty, cz: Czcionki): Promise<Uint8Arra
     txR(kw, bx + boxW - px(9), b, 8.6, R)
     y -= h
   }
-  if (d.uslugi.length) {
+  if (d.uslugi.length || d.rabat) {
     sumaWiersz('Towar netto', `${fmt(d.sumy.towar)} zł`)
-    sumaWiersz('Usługi netto', `${fmt(d.sumy.uslugi)} zł`)
+    if (d.uslugi.length) sumaWiersz('Usługi netto', `${fmt(d.sumy.uslugi)} zł`)
   }
+  if (d.rabat && d.rabat.kwota > 0) sumaWiersz(d.rabat.etykieta, `-${fmt(d.rabat.kwota)} zł`)
   sumaWiersz('Wartość netto', `${fmt(d.sumy.razem)} zł`)
   if (d.vat.stawka === '8% / 23%') {
     sumaWiersz(`VAT 8% (od ${fmt(d.vat.podstawa8)} zł)`, `${fmt(d.vat.vat8)} zł`)

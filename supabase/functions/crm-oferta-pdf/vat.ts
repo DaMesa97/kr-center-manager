@@ -31,7 +31,7 @@ export const STAWKA_8 = 0.08
 export const zaokr = (x: number) => Math.round((x + Number.EPSILON) * 100) / 100
 
 /** Pozycje z odczytu AI → pozycje oferty z netto (przepisane, nie liczone). Zwraca też uwagi do sprawdzenia. */
-export function normalizujPozycje(z: PozycjaZPliku[], cenyWPliku: string, stawkaZPliku: StawkaZPliku = null): { pozycje: Pozycja[]; uwagi: string[] } {
+export function normalizujPozycje(z: PozycjaZPliku[], _cenyWPliku: string, stawkaZPliku: StawkaZPliku = null): { pozycje: Pozycja[]; uwagi: string[] } {
   const uwagi: string[] = []
   const pozycje: Pozycja[] = []
   const stawka = stawkaZPliku === 8 ? STAWKA_8 : STAWKA_23

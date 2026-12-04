@@ -12,6 +12,7 @@ import type { ToastVariant } from '../../types'
 import { CRM_PRODUCENCI, CRM_RODZAJ_LOKALU, CRM_USLUGI_PODPOWIEDZI, CRM_ZAKRES_PODPOWIEDZI } from '../../types/crm'
 import {
   zlecOferteOficjalna,
+  zlecOferteTabela,
   KONFIGURACJA_MAX_PLIKOW,
   KONFIGURACJA_MAX_MB_RAZEM,
   type OfertaOficjalnaForm,
@@ -22,9 +23,11 @@ type Props = {
   leadId: string
   klient: string
   pushToast: (message: string, variant: ToastVariant) => void
-  /** id nowej oferty (status przelicz) */
-  onCreated: (ofertaId: string | null) => void
+  /** id nowej oferty (status przelicz); nowe = nowe liczenie (tabela pozycji, otwieramy ofertę od razu) */
+  onCreated: (ofertaId: string | null, nowe?: boolean) => void
   onCancel: () => void
+  /** 04.12: przełącznik „Nowe liczenie (test)” — na razie tylko superadmin */
+  pozwolNoweLiczenie?: boolean
 }
 
 // crm-oferta-pdf v9 czyta PDF, PNG, JPG, WEBP, GIF
@@ -46,9 +49,10 @@ const empty = (): OfertaOficjalnaForm => ({
 
 const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(1)
 
-export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCreated, onCancel }: Props) {
+export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCreated, onCancel, pozwolNoweLiczenie = false }: Props) {
   const [f, setF] = useState<OfertaOficjalnaForm>(empty)
   const [busy, setBusy] = useState(false)
+  const [nowe, setNowe] = useState(false)
   // miniatury obrazków (object URL per plik); zwalniane przy usuwaniu i odmontowaniu
   const [thumbs, setThumbs] = useState<Map<File, string>>(new Map())
   const thumbsRef = useRef(thumbs)
@@ -139,6 +143,17 @@ export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCr
     }
     // stawka VAT jest źródłem prawdy z konfiguracji producenta (crm-oferta-pdf v3); obiekt/rodzaj/m² tylko do kontroli
     setBusy(true)
+    if (nowe && pozwolNoweLiczenie) {
+      const r = await zlecOferteTabela(leadId, f)
+      setBusy(false)
+      if (r.error) {
+        pushToast(`Nie udało się zlecić oferty: ${r.error.message}`, 'error')
+        return
+      }
+      pushToast('System czyta konfigurację — za chwilę tabela pozycji do sprawdzenia', 'success')
+      onCreated(r.data, true)
+      return
+    }
     const res = await zlecOferteOficjalna(leadId, f)
     setBusy(false)
     if (res.error) {
@@ -232,11 +247,11 @@ export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCr
 
       <h5>3. Zakres i obiekt <span className="crm-muted">(obiekt opcjonalnie)</span></h5>
       <div className="crm-pf-grid">
-        <label className="crm-pf-field crm-pf-field--wide">
+        {!(nowe && pozwolNoweLiczenie) && <label className="crm-pf-field crm-pf-field--wide">
           <span className="crm-pf-label">Zakres (jedno zdanie w PDF)</span>
           <input type="text" list="crm-zakres-podp" value={f.zakres} onChange={(e) => set('zakres', e.target.value)} disabled={busy} autoComplete="off" />
           <datalist id="crm-zakres-podp">{CRM_ZAKRES_PODPOWIEDZI.map((p) => <option key={p} value={p} />)}</datalist>
-        </label>
+        </label>}
         <label className="crm-pf-field crm-pf-field--check">
           <input type="checkbox" checked={f.z_montazem} onChange={(e) => set('z_montazem', e.target.checked)} disabled={busy} />
           <span>Z montażem</span>
@@ -258,9 +273,15 @@ export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCr
         </label>
       </div>
 
+      {pozwolNoweLiczenie && (
+        <label className="crm-pf-field crm-pf-field--check">
+          <input type="checkbox" checked={nowe} onChange={(e) => setNowe(e.target.checked)} disabled={busy} />
+          <span>Nowe liczenie (test): najpierw tabela pozycji i pytania, PDF dopiero po sprawdzeniu</span>
+        </label>
+      )}
       <div className="crm-poczta-actions">
         <button type="button" className="btn btn-sm btn-primary" onClick={() => void onSave()} disabled={busy}>
-          {busy ? <Spinner inline size={14} /> : null} Zleć ofertę PDF
+          {busy ? <Spinner inline size={14} /> : null} {nowe && pozwolNoweLiczenie ? 'Przepisz do tabeli' : 'Zleć ofertę PDF'}
         </button>
         <button type="button" className="btn btn-sm btn-secondary" onClick={onCancel} disabled={busy}>Anuluj</button>
         {busy && f.konfiguracja_pliki.length > 1 && <span className="crm-muted">Wgrywam {f.konfiguracja_pliki.length} pliki…</span>}
