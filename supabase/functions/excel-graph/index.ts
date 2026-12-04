@@ -1,38 +1,14 @@
 // excel-graph: dostęp do skoroszytów zamówień w Office 365 przez Microsoft Graph (04.12.2026).
 // Docelowo: program → Excel (dopisywanie/naprawa wierszy) i odczyt etapów co 15 min, bez UiPath i Make.
-// Na razie tylko akcja 'test' (TYLKO ODCZYT): token aplikacji, wyszukanie plików „Zamówienia”, próba odczytu arkuszy/tabel.
+// Akcje odczytu (test, wiersze, formuly, naglowki…), zapis testowy tylko do kopii „TEST …”, akcja 'bot' = podgląd/test zapisu zamówienia z bota (bot.ts, zapis.ts).
+// Dawniej tylko akcja 'test' (TYLKO ODCZYT): token aplikacji, wyszukanie plików „Zamówienia”, próba odczytu arkuszy/tabel.
 // Sekrety: MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET (Edge Functions → Secrets). Autoryzacja: JWT z rolą service_role (verify_jwt true).
 
 const JSON_H = { 'Content-Type': 'application/json' }
 const odp = (status: number, dane: unknown) => new Response(JSON.stringify(dane, null, 2), { status, headers: JSON_H })
-const G = 'https://graph.microsoft.com/v1.0'
-
-async function token(): Promise<string> {
-  const tenant = Deno.env.get('MS_TENANT_ID') ?? ''
-  const body = new URLSearchParams({
-    client_id: Deno.env.get('MS_CLIENT_ID') ?? '',
-    client_secret: Deno.env.get('MS_CLIENT_SECRET') ?? '',
-    scope: 'https://graph.microsoft.com/.default',
-    grant_type: 'client_credentials',
-  })
-  const r = await fetch(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`, { method: 'POST', body })
-  const j = await r.json()
-  if (!r.ok) throw new Error(`token ${r.status}: ${j.error ?? ''} ${String(j.error_description ?? '').split('\r')[0]}`)
-  return j.access_token as string
-}
-
-async function g(t: string, path: string, init: RequestInit = {}): Promise<{ status: number; json: Record<string, unknown> }> {
-  const r = await fetch(path.startsWith('http') ? path : G + path, { ...init, headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json', ...(init.headers ?? {}) } })
-  const txt = await r.text()
-  let json: Record<string, unknown> = {}
-  try { json = JSON.parse(txt) } catch { json = { raw: txt.slice(0, 300) } }
-  return { status: r.status, json }
-}
-
-const blad = (j: Record<string, unknown>) => {
-  const e = j.error as { code?: string; message?: string } | undefined
-  return e ? `${e.code}: ${e.message}` : null
-}
+import { createClient } from 'npm:@supabase/supabase-js@2'
+import { G, g, blad, token } from './graph.ts'
+import { zapiszBota } from './zapis.ts'
 
 // ZAPIS TYLKO do plików, których nazwa zaczyna się od „TEST ” (test 04.12; produkcja dopiero po akceptacji Tymka)
 async function testZapisu(t: string, b: { akcja?: string; drive?: string; id?: string; nazwa?: string; tabela?: string; wiersz?: unknown[]; haslo?: string; indeks?: number }) {
@@ -55,6 +31,11 @@ async function testZapisu(t: string, b: { akcja?: string; drive?: string; id?: s
     const r = await fetch(`${G}${item}/copy`, { method: 'POST', headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nowa }) })
     return { kopia: r.status, z: nazwa, nazwa: nowa, monitor: r.headers.get('location') ? 'tak' : 'nie' }
   }
+  if (b.akcja === 'pobierz_link') {
+    // TYLKO ODCZYT: krótkotrwały link do pobrania pliku (np. odczyt kodu makr z vbaProject.bin)
+    const m = await g(t, item)   // downloadUrl nie przychodzi przy $select
+    return { plik: nazwa, rozmiar: m.json.size, url: m.json['@microsoft.graph.downloadUrl'] ?? blad(m.json) }
+  }
   const tab = `${item}/workbook/tables/${encodeURIComponent(b.tabela ?? '')}`
   if (b.akcja === 'naglowki') {
     const h = await g(t, `${tab}/headerRowRange?$select=values`)
@@ -63,6 +44,23 @@ async function testZapisu(t: string, b: { akcja?: string; drive?: string; id?: s
     const ost = ile ? await g(t, `${tab}/rows/itemAt(index=${ile - 1})`) : null
     const pierwszy = ile ? await g(t, `${tab}/rows/itemAt(index=0)`) : null
     return { plik: nazwa, tabela: b.tabela, naglowki: (h.json.values as unknown[][] | undefined)?.[0] ?? blad(h.json), wierszy: ile || blad(n.json), zakres: n.json.address ?? null, pierwszy: (pierwszy?.json.values as unknown[][] | undefined)?.[0] ?? null, ostatni: (ost?.json.values as unknown[][] | undefined)?.[0] ?? (ost ? blad(ost.json) : null) }
+  }
+  if (b.akcja === 'wiersze') {
+    // TYLKO ODCZYT: nagłówki + pierwsze N wierszy tabeli (nowe zlecenia są na górze)
+    const ile = Math.min(Number(b.indeks) || 200, 2000)
+    const h = await g(t, `${tab}/headerRowRange?$select=values`)
+    const r = await g(t, `${tab}/rows?$top=${ile}&$select=index,values`)
+    const wiersze = (r.json.value as { values: unknown[][] }[] | undefined)?.map((x) => x.values[0])
+    return { plik: nazwa, tabela: b.tabela, naglowki: (h.json.values as unknown[][] | undefined)?.[0] ?? blad(h.json), wiersze: wiersze ?? blad(r.json) }
+  }
+  if (b.akcja === 'formuly') {
+    // TYLKO ODCZYT: formuły (R1C1) dwóch pierwszych wierszy tabeli — które kolumny liczy Excel
+    const out = []
+    for (const i of [0, 1]) {
+      const r = await g(t, `${tab}/rows/itemAt(index=${i})/range?$select=formulasR1C1`)
+      out.push((r.json.formulasR1C1 as unknown[][] | undefined)?.[0] ?? blad(r.json))
+    }
+    return { plik: nazwa, tabela: b.tabela, formuly: out }
   }
   if (b.akcja === 'nazwa') {
     const nowa = String(b.nazwa ?? '')
@@ -155,8 +153,15 @@ Deno.serve(async (req) => {
   try { rola = JSON.parse(atob((req.headers.get('authorization') ?? '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).role ?? '' } catch { /* zły token */ }
   if (rola !== 'service_role') return odp(401, { error: 'Brak uprawnień' })
   const body = await req.json().catch(() => ({})) as { akcja?: string; region?: string; q?: string; drive?: string; id?: string; nazwa?: string; tabela?: string; wiersz?: unknown[]; haslo?: string; indeks?: number }
-  if (body.akcja === 'kopia' || body.akcja === 'gdzie' || body.akcja === 'lista' || body.akcja === 'nazwa' || body.akcja === 'naglowki' || body.akcja === 'dodaj_test' || body.akcja === 'ochrona' || body.akcja === 'komorka_test' || body.akcja === 'ochrona_test' || body.akcja === 'usun_test' || body.akcja === 'cykl_ochrony') {
+  if (body.akcja === 'kopia' || body.akcja === 'gdzie' || body.akcja === 'lista' || body.akcja === 'nazwa' || body.akcja === 'naglowki' || body.akcja === 'wiersze' || body.akcja === 'formuly' || body.akcja === 'pobierz_link' || body.akcja === 'dodaj_test' || body.akcja === 'ochrona' || body.akcja === 'komorka_test' || body.akcja === 'ochrona_test' || body.akcja === 'usun_test' || body.akcja === 'cykl_ochrony') {
     try { return odp(200, await testZapisu(await token(), body)) } catch (e) { return odp(200, { error: e instanceof Error ? e.message : String(e) }) }
+  }
+  if (body.akcja === 'bot') {
+    // zamówienie z bota → wiersz w skoroszycie: 'podglad' (bez zapisu) albo 'test' (tylko kopia „TEST …”, plikId)
+    const b2 = body as { tryb?: string; payload?: Record<string, unknown>; plikId?: string; orderId?: number }
+    if (b2.tryb !== 'podglad' && b2.tryb !== 'test') return odp(400, { error: 'tryb: podglad albo test (zapis do oryginału robi orders-intake)' })
+    const sb = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '')
+    return odp(200, await zapiszBota(sb, b2.payload ?? {}, { tryb: b2.tryb, plikId: b2.plikId, orderId: b2.orderId }))
   }
   if (body.akcja !== 'test') return odp(400, { error: 'Nieznana akcja' })
   try {

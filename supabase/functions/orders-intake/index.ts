@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.43.0'
+import { zapiszBota, poZapisie, wlaczoneKategorie } from '../excel-graph/zapis.ts'
 
 // Helper: bezpieczny JSON parse
 const safeJsonParse = (text: string): unknown => {
@@ -357,6 +358,22 @@ serve(async (req) => {
       await reserveStock(supabase, Number(result.order_id))
     }
 
+    // 3c) 04.12.2026: wiersz w skoroszycie „Zamówienia *.xlsm” wpisuje program (Microsoft Graph) zamiast UiPath + makra —
+    // tylko dla kategorii z integration_settings.excel_bot_zapis. Make (6060012) woła UiPath tylko, gdy excel ≠ 'program',
+    // więc przy wyłączonym przełączniku albo błędzie zapisu wszystko działa jak wcześniej.
+    let excel: { tryb: 'program' | 'uipath'; nr?: number; blad?: string } = { tryb: 'uipath' }
+    if (result?.order_id) {
+      try {
+        if ((await wlaczoneKategorie(supabase)).includes(String(body.category ?? ''))) {
+          const w = await zapiszBota(supabase, body, { tryb: 'zapis', orderId: Number(result.order_id) })
+          excel = w.ok ? { tryb: 'program', nr: w.nr } : { tryb: 'uipath', blad: w.blad }
+          if (w.ok) await poZapisie(supabase, body, Number(result.order_id), w).catch((e) => console.error('excel-bot poZapisie:', e))
+        }
+      } catch (e) {
+        excel = { tryb: 'uipath', blad: e instanceof Error ? e.message : String(e) }
+      }
+    }
+
     // 4) Sukces
     statusCode = 200
     responseBody = {
@@ -365,6 +382,9 @@ serve(async (req) => {
       order_number: result?.order_number,
       needs_review: result?.needs_review || false,
       warnings: result?.warnings || [],
+      excel: excel.tryb,
+      excel_nr: excel.nr ?? null,
+      excel_blad: excel.blad ?? null,
     }
 
     return jsonResponse(responseBody, statusCode)
