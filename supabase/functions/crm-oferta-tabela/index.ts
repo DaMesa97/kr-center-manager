@@ -1,8 +1,8 @@
 // crm-oferta-tabela: NOWE LICZENIE OFERT (04.12.2026), rodzaje „Konfiguracja PDF” (liczenie.tryb 'pdf') i „Cennik (rozpiska)”
 // ('cennik': rozpiska.ts → elementy bez cen → ceny z crm.cennik_pozycje KR Center / DRE, brak = pytanie). Działa obok crm-oferta-pdf,
-// Rodzaj „Sklep (rozpiska)” ('sklep', sklep.ts): rozpiska → produkty sklepu z opcjami (silnik ../crm-oferta: kandydaci, dobór, naprawa,
-// kalkulator) → tabela z cenami sklepu (brutto/1,23), dostawa kurierem; przy 'generuj' koszyk z linkiem + kupon PD- za rabat %, pozycje
-// spoza sklepu jako Dopłata #48122. CRM_BEZ_LINKU=1 wyłącza tworzenie koszyka.
+// Rodzaj „Sklep (rozpiska)” ('sklep'): dobór i koszyk w osobnej funkcji crm-oferta-sklep (sklepFn): rozpiska → produkty sklepu z opcjami
+// (silnik ../crm-oferta) → tabela z cenami sklepu (brutto/1,23), dostawa kurierem; przy 'generuj' koszyk z linkiem + kupon PD- za rabat %,
+// pozycje spoza sklepu jako Dopłata #48122. CRM_BEZ_LINKU=1 wyłącza tworzenie koszyka.
 // Działa obok crm-oferta-pdf, niczego w nim nie zmienia: oferta nowego przepływu ma crm.oferty.liczenie (jsonb) i nigdy nie dostaje statusu 'przelicz'.
 //
 // Wejścia (POST JSON, JWT użytkownika z dostępem do CRM albo x-internal-key):
@@ -27,8 +27,18 @@ import { bezCeny, doPdf, liczenieZ, opisSum, przeliczPozycje, pytania, zakresZda
   type Propozycja, type PropozycjaUslugi, type Zmiana, dobierzZdjecia, podpisZdjecia, producenciZdjec, type ZdjecieModelu,
   grupyCennika, pozycjeZRozpiski, type RodzajDrzwi } from './logika.ts'
 import { SCHEMA_ROZPISKA, promptRozpiski, type Rozpiska } from './rozpiska.ts'
-import { analizaRozpiski, doborSklepu, wierszZeSklepu, wierszDoplaty, kwotaDoplaty, koszykOferty, zaladujListe, KURIER_BRUTTO, VAT_SKLEPU,
-  type WynikKoszykaOferty } from './sklep.ts'
+// rodzaj „Sklep”: dobór i koszyk liczy osobna funkcja crm-oferta-sklep (silnik ../crm-oferta się tu nie mieścił) — wołana przez sklepFn
+const VAT_SKLEPU = 1.23
+/** Dostawa kurierem z oferty sklepowej (jak crm-oferta: poza koszykiem, kwota brutto). */
+const KURIER_BRUTTO = Number(Deno.env.get('CRM_KOSZT_KURIERA') ?? '300')
+type WynikKoszykaOferty = {
+  link: string | null; wazny_do: Date | null; zgodny: boolean | null; suma_koszyka: number | null
+  kupon: { kod: string; procent: number; kwota: number } | null; sprawdz: string[]
+}
+type DoborSklepu =
+  | { ok: true; streszczenie: string; dostawa: 'kurier' | 'odbior_osobisty' | 'nie_podano'; brakuje: string[]; pozycje: PozycjaT[]; doplaty: PozycjaT[]
+      uwagi: string[]; domyslne: string[]; poza_wycena: string; rabat_procent: number }
+  | { ok: false; powod: string; pytania: string[]; streszczenie: string }
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined
 
@@ -169,6 +179,24 @@ async function autoryzuj(req: Request, db: SupabaseClient): Promise<{ userId: st
   return null
 }
 
+/** Wywołanie crm-oferta-sklep (x-internal-key). Odpowiedź strumieniem: spacje podtrzymujące połączenie, na końcu JSON. */
+async function sklepFn<T>(db: SupabaseClient, akcja: 'dobierz' | 'koszyk', dane: Record<string, unknown>, zuzycie: Zuzycie[]): Promise<T> {
+  if (!kluczWewnetrzny) {
+    const { data } = await db.rpc('klucz_wewnetrzny')
+    kluczWewnetrzny = typeof data === 'string' ? data : null
+  }
+  if (!kluczWewnetrzny) throw new Error('Brak klucza wewnętrznego CRM — nie da się wywołać crm-oferta-sklep')
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/crm-oferta-sklep`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-internal-key': kluczWewnetrzny }, body: JSON.stringify({ akcja, ...dane }),
+  })
+  const t = await r.text()
+  let j: Record<string, unknown>
+  try { j = JSON.parse(t) } catch { throw new Error(`crm-oferta-sklep (${akcja}) ${r.status}: ${t.trim().slice(0, 300)}`) }
+  if (Array.isArray(j.zuzycie)) zuzycie.push(...(j.zuzycie as Zuzycie[]))
+  if (!r.ok || j.error) throw new Error(`Sklep (${akcja}): ${String(j.error ?? r.status)}`)
+  return j as T
+}
+
 const daneT = (o: Oferta) => ({
   pozycje: (Array.isArray(o.pozycje) ? o.pozycje : []) as PozycjaT[],
   uslugi: (Array.isArray(o.uslugi) ? o.uslugi : []) as UslugaT[],
@@ -233,20 +261,16 @@ async function odczytaj(db: SupabaseClient, o: Oferta, l0: Liczenie, userId: str
     if (sklepowa) {
       // rodzaj „Sklep”: rozpiska → dane do doboru → produkty sklepu z opcjami (silnik crm-oferta) → ceny z kalkulatora sklepu
       if (!czesci.length) throw new Error('Wklej rozpiskę albo dodaj jej skan')
-      const an = await analizaRozpiski(czesci.join('\n\n'), dokumenty, lead, zuzycie)
-      streszczenie = an.streszczenie
-      dostawaSklepu = an.dostawa
-      const d = await doborSklepu(db, an.analiza, zuzycie)
+      const kl = lead ? { nazwa: lead.nazwa ?? null, email: lead.email ?? null, telefon: lead.telefon ?? null, miejscowosc: lead.miejscowosc ?? null } : null
+      const d = await sklepFn<DoborSklepu>(db, 'dobierz', { rozpiska: czesci.join('\n\n'), dokumenty, lead: kl }, zuzycie)
+      streszczenie = d.streszczenie
       if (!d.ok) throw new Error(`Nie dobrano produktów ze sklepu: ${d.powod}${d.pytania.length ? ` Do ustalenia: ${d.pytania.join(' ')}` : ''}`)
-      pozycje = d.pozycje.map((p, i) => wierszZeSklepu(p, i + 1))
-      for (const dp of d.dobor.doplaty ?? []) {
-        const k = kwotaDoplaty(dp.kwota)
-        if (k > 0) pozycje.push(wierszDoplaty(k, String(dp.powod ?? '').trim(), pozycje.length + 1))
-      }
-      l.uwagi.push(...d.uwagi, ...an.analiza.brakuje.map((b) => `Brakuje w rozpisce: ${b}`))
-      if (d.dobor.domyslne?.length) l.uwagi.push(...d.dobor.domyslne.map((x) => `Przyjęto domyślnie: ${x}`))
-      if (d.dobor.poza_wycena?.trim()) l.uwagi.push(`Poza wyceną: ${d.dobor.poza_wycena.trim()}`)
-      const rb = Number(d.dobor.rabat_procent) || 0
+      dostawaSklepu = d.dostawa
+      pozycje = [...d.pozycje, ...d.doplaty]
+      l.uwagi.push(...d.uwagi, ...d.brakuje.map((b) => `Brakuje w rozpisce: ${b}`))
+      if (d.domyslne.length) l.uwagi.push(...d.domyslne.map((x) => `Przyjęto domyślnie: ${x}`))
+      if (d.poza_wycena) l.uwagi.push(`Poza wyceną: ${d.poza_wycena}`)
+      const rb = Number(d.rabat_procent) || 0
       if (rb > 0 && rb <= 50) l.rabat = { ...l.rabat, procent: rb, na: 'towar' }
       // ceny sklepu są brutto z VAT 23%, oferta bez montażu
       l.vat = '23%'; l.vat_zrodlo = 'plik'
@@ -381,10 +405,11 @@ async function generuj(db: SupabaseClient, o: Oferta, l: Liczenie, u: Record<str
     if (l.tryb === 'sklep') {
       const proc = Number(l.rabat.procent) || 0
       const rabatKoszyka = proc > 0 && proc <= 50 ? Math.round(proc * 100) / 100 : 0
-      koszyk = await koszykOferty(db, dane.pozycje, {
-        ofertaId: o.id, wersja: o.wersja, rabatProcent: rabatKoszyka, bezLinku: BEZ_LINKU,
+      const k = await sklepFn<Omit<WynikKoszykaOferty, 'wazny_do'> & { wazny_do: string | null }>(db, 'koszyk', {
+        pozycje: dane.pozycje, ofertaId: o.id, wersja: o.wersja, rabatProcent: rabatKoszyka, bezLinku: BEZ_LINKU,
         staryKupon: !o.wyslano_at && o.kupon && /^PD-/i.test(o.kupon) ? o.kupon : null,
-      })
+      }, zuzycie)
+      koszyk = { ...k, sprawdz: Array.isArray(k.sprawdz) ? k.sprawdz : [], wazny_do: k.wazny_do ? new Date(k.wazny_do) : null }
       if (proc > 50) koszyk.sprawdz.push(`Rabat ${proc}% jest tylko w PDF — kupon w koszyku najwyżej 50%.`)
       if (rabatKoszyka && l.rabat.na === 'wszystko' && dane.uslugi.some((u) => u.netto > 0)) koszyk.sprawdz.push('Rabat w PDF obejmuje też usługi (dostawę), a kupon w koszyku tylko towar — kwoty w koszyku i PDF różnią się o rabat od usług.')
     }
@@ -556,7 +581,6 @@ async function policzZmiane(db: SupabaseClient, o: Oferta, l0: Liczenie, tekst: 
       // „Sklep”: zmieniona / nowa pozycja musi mieć produkt sklepu z wyborami (inaczej koszyk dostałby ją jako dopłatę) — dobór od nowa
       // dla tej jednej pozycji; sama zmiana ilości zostawia produkt; kwota podana wprost w wiadomości = dopłata w koszyku.
       const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
-      let lista: Awaited<ReturnType<typeof zaladujListe>> | undefined
       for (const p of propozycje) {
         if (p.akcja === 'usun' || !p.po.length) continue
         const x = p.po[0]
@@ -571,11 +595,9 @@ async function policzZmiane(db: SupabaseClient, o: Oferta, l0: Liczenie, tekst: 
           przed ? `Poprzednio: ${przed.nazwa}${przed.opis ? ` — ${przed.opis}` : ''}${przed.sklep ? ` (ID produktu: ${przed.sklep.product_id})` : ''}.` : '',
           `Zmiana: ${p.opis}.`, `Wiadomość handlowca: ${tekst}`].filter(Boolean).join('\n')
         try {
-          lista ??= await zaladujListe(db)
-          const an = await analizaRozpiski(opis, [], null, zuzycie)
-          const d = await doborSklepu(db, an.analiza, zuzycie, lista)
+          const d = await sklepFn<DoborSklepu>(db, 'dobierz', { rozpiska: opis }, zuzycie)
           if (d.ok && d.pozycje.length) {
-            p.po = d.pozycje.map((q, i) => wierszZeSklepu(q, i + 1))
+            p.po = d.pozycje.map((q, i) => ({ ...q, lp: i + 1 }))
             p.cena = 'sklep'
             uwagi.push(...d.uwagi.map((u) => `${p.opis}: ${u}`))
           } else {

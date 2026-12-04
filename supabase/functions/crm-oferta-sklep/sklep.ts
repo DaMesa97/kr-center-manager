@@ -1,3 +1,4 @@
+// Funkcja crm-oferta-sklep (osobna, bo crm-oferta-tabela z silnikiem sklepu nie mieściła się w jednym wdrożeniu przez konektor).
 // Rodzaj „Sklep” nowego liczenia ofert (04.12.2026): rozpiska → produkty sklepu podrzwi.pl z opcjami Barn2 → tabela (krok 2 jak
 // w pozostałych rodzajach) → przy PDF: koszyk ze skonfigurowanymi produktami, dopłata #48122 za to, czego nie ma w polach produktu,
 // rabat % jednorazowym kuponem w koszyku. Silnik doboru i ceny ten sam co w starej ofercie sklepowej (../crm-oferta: kandydaci, prompt
@@ -12,7 +13,7 @@ import { Dane, policz, opisOpcji, wybierzPoNazwach, bazaNazwy, num, pola as pola
 import { utworzLink, utworzKupon, zastosujKupon, usunKuponJesliNieuzyty, type KluczWoo } from '../crm-oferta/koszyk.ts'
 import { SCHEMA_DOBOR, SCHEMA_NAPRAWA, promptDoboru, promptNaprawy, kandydaci, SLOWNIK, DOPLATA_PID,
   type Analiza, type Dobor, type Naprawa } from '../crm-oferta/prompty.ts'
-import { przeliczPozycje, type PozycjaT, type SklepPozycji } from './logika.ts'
+import { przeliczPozycje, type PozycjaT, type SklepPozycji } from '../crm-oferta-tabela/logika.ts'
 
 export const VAT_SKLEPU = 1.23
 const zaokr = (x: number) => Math.round(x * 100) / 100
