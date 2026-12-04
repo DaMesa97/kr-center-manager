@@ -693,8 +693,9 @@ export async function zlecOferteOficjalna(leadId: string, f: OfertaOficjalnaForm
 // Logika pytań/sum/rabatu: supabase/functions/crm-oferta-tabela/logika.ts (ten sam plik liczy w funkcji i na ekranie).
 export const CRM_EDGE_TABELA = 'crm-oferta-tabela'
 
-/** Upload plików + rpc zlec_oferte_tabela (status robocza, liczenie.stan = czyta) + start odczytu w tle. */
-export async function zlecOferteTabela(leadId: string, f: OfertaOficjalnaForm): Promise<Result<string | null>> {
+/** Upload plików + rpc zlec_oferte_tabela (status robocza, liczenie.stan = czyta) + start odczytu w tle.
+ *  tryb 'cennik': pliki = skan/zdjęcie rozpiski, tekst = rozpiska (mail klienta / wiadomość handlowca), ceny z cennika producenta. */
+export async function zlecOferteTabela(leadId: string, f: OfertaOficjalnaForm, tryb: 'pdf' | 'cennik' = 'pdf'): Promise<Result<string | null>> {
   const pliki = f.konfiguracja_pliki.slice(0, KONFIGURACJA_MAX_PLIKOW)
   const sciezki: string[] = []
   const stamp = Date.now()
@@ -728,7 +729,7 @@ export async function zlecOferteTabela(leadId: string, f: OfertaOficjalnaForm): 
     p_powierzchnia_m2: m2,
     p_producent: f.producent.trim() || null,
     p_sklep_tekst: sklep,
-    p_tryb: 'pdf',
+    p_tryb: tryb,
   })
   if (error) return { data: null, error: crmErrorFrom(error) }
   const id = (data as string | null) ?? null

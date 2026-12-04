@@ -58,27 +58,41 @@ function linia(w: WierszCennika): string {
   ].filter(Boolean).join(' | ')
 }
 
-/** Producent oferty → czy mamy jego cennik. Na razie tylko KR Center (DRE później). */
-export function producentZCennikiem(producent: string | null | undefined): string | null {
+/** Producent oferty → czy mamy jego cennik. Stary przepływ: tylko KR Center; nowe liczenie (04.12) także DRE (`zDre`). */
+export function producentZCennikiem(producent: string | null | undefined, zDre = false): string | null {
   const p = String(producent ?? '').trim()
   if (!p) return 'KR Center'
-  if (/^kr\b|kr[\s-]?center/i.test(p)) return 'KR Center'
+  if (/^kr\b|kr[\s-]?center|bastion/i.test(p)) return 'KR Center'
+  if (zDre && /\bdre\b/i.test(p)) return 'DRE'
   return null
 }
 
+/** 04.12 (nowe liczenie): wszystkie źródła producenta, nie tylko aktywne (aktywne = to, co bierze stary crm-oferta-pdf);
+ *  `grupy` zawęża źródła (np. KR: wewnetrzne / zewnetrzne-* / bastion), żeby nie wysyłać AI zbędnych wierszy; DRE w nowym liczeniu. */
+export type OpcjeCennika = { wszystkieZrodla?: boolean; grupy?: string[] | null; zDre?: boolean }
+
 export async function wycenaZCennika(
   db: SupabaseClient, pozycje: Pozycja[], producent: string | null, kontekst: string, czyBezCeny: (p: Pozycja) => boolean, zuzycie: Zuzycie[],
+  opcje: OpcjeCennika = {},
 ): Promise<{ pozycje: Pozycja[]; uwagi: string[]; wycenione: number; skad?: number[] }> {
-  const prod = producentZCennikiem(producent)
+  const prod = producentZCennikiem(producent, opcje.zDre)
   const doWyceny = pozycje.filter(czyBezCeny)
   if (!prod || !doWyceny.length) return { pozycje, uwagi: [], wycenione: 0 }
-  const { data: zr } = await db.from('cennik_zrodla').select('id, producent, nazwa').eq('producent', prod).eq('aktywny', true)
-  const zrodla = (zr ?? []) as Zrodlo[]
+  let zq = db.from('cennik_zrodla').select('id, producent, nazwa, grupa').eq('producent', prod)
+  if (!opcje.wszystkieZrodla) zq = zq.eq('aktywny', true)
+  const { data: zr } = await zq
+  let zrodla = (zr ?? []) as (Zrodlo & { grupa?: string | null })[]
+  if (opcje.grupy?.length) {
+    const w = zrodla.filter((z) => opcje.grupy!.includes(String(z.grupa ?? '')))
+    if (w.length) zrodla = w
+  }
   if (!zrodla.length) return { pozycje, uwagi: [], wycenione: 0 }
   const { data: wd } = await db.from('cennik_pozycje')
     .select('id, kategoria, symbol, okleina, kolor, dostepnosc, wariant, szerokosci, mur_od_mm, mur_do_mm, netto, strona, uwaga')
     .in('zrodlo_id', zrodla.map((z) => z.id)).order('kategoria').order('symbol').limit(3000)
-  const wiersze = ((wd ?? []) as WierszCennika[]).map((w) => ({ ...w, netto: w.netto == null ? null : Number(w.netto) }))
+  // wiersze DRE z nieczytelnym opisem (śmieci z nagłówków PDF przy imporcie) nie idą do dopasowania
+  const wiersze = ((wd ?? []) as WierszCennika[]).filter((w) => !/DO SPRAWDZENIA/i.test(w.uwaga ?? ''))
+    .map((w) => ({ ...w, netto: w.netto == null ? null : Number(w.netto) }))
   if (!wiersze.length) return { pozycje, uwagi: [], wycenione: 0 }
   const poId = new Map(wiersze.map((w) => [w.id, w]))
 
@@ -86,7 +100,7 @@ export async function wycenaZCennika(
     + 'Odpowiadasz wyłącznie JSON-em wg schematu. NIE podajesz cen — tylko numery wierszy (#id) i ilości; cenę wstawi program. ZASADY: '
     + '(1) skrzydło: dopasuj model + okleinę + kolor; jeśli kolor/okleina nie są podane, a pasuje kilka wierszy z RÓŻNĄ ceną — nie zgaduj, zostaw puste wiersze i wpisz w `brakuje`, czego brakuje; gdy wszystkie pasujące mają tę samą cenę, weź wiersz „od ręki”; '
     + 'wariant zamka (na klucz / WC) wynika z opisu (WC, łazienka = WC); '
-    + '(2) ościeżnica: wariant po okleinie (TOP Decor / PRO Line; kolor czarny = TOP Decor, kaszmir/dąb PRO = PRO Line) i opasce/kącie; zakres regulacji: gdy pozycja podaje zakres ościeżnicy wprost (np. „OR 10–14 cm” = 100–140 mm), weź ten symbol; gdy podaje grubość MURU — weź przedział, w którym mur się mieści z zapasem, a na granicy dwóch przedziałów ZAWSZE wyższy; '
+    + `(2) ościeżnica: wariant po okleinie${prod === 'KR Center' ? ' (TOP Decor / PRO Line; kolor czarny = TOP Decor, kaszmir/dąb PRO = PRO Line)' : ' (ta sama okleina/kolor co skrzydło, gdy rozpiska nie mówi inaczej)'} i opasce/kącie; zakres regulacji: gdy pozycja podaje zakres ościeżnicy wprost (np. „OR 10–14 cm” = 100–140 mm), weź ten symbol; gdy podaje grubość MURU — weź przedział, w którym mur się mieści z zapasem, a na granicy dwóch przedziałów ZAWSZE wyższy; `
     + '(3) klamka i każdy szyld (klucz / WC / WB) to osobne wiersze; marka + element + kolor; '
     + '(4) osłonki na zawiasy liczone w sztukach: 1 komplet = 6 szt. (5 kpl = 30 szt.); '
     + '(5) pozycja może składać się z kilku wierszy (np. „zamek WC z podcięciem wentylacyjnym” przy skrzydle = dopłata za podcięcie z opcji, jeśli skrzydło jest osobną pozycją), ilość w jednostce wiersza; '

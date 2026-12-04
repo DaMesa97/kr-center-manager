@@ -296,3 +296,28 @@ export function dobierzZdjecia(pozycje: PozycjaT[], katalog: ZdjecieModelu[], pr
 
 /** Podpis pod zdjęciem w PDF: model (bez gwiazdek z katalogu) · okleina. */
 export const podpisZdjecia = (z: ZdjecieModelu) => [z.model.replace(/[*]+$/, '').trim(), z.okleina_kolor].filter(Boolean).join(' · ')
+
+// ---------------------------------------------------------------- Rodzaj „Cennik (rozpiska)”
+
+export type RodzajDrzwi = 'wewnetrzne' | 'zewnetrzne' | 'oba'
+export type PozycjaRozpiski = { nazwa: string; opis: string; ilosc: number; jm: string; cena_netto_szt: number; cena_brutto_szt: number }
+
+/** Które grupy cennika wysłać do dopasowania (KR ma osobne źródła dla wewnętrznych, zewnętrznych i Bastionu; DRE jedno). null = wszystkie. */
+export function grupyCennika(producent: string | null | undefined, rodzaj: RodzajDrzwi | null | undefined): string[] | null {
+  if (/\bdre\b/i.test(String(producent ?? ''))) return null
+  if (rodzaj === 'wewnetrzne') return ['wewnetrzne']
+  if (rodzaj === 'zewnetrzne') return ['zewnetrzne-ulotka', 'zewnetrzne-katalog', 'bastion']
+  return null
+}
+
+/** Pozycje z rozpiski → tabela. Cena tylko podana wprost (brutto ÷ stawka z rozpiski, inaczej 23%); 0 = cennik dobierze albo pytanie. */
+export function pozycjeZRozpiski(lista: PozycjaRozpiski[], vat: StawkaVat | null): PozycjaT[] {
+  const dzielnik = vat === '8%' ? 1.08 : 1.23
+  return lista.filter((p) => String(p.nazwa ?? '').trim()).map((p, i) => {
+    const netto = Number(p.cena_netto_szt) > 0 ? Number(p.cena_netto_szt) : Number(p.cena_brutto_szt) > 0 ? zaokr(Number(p.cena_brutto_szt) / dzielnik) : 0
+    return przeliczPozycje({
+      lp: i + 1, nazwa: String(p.nazwa).trim(), opis: String(p.opis ?? '').trim(), ilosc: Number(p.ilosc) > 0 ? Number(p.ilosc) : 1,
+      jm: String(p.jm ?? '').trim() || 'szt.', netto_szt: netto, netto: 0, brutto_szt_z_pliku: null, zrodlo: 'wiadomosc',
+    })
+  })
+}

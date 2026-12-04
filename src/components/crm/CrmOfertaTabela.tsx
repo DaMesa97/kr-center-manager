@@ -25,11 +25,15 @@ type Props = {
   onOpenLead?: (id: string) => void
 }
 
-const KROKI = [
-  { nazwa: 'Źródło', opis: 'konfiguracja producenta' },
+const kroki = (tryb: Liczenie['tryb']) => [
+  { nazwa: 'Źródło', opis: tryb === 'cennik' ? 'rozpiska + cennik producenta' : 'konfiguracja producenta' },
   { nazwa: 'Tabela i pytania', opis: 'sprawdź pozycje, odpowiedz' },
   { nazwa: 'Podgląd i PDF', opis: 'rabat, PDF i mail' },
 ]
+/** Słowa zależne od rodzaju: co czytamy (biernik / dopełniacz). */
+const zrodloSlowa = (tryb: Liczenie['tryb']) => (tryb === 'cennik'
+  ? { b: 'rozpiskę', d: 'rozpiski', tytul: 'Oferta z cennika' }
+  : { b: 'konfigurację', d: 'konfiguracji', tytul: 'Oferta z PDF' })
 
 const liczba = (s: string): number => {
   const n = Number(String(s).replace(/\s/g, '').replace(',', '.'))
@@ -263,6 +267,7 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
   const odKiedy = oferta.liczenie_od ? Date.now() - new Date(oferta.liczenie_od).getTime() : 0
   const utknela = zajeta && (!oferta.liczenie_od || odKiedy > 5 * 60_000)
   const krokIdx = l.stan === 'czyta' || l.stan === 'blad' ? 0 : podglad || l.stan === 'generuje' ? 2 : 1
+  const sl = zrodloSlowa(l.tryb)
 
   const zapisz = async (next: { pozycje?: PozycjaT[]; uslugi?: UslugaT[]; l?: Liczenie }) => {
     const p = (next.pozycje ?? pozycje).map((x, i) => ({ ...x, lp: i + 1 }))
@@ -289,7 +294,7 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
     const err = await ofertaTabelaAkcja(oferta.id, a)
     setBusy(false)
     if (err) { pushToast(err.message, 'error'); return }
-    pushToast(a === 'odczytaj' ? 'System czyta konfigurację od nowa' : 'Robię PDF i mail — zwykle do minuty', 'success')
+    pushToast(a === 'odczytaj' ? `System czyta ${sl.b} od nowa` : 'Robię PDF i mail — zwykle do minuty', 'success')
     setL((x) => ({ ...x, stan: a === 'odczytaj' ? 'czyta' : 'generuje', blad: null }))
   }
   const wyslijZmiane = async (tekst: string) => {
@@ -307,12 +312,12 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
       <div className="crm-screen-head">
         <button type="button" className="btn btn-sm btn-secondary" onClick={onBack}>Wróć</button>
         <div className="crm-screen-title">
-          <h4>Oferta z PDF{oferta.numer ? ` nr ${oferta.numer}` : ''} · {oferta.lead_id && onOpenLead ? <button type="button" className="btn-link" onClick={() => onOpenLead(oferta.lead_id as string)}>{klient}</button> : klient}</h4>
+          <h4>{sl.tytul}{oferta.numer ? ` nr ${oferta.numer}` : ''} · {oferta.lead_id && onOpenLead ? <button type="button" className="btn-link" onClick={() => onOpenLead(oferta.lead_id as string)}>{klient}</button> : klient}</h4>
           <div className="crm-screen-sub">Nowe liczenie (test) · v{oferta.wersja}{oferta.producent ? ` · ${oferta.producent}` : ''}{oferta.z_montazem === false ? ' · bez montażu' : ' · z montażem'}</div>
         </div>
       </div>
       <ol className="crm-etapy" aria-label="Etap tej oferty">
-        {KROKI.map((k, i) => (
+        {kroki(l.tryb).map((k, i) => (
           <li key={k.nazwa} className={`crm-etap${i < krokIdx ? ' crm-etap--done' : i === krokIdx ? ' crm-etap--on' : ''}`} aria-current={i === krokIdx ? 'step' : undefined}>
             <span className="crm-etap-nr" aria-hidden="true">{i < krokIdx ? '✓' : i + 1}</span>
             <span className="crm-etap-tekst">{k.nazwa}<span className="crm-etap-opis">{k.opis}</span></span>
@@ -330,7 +335,7 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
           <div className="crm-k2-krok-tekst">
             <span className="crm-k2-krok-label">Co teraz</span>
             <span className="crm-k2-krok-tytul">
-              {l.stan === 'blad' ? 'Nie udało się przepisać konfiguracji' : utknela ? 'Liczenie trwa za długo' : l.stan === 'czyta' ? 'System przepisuje konfigurację do tabeli' : 'Robię PDF i mail'}
+              {l.stan === 'blad' ? `Nie udało się przepisać ${sl.d}` : utknela ? 'Liczenie trwa za długo' : l.stan === 'czyta' ? (l.tryb === 'cennik' ? 'System przepisuje rozpiskę i szuka cen w cenniku' : 'System przepisuje konfigurację do tabeli') : 'Robię PDF i mail'}
             </span>
             <span className="crm-k2-krok-opis crm-k2-krok-opis--pelny">
               {l.stan === 'blad' ? (l.blad ?? 'Błąd systemu.') : utknela ? 'Coś poszło nie tak po drodze. Spróbuj jeszcze raz.' : <><Spinner inline size={14} /> Zwykle 30–90 sekund. Ekran odświeży się sam.</>}
@@ -411,12 +416,12 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
         <div className="crm-k2-krok-tekst">
           <span className="crm-k2-krok-label">Co teraz</span>
           <span className="crm-k2-krok-tytul">{otwarte.length ? `Odpowiedz na ${otwarte.length} ${otwarte.length === 1 ? 'pytanie' : otwarte.length < 5 ? 'pytania' : 'pytań'}` : 'Sprawdź pozycje i przejdź do podglądu'}</span>
-          <span className="crm-k2-krok-opis crm-k2-krok-opis--pelny">Pozycje przepisane z konfiguracji. Ceny, ilości i nazwy poprawisz wprost w tabeli; sumy liczą się od razu.</span>
+          <span className="crm-k2-krok-opis crm-k2-krok-opis--pelny">{l.tryb === 'cennik' ? 'Pozycje z rozpiski, ceny z cennika producenta.' : 'Pozycje przepisane z konfiguracji.'} Ceny, ilości i nazwy poprawisz wprost w tabeli; sumy liczą się od razu.</span>
         </div>
         <div className="crm-k2-krok-akcje">
           <button type="button" className="btn btn-primary" disabled={otwarte.length > 0 || !pozycje.length} onClick={() => setPodglad(true)}>Dalej: podgląd</button>
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void (async () => {
-            if (window.confirm('Przepisać konfigurację od nowa? Zmiany w tabeli przepadną.')) await akcja('odczytaj')
+            if (window.confirm(`Przepisać ${sl.b} od nowa? Zmiany w tabeli przepadną.`)) await akcja('odczytaj')
           })()}>Przepisz od nowa</button>
         </div>
       </section>

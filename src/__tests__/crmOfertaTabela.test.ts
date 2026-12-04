@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { dobierzZdjecia, domyslneLiczenie, doPdf, kluczCeny, policz, pytania, zakresZdanie, zastosujZmiany, type DaneOfertyT, type Zmiana } from '../../supabase/functions/crm-oferta-tabela/logika.ts'
+import { dobierzZdjecia, grupyCennika, pozycjeZRozpiski, domyslneLiczenie, doPdf, kluczCeny, policz, pytania, zakresZdanie, zastosujZmiany, type DaneOfertyT, type Zmiana } from '../../supabase/functions/crm-oferta-tabela/logika.ts'
 
 const poz = (lp: number, netto_szt: number, ilosc = 1, nazwa = `P${lp}`) => ({ lp, nazwa, opis: '', ilosc, jm: 'szt.', netto_szt, netto: netto_szt * ilosc, brutto_szt_z_pliku: null })
 const baza = (over: Partial<DaneOfertyT> = {}): DaneOfertyT => ({
@@ -82,5 +82,24 @@ describe('wizualizacja — dobierzZdjecia', () => {
     const poz2 = [p(1, 'Skrzydło STANDARD 10, bezprzylgowe — pokojowe'), p(2, 'Skrzydło STANDARD 10 — łazienkowe'), p(3, 'Skrzydło ESTRA 80')]
     expect(dobierzZdjecia(poz2, kat, 'DRE').map((x) => [x.plik, x.lp])).toEqual([['modele/dre/standard-10-81-1.png', [1, 2]]])
     expect(dobierzZdjecia(poz2, kat, 'Erkado')).toEqual([])
+  })
+})
+
+describe('rodzaj „Cennik (rozpiska)”', () => {
+  it('grupy cennika: KR wg rodzaju drzwi, DRE całość', () => {
+    expect(grupyCennika('KR Center', 'wewnetrzne')).toEqual(['wewnetrzne'])
+    expect(grupyCennika('KR Center', 'zewnetrzne')).toEqual(['zewnetrzne-ulotka', 'zewnetrzne-katalog', 'bastion'])
+    expect(grupyCennika('KR Center', 'oba')).toBeNull()
+    expect(grupyCennika('DRE', 'wewnetrzne')).toBeNull()
+  })
+  it('pozycje z rozpiski: bez ceny = 0 (cennik albo pytanie), brutto ÷ stawka z rozpiski', () => {
+    const p = pozycjeZRozpiski([
+      { nazwa: 'Skrzydło Verona 02 80', opis: 'czarne, 2× lewe', ilosc: 2, jm: '', cena_netto_szt: 0, cena_brutto_szt: 0 },
+      { nazwa: 'Klamka Orlando', opis: '', ilosc: 0, jm: 'szt.', cena_netto_szt: 0, cena_brutto_szt: 108 },
+      { nazwa: '  ', opis: '', ilosc: 1, jm: '', cena_netto_szt: 5, cena_brutto_szt: 0 },
+    ], '8%')
+    expect(p).toHaveLength(2)
+    expect(p[0]).toMatchObject({ lp: 1, netto_szt: 0, netto: 0, ilosc: 2, jm: 'szt.', zrodlo: 'wiadomosc' })
+    expect(p[1]).toMatchObject({ lp: 2, netto_szt: 100, netto: 100, ilosc: 1 })
   })
 })

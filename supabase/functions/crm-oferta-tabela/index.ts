@@ -1,4 +1,5 @@
-// crm-oferta-tabela: NOWE LICZENIE OFERT (04.12.2026), na razie rodzaj „Konfiguracja PDF”. Działa obok crm-oferta-pdf,
+// crm-oferta-tabela: NOWE LICZENIE OFERT (04.12.2026), rodzaje „Konfiguracja PDF” (liczenie.tryb 'pdf') i „Cennik (rozpiska)”
+// ('cennik': rozpiska.ts → elementy bez cen → ceny z crm.cennik_pozycje KR Center / DRE, brak = pytanie). Działa obok crm-oferta-pdf,
 // niczego w nim nie zmienia: oferta nowego przepływu ma crm.oferty.liczenie (jsonb) i nigdy nie dostaje statusu 'przelicz'.
 //
 // Wejścia (POST JSON, JWT użytkownika z dostępem do CRM albo x-internal-key):
@@ -16,11 +17,13 @@ import { claudeJson, naBase64, type Zuzycie, type Dokument } from '../crm-oferta
 import { stylHandlowca, stylDoZapisu } from '../crm-oferta-pdf/styl.ts'
 import { normalizujPozycje, sprawdzSume, fmt, type Pozycja, type Usluga } from '../crm-oferta-pdf/vat.ts'
 import { generujPdf, type DaneOferty, type Czcionki } from '../crm-oferta-pdf/pdf.ts'
-import { wycenaZCennika, producentZCennikiem } from '../crm-oferta-pdf/cennik.ts'
+import { wycenaZCennika, producentZCennikiem, type OpcjeCennika } from '../crm-oferta-pdf/cennik.ts'
 import { pozycjeZeSklepu } from '../crm-oferta-pdf/sklep.ts'
 import { SCHEMA_ODCZYT, SCHEMA_MAIL, promptOdczytu, promptMailaOficjalnego, HANDLOWIEC, type Odczyt, type Mail } from '../crm-oferta-pdf/prompty.ts'
 import { bezCeny, doPdf, liczenieZ, opisSum, przeliczPozycje, pytania, zakresZdanie, type Liczenie, type PozycjaT, type UslugaT,
-  type Propozycja, type PropozycjaUslugi, type Zmiana, dobierzZdjecia, podpisZdjecia, producenciZdjec, type ZdjecieModelu } from './logika.ts'
+  type Propozycja, type PropozycjaUslugi, type Zmiana, dobierzZdjecia, podpisZdjecia, producenciZdjec, type ZdjecieModelu,
+  grupyCennika, pozycjeZRozpiski, type RodzajDrzwi } from './logika.ts'
+import { SCHEMA_ROZPISKA, promptRozpiski, type Rozpiska } from './rozpiska.ts'
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined
 
@@ -172,6 +175,10 @@ function bezZrodla(opis: string): string {
   }).filter(Boolean).join('; ')
 }
 
+/** Nowe liczenie: wszystkie cenniki producenta (też nieaktywne dla starego przepływu), z DRE, zawężone do grupy drzwi. */
+const opcjeCennika = (producent: string | null, rodzaj: RodzajDrzwi | null): OpcjeCennika =>
+  ({ wszystkieZrodla: true, zDre: true, grupy: grupyCennika(producent, rodzaj) })
+
 // --------------------------------------------------------------------------------------------
 async function odczytaj(db: SupabaseClient, o: Oferta, l0: Liczenie, userId: string | null) {
   const zuzycie: Zuzycie[] = []
@@ -185,6 +192,8 @@ async function odczytaj(db: SupabaseClient, o: Oferta, l0: Liczenie, userId: str
     // pliki z konfiguratora + wklejony tekst naraz (jak crm-oferta-pdf #160)
     const dokumenty: Dokument[] = []
     const czesci: string[] = []
+    const cennikowa = l.tryb === 'cennik'
+    const plikCzego = cennikowa ? 'z rozpiską (skan / zdjęcie / PDF)' : 'z konfiguratora producenta'
     const pliki = [...new Set([...(o.konfiguracja_pliki ?? []), ...(o.konfiguracja_plik ? [o.konfiguracja_plik] : [])].filter(Boolean))]
     let lacznie = 0
     for (const [i, sc] of pliki.entries()) {
@@ -198,16 +207,34 @@ async function odczytaj(db: SupabaseClient, o: Oferta, l0: Liczenie, userId: str
         lacznie += bajty.length
         if (lacznie > 20_000_000) throw new Error('Pliki konfiguracji są razem za duże (limit 20 MB na ofertę)')
         dokumenty.push({ typ, base64: naBase64(bajty), nazwa })
-        czesci.push(`Źródło ${czesci.length + 1}: załączony plik z konfiguratora producenta ${nazwa} (${typ === 'application/pdf' ? 'PDF' : 'zrzut/obraz'}, załącznik nr ${dokumenty.length}).`)
+        czesci.push(`Źródło ${czesci.length + 1}: załączony plik ${plikCzego} ${nazwa} (${typ === 'application/pdf' ? 'PDF' : 'zrzut/obraz'}, załącznik nr ${dokumenty.length}).`)
       } else {
-        czesci.push(`Źródło ${czesci.length + 1}: treść pliku z konfiguratora producenta (${nazwa}):\n\n${new TextDecoder('utf-8', { fatal: false }).decode(bajty).slice(0, 60_000)}`)
+        czesci.push(`Źródło ${czesci.length + 1}: treść pliku ${plikCzego} (${nazwa}):\n\n${new TextDecoder('utf-8', { fatal: false }).decode(bajty).slice(0, 60_000)}`)
       }
     }
-    if (o.konfiguracja_tekst?.trim()) czesci.push(`Źródło ${czesci.length + 1}: treść konfiguracji wklejona przez handlowca:\n\n${o.konfiguracja_tekst.slice(0, 60_000)}`)
+    if (o.konfiguracja_tekst?.trim()) czesci.push(`Źródło ${czesci.length + 1}: treść ${cennikowa ? 'rozpiski' : 'konfiguracji'} wklejona przez handlowca:\n\n${o.konfiguracja_tekst.slice(0, 60_000)}`)
     const sklepTekst = (o.sklep_tekst ?? '').trim()
     if (!czesci.length && !sklepTekst) throw new Error('Oferta nie ma ani pliku, ani tekstu konfiguracji, ani produktów ze sklepu')
 
-    if (czesci.length) {
+    let rodzajDrzwi: RodzajDrzwi | null = null
+    let uslugiZRozpiski: { nazwa: string; netto: number }[] = []
+    if (czesci.length && cennikowa) {
+      // rodzaj „Cennik”: rozpiska → elementy bez cen (ceny niżej z cennika producenta)
+      const zrodloOpis = (czesci.length > 1 ? `Rozpiska jest w ${czesci.length} częściach (poniżej i w załącznikach) — to jedna rozpiska tego samego klienta.\n\n` : '')
+        + czesci.join('\n\n')
+      const pr = promptRozpiski(producent, zrodloOpis)
+      const r = await claudeJson<Rozpiska>(pr.system, pr.user, SCHEMA_ROZPISKA, 'high', 'rozpiska', dokumenty)
+      zuzycie.push(r.zuzycie)
+      const rz = r.dane
+      if (!rz.pozycje?.length) throw new Error('W rozpisce nie znaleziono żadnej pozycji')
+      producent ||= rz.producent?.trim() || null
+      streszczenie = rz.streszczenie
+      rodzajDrzwi = rz.rodzaj_drzwi ?? null
+      if (rz.vat === '8%' || rz.vat === '23%') { l.vat = rz.vat; l.vat_zrodlo = 'handlowiec' }
+      pozycje = pozycjeZRozpiski(rz.pozycje, l.vat)
+      uslugiZRozpiski = (rz.uslugi ?? []).filter((u) => u.nazwa?.trim() && Number(u.netto) > 0)
+      l.uwagi.push(...(rz.uwagi ?? []))
+    } else if (czesci.length) {
       const zrodloOpis = (czesci.length > 1 ? `Konfiguracji jest ${czesci.length} (źródła poniżej i w załącznikach). Przepisz pozycje ze wszystkich.\n\n` : '') + czesci.join('\n\n')
       const pr = promptOdczytu(producent, zrodloOpis)
       const r = await claudeJson<OdczytT>(pr.system + ZASADA_RABATU, pr.user, SCHEMA_ODCZYT_T, 'high', 'odczyt', dokumenty)
@@ -241,20 +268,30 @@ async function odczytaj(db: SupabaseClient, o: Oferta, l0: Liczenie, userId: str
     pozycje = pozycje.map((p, i) => ({ ...p, lp: i + 1 }))
 
     // pozycje bez ceny → cennik producenta (zasada 04.12: jest w cenniku = cena z cennika, nie ma = pytanie o cenę)
-    if (pozycje.some(bezCeny) && producentZCennikiem(producent)) {
+    if (pozycje.some(bezCeny) && producentZCennikiem(producent, true)) {
       const kontekst = [o.konfiguracja_tekst ?? '', lead?.podsumowanie ? `Notatka / rozmowa z klientem: ${lead.podsumowanie}` : ''].filter(Boolean).join('\n\n')
-      const wc = await wycenaZCennika(db, pozycje as Pozycja[], producent, kontekst, bezCeny, zuzycie)
+      const wc = await wycenaZCennika(db, pozycje as Pozycja[], producent, kontekst, bezCeny, zuzycie, opcjeCennika(producent, rodzajDrzwi))
       if (wc.wycenione) {
         pozycje = wc.pozycje.map((p) => {
           const zCennika = /(^|;\s*)wg cennika /i.test(p.opis)
           return { ...p, opis: bezZrodla(p.opis), zrodlo: zCennika ? 'cennik' as const : ((p as PozycjaT).zrodlo ?? 'pdf') }
         })
-        if (!producent) producent = producentZCennikiem(producent)
+        if (!producent) producent = producentZCennikiem(producent, true)
       }
       l.uwagi.push(...wc.uwagi.map((x) => x.replace(/,\s*str\.\s*[\d,\s]+(?=\))/g, '')))
+    } else if (cennikowa && pozycje.some(bezCeny)) {
+      l.uwagi.push(`Nie mamy cennika producenta ${producent ?? '(nie podano)'} — ceny pozycji wpisz w tabeli.`)
     }
 
-    const uslugi: UslugaT[] = (Array.isArray(o.uslugi) ? o.uslugi : []).map((x) => ({ nazwa: String(x.nazwa ?? '').trim(), netto: Number(x.netto) || 0, zrodlo: x.zrodlo ?? 'recznie' })).filter((x) => x.nazwa)
+    // usługi: z formularza; kwoty podane wprost w rozpisce uzupełniają puste (np. „Montaż” za 0 zł) albo dochodzą jako nowe
+    let uslugi: UslugaT[] = (Array.isArray(o.uslugi) ? o.uslugi : []).map((x) => ({ nazwa: String(x.nazwa ?? '').trim(), netto: Number(x.netto) || 0, zrodlo: x.zrodlo ?? 'recznie' })).filter((x) => x.nazwa)
+    for (const u of uslugiZRozpiski) {
+      const nazwa = u.nazwa.trim()
+      const montaz = /monta/i.test(nazwa) && !/demonta/i.test(nazwa)
+      const i = uslugi.findIndex((x) => x.nazwa.toLowerCase() === nazwa.toLowerCase() || (montaz && /monta/i.test(x.nazwa) && !/demonta/i.test(x.nazwa)))
+      if (i >= 0 && !(uslugi[i].netto > 0)) uslugi = uslugi.map((x, j) => (j === i ? { ...x, netto: Number(u.netto), zrodlo: 'wiadomosc' as const } : x))
+      else if (i < 0) uslugi = [...uslugi, { nazwa, netto: Number(u.netto), zrodlo: 'wiadomosc' as const }]
+    }
     const koszt = sumaKosztu(zuzycie)
     const { error } = await db.from('oferty').update({
       pozycje, uslugi, producent, streszczenie: streszczenie || null, liczenie: l, liczenie_od: null, sprawdz: [], status: 'robocza',
@@ -297,7 +334,8 @@ async function generuj(db: SupabaseClient, o: Oferta, l: Liczenie, u: Record<str
     const uslugi: Usluga[] = pdfD.uslugi.filter((x) => x.nazwa).map((x) => ({ nazwa: x.nazwa, netto: x.netto }))
     const dotyczy = o.streszczenie || (pozycje.length ? `${pozycje[0].nazwa}${pozycje.length > 1 ? ` i ${pozycje.length - 1} poz. dodatkowych` : ''}` : null)
     const tylkoSklep = dane.pozycje.length > 0 && dane.pozycje.every((p) => p.zrodlo === 'sklep')
-    const podstawaCen = `${tylkoSklep ? 'Ceny sklepu podrzwi.pl' : `Konfiguracja producenta${o.producent ? ` ${o.producent}` : ''}`}${uslugi.length ? ' · usługi wg cennika Po Drzwi' : ''}`
+    const zrodloCen = tylkoSklep ? 'Ceny sklepu podrzwi.pl' : l.tryb === 'cennik' ? `Cennik producenta${o.producent ? ` ${o.producent}` : ''}` : `Konfiguracja producenta${o.producent ? ` ${o.producent}` : ''}`
+    const podstawaCen = `${zrodloCen}${uslugi.length ? ' · usługi wg cennika Po Drzwi' : ''}`
     const styl = await stylHandlowca(db, o.handlowiec ?? userId, o.lead_id)
 
     const daneOferty: DaneOferty = {
@@ -319,7 +357,8 @@ async function generuj(db: SupabaseClient, o: Oferta, l: Liczenie, u: Record<str
       waznaDo: dataPL(waznaDo), uslugi: uslugi.map((x) => x.nazwa), kontekst: lead?.podsumowanie ?? null, uwagiHandlowca: '', mailWzor,
       zMontazem: dane.z_montazem !== false,
     }, styl)
-    const rm = await claudeJson<Mail>(pm.system, pm.user, SCHEMA_MAIL, 'low', 'mail')
+    const sysMail = l.tryb === 'cennik' ? pm.system.replace('przygotowana na podstawie konfiguracji u producenta', 'przygotowana według cennika producenta') : pm.system
+    const rm = await claudeJson<Mail>(sysMail, pm.user, SCHEMA_MAIL, 'low', 'mail')
     zuzycie.push(rm.zuzycie)
 
     const koszt = sumaKosztu(zuzycie)
@@ -446,10 +485,10 @@ async function policzZmiane(db: SupabaseClient, o: Oferta, l0: Liczenie, tekst: 
     // brak ceny → cennik producenta (zasada 04.12: jest w cenniku = cena z cennika; nie ma = pytanie o cenę)
     const uwagi: string[] = []
     const doCennika = propozycje.filter((p) => p.cena === 'brak' && p.po.length)
-    if (doCennika.length && producentZCennikiem(o.producent)) {
+    if (doCennika.length && producentZCennikiem(o.producent, true)) {
       const tmp: Pozycja[] = doCennika.map((p, i) => ({ ...p.po[0], lp: i + 1, netto_szt: 0, netto: 0 }))
       const kontekst = [`Zmiana handlowca: ${tekst}`, `Pozostałe pozycje oferty:\n${pozycje.map((p) => `${p.nazwa} — ${p.opis}`).join('\n')}`].join('\n\n')
-      const wc = await wycenaZCennika(db, tmp, o.producent, kontekst, () => true, zuzycie)
+      const wc = await wycenaZCennika(db, tmp, o.producent, kontekst, () => true, zuzycie, opcjeCennika(o.producent, null))
       const skad = wc.skad ?? []
       doCennika.forEach((p, i) => {
         const wiersze = wc.pozycje.filter((_, k) => skad[k] === i + 1)
