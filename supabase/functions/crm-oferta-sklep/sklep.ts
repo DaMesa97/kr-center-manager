@@ -13,7 +13,18 @@ import { Dane, policz, opisOpcji, wybierzPoNazwach, bazaNazwy, num, pola as pola
 import { utworzLink, utworzKupon, zastosujKupon, usunKuponJesliNieuzyty, type KluczWoo } from '../crm-oferta/koszyk.ts'
 import { SCHEMA_DOBOR, SCHEMA_NAPRAWA, promptDoboru, promptNaprawy, kandydaci, SLOWNIK, DOPLATA_PID,
   type Analiza, type Dobor, type Naprawa } from '../crm-oferta/prompty.ts'
-import { przeliczPozycje, type PozycjaT, type SklepPozycji } from '../crm-oferta-tabela/logika.ts'
+// Typy i przeliczPozycje jak w ../crm-oferta-tabela/logika.ts (kopia, żeby nie wysyłać logiki tabeli przy wdrożeniu) — zmieniasz tam = zmień tu.
+export type SklepPozycji = { product_id: number; wybory: Record<string, string | number>; brutto_szt: number | null; doplata?: boolean }
+export type PozycjaT = {
+  lp: number; nazwa: string; opis: string; ilosc: number; jm: string; netto_szt: number; netto: number; brutto_szt_z_pliku: number | null
+  zrodlo?: 'pdf' | 'wiadomosc' | 'recznie' | 'cennik' | 'sklep'; sklep?: SklepPozycji
+}
+function przeliczPozycje(p: PozycjaT): PozycjaT {
+  const ilosc = Number(p.ilosc) > 0 ? Number(p.ilosc) : 1
+  const z = (x: number) => Math.round((x + Number.EPSILON) * 100) / 100
+  const nettoSzt = z(Number(p.netto_szt) || 0)
+  return { ...p, ilosc, netto_szt: nettoSzt, netto: z(nettoSzt * ilosc) }
+}
 
 export const VAT_SKLEPU = 1.23
 const zaokr = (x: number) => Math.round(x * 100) / 100

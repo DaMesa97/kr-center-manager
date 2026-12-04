@@ -13,8 +13,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
 import type { Zuzycie, Dokument } from '../crm-oferta-pdf/ai.ts'
-import type { PozycjaT } from '../crm-oferta-tabela/logika.ts'
-import { analizaRozpiski, doborSklepu, wierszZeSklepu, wierszDoplaty, kwotaDoplaty, koszykOferty } from './sklep.ts'
+import { analizaRozpiski, doborSklepu, wierszZeSklepu, wierszDoplaty, kwotaDoplaty, koszykOferty, type PozycjaT } from './sklep.ts'
 
 const JSON_H = { 'Content-Type': 'application/json' }
 const odp = (status: number, dane: unknown) => new Response(JSON.stringify(dane), { status, headers: JSON_H })
