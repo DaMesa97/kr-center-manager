@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { domyslneLiczenie, doPdf, kluczCeny, policz, pytania, zakresZdanie, zastosujZmiany, type DaneOfertyT, type Zmiana } from '../../supabase/functions/crm-oferta-tabela/logika.ts'
+import { dobierzZdjecia, domyslneLiczenie, doPdf, kluczCeny, policz, pytania, zakresZdanie, zastosujZmiany, type DaneOfertyT, type Zmiana } from '../../supabase/functions/crm-oferta-tabela/logika.ts'
 
 const poz = (lp: number, netto_szt: number, ilosc = 1, nazwa = `P${lp}`) => ({ lp, nazwa, opis: '', ilosc, jm: 'szt.', netto_szt, netto: netto_szt * ilosc, brutto_szt_z_pliku: null })
 const baza = (over: Partial<DaneOfertyT> = {}): DaneOfertyT => ({
@@ -60,5 +60,27 @@ describe('zmiana wiadomością — zastosujZmiany', () => {
     expect(w.pozycje.map((p) => p.nazwa)).toEqual(['Drzwi 80', 'Klamka', 'Klamka WC', 'Osłonka'])
     expect(w.uslugi[0].netto).toBe(600); expect(w.l.rabat.procent).toBe(0)
     expect(pytania({ ...baza(), pozycje: w.pozycje }, { ...domyslneLiczenie(), vat: '8%', zakres_ok: true }).map((p) => p.id)).toEqual(['cena-3'])
+  })
+})
+
+describe('wizualizacja — dobierzZdjecia', () => {
+  const kat = [
+    { producent: 'KR Center', model: 'Verona Black 02', okleina_kolor: 'Kaszmir PRO Line', plik: 'modele/kr/vb02-k.png' },
+    { producent: 'KR Center', model: 'Verona Black 02', okleina_kolor: 'Dąb PRO Line', plik: 'modele/kr/vb02-d.png' },
+    { producent: 'KR Center', model: 'G-01 PROMO', okleina_kolor: null, plik: 'modele/kr/g-01.png' },
+    { producent: 'DRE', model: 'STANDARD', okleina_kolor: null, plik: 'modele/dre/standard-81-1.png' },
+    { producent: 'DRE', model: 'STANDARD 10', okleina_kolor: null, plik: 'modele/dre/standard-10-97-3.png' },
+    { producent: 'DRE', model: 'STANDARD 10', okleina_kolor: null, plik: 'modele/dre/standard-10-81-1.png' },
+    { producent: 'DRE', model: 'ESTRA 8', okleina_kolor: null, plik: 'modele/dre/estra-8.png' },
+  ]
+  const p = (lp: number, nazwa: string, opis = '') => ({ ...poz(lp, 100, 1, nazwa), opis })
+  it('KR: model + okleina z opisu; bez okleiny przy kilku wariantach — brak zdjęcia', () => {
+    const z = dobierzZdjecia([p(1, 'Skrzydło Verona 02 Black', 'okleina Dąb PRO Line, 80 prawe'), p(2, 'Verona Black 02'), p(3, 'Ościeżnica regulowana Verona'), p(4, 'Drzwi Bastion Titan, model G-01')], kat, 'KR Center')
+    expect(z.map((x) => [x.plik, x.lp])).toEqual([['modele/kr/vb02-d.png', [1]], ['modele/kr/g-01.png', [4]]])
+  })
+  it('DRE: najdłuższy model (STANDARD 10, nie STANDARD), jedno zdjęcie na model, inny producent = nic', () => {
+    const poz2 = [p(1, 'Skrzydło STANDARD 10, bezprzylgowe — pokojowe'), p(2, 'Skrzydło STANDARD 10 — łazienkowe'), p(3, 'Skrzydło ESTRA 80')]
+    expect(dobierzZdjecia(poz2, kat, 'DRE').map((x) => [x.plik, x.lp])).toEqual([['modele/dre/standard-10-81-1.png', [1, 2]]])
+    expect(dobierzZdjecia(poz2, kat, 'Erkado')).toEqual([])
   })
 })

@@ -756,6 +756,22 @@ export async function zapiszTabeleOferty(ofertaId: string, patch: Record<string,
   return crmErrorFrom(error)
 }
 
+/** Etap 3 nowego liczenia: katalog zdjęć modeli (crm.zdjecia_modeli) dla producentów oferty. */
+export async function zdjeciaModeli(producenci: string[]): Promise<Result<{ producent: string; model: string; okleina_kolor: string | null; plik: string }[]>> {
+  if (!producenci.length) return { data: [], error: null }
+  const { data, error } = await crm().from('zdjecia_modeli').select('producent, model, okleina_kolor, plik').in('producent', producenci).limit(2000)
+  return { data: data ?? [], error: crmErrorFrom(error) }
+}
+
+/** Linki do kilku plików z crm-dokumenty naraz (miniatury zdjęć modeli), ważne 10 min. */
+export async function signedUrlsDokumentow(sciezki: string[]): Promise<Record<string, string>> {
+  if (!sciezki.length) return {}
+  const { data } = await supabase.storage.from(CRM_DOKUMENTY_BUCKET).createSignedUrls(sciezki, 600)
+  const out: Record<string, string> = {}
+  for (const x of data ?? []) if (x.path && x.signedUrl) out[x.path] = x.signedUrl
+  return out
+}
+
 /** Link do pobrania dokumentu z prywatnego bucketu crm-dokumenty (PDF oferty, plik konfiguracji), ważny 10 min. */
 export async function signedUrlDokument(sciezka: string): Promise<Result<string | null>> {
   const { data, error } = await supabase.storage.from(CRM_DOKUMENTY_BUCKET).createSignedUrl(sciezka, 600)

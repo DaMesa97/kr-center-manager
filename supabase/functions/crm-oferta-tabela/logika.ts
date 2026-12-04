@@ -34,6 +34,8 @@ export type Liczenie = {
   zmiana?: Zmiana | null
   /** Etap 2: zastosowane zmiany (do historii oferty) */
   historia?: { kiedy: string; tekst: string; opis: string }[]
+  /** Etap 3: zdjęcia do „Wizualizacji” w PDF (ścieżki w crm-dokumenty); brak/null = dobór automatyczny, [] = bez zdjęć */
+  zdjecia?: string[] | null
 }
 
 /** Jak ustalono cenę w propozycji zmiany: z wiadomości, z cennika, jak inna pozycja oferty, bez zmian, brak (= pytanie). */
@@ -220,3 +222,77 @@ export function zastosujZmiany(pozycje: PozycjaT[], uslugi: UslugaT[], l: Liczen
     l: { ...l, rabat, zmiana: null, historia: [...(l.historia ?? []), { kiedy: new Date().toISOString(), tekst: z.tekst, opis }] },
   }
 }
+
+// ---------------------------------------------------------------- Etap 3: wizualizacja (zdjęcia modeli ze skilla wycena-drzwi)
+
+export type ZdjecieModelu = { producent: string; model: string; okleina_kolor: string | null; plik: string; szer?: number | null; wys?: number | null }
+export type ZdjecieOferty = { plik: string; podpis: string; lp: number[] }
+
+const tokeny = (s: string): string[] => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l')
+  .replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean).map((t) => (/^\d+$/.test(t) ? String(Number(t)) : t))
+/** Rdzeń nazwy modelu: słowa do pierwszego tokenu z cyfrą włącznie („G-01 PROMO” → g 1, „Ecus 11B ST68 Termo” → ecus 11b). */
+function rdzen(model: string): string[] {
+  const t = tokeny(model)
+  const i = t.findIndex((x) => /\d/.test(x))
+  return i >= 0 ? t.slice(0, i + 1) : t
+}
+const ciag = (tekst: string[], wzor: string[]) => {
+  outer: for (let i = 0; i + wzor.length <= tekst.length; i++) {
+    for (let j = 0; j < wzor.length; j++) if (tekst[i + j] !== wzor[j]) continue outer
+    return true
+  }
+  return false
+}
+/** „Verona Black 02” pasuje też do „Verona 02 black” (numer zaraz po pierwszym słowie). */
+function pasuje(tekst: string[], r: string[]): boolean {
+  if (!r.length) return false
+  if (ciag(tekst, r)) return true
+  if (r.length >= 3 && /\d/.test(r[r.length - 1])) return ciag(tekst, [r[0], r[r.length - 1], ...r.slice(1, -1)])
+  return false
+}
+/** Producent oferty → producenci katalogu zdjęć (KR Center z Bastionem; DRE; pusty = oba; inny = brak). */
+export function producenciZdjec(producent: string | null | undefined): string[] {
+  const p = String(producent ?? '').trim()
+  if (!p) return ['KR Center', 'DRE']
+  if (/^kr\b|kr[\s-]?center|bastion/i.test(p)) return ['KR Center']
+  if (/\bdre\b/i.test(p)) return ['DRE']
+  return []
+}
+
+/**
+ * Zdjęcia do oferty: model z nazwy pozycji (rdzeń nazwy modelu, najdłuższy pasujący), okleina z nazwy + opisu.
+ * Zasady skilla: jedno zdjęcie na model; gdy katalog rozróżnia okleiny, a pozycja nie mówi której — bez zdjęcia
+ * (nie zgadujemy koloru); bez zastępowania innym modelem. Najwyżej `max` zdjęć.
+ */
+export function dobierzZdjecia(pozycje: PozycjaT[], katalog: ZdjecieModelu[], producent: string | null | undefined, max = 6): ZdjecieOferty[] {
+  const prod = producenciZdjec(producent)
+  const kat = katalog.filter((z) => prod.includes(z.producent)).map((z) => ({ ...z, r: rdzen(z.model) }))
+  const out = new Map<string, ZdjecieOferty>()
+  for (const p of pozycje) {
+    const tn = tokeny(p.nazwa)
+    const tw = new Set(tokeny(`${p.nazwa} ${p.opis}`))
+    const trafione = kat.filter((z) => pasuje(tn, z.r))
+    if (!trafione.length) continue
+    const dl = Math.max(...trafione.map((z) => z.r.length))
+    const naj = trafione.filter((z) => z.r.length === dl)
+    // jeden model (najdłuższy rdzeń); przy kilku modelach o tym samym rdzeniu bierzemy pierwszy alfabetycznie
+    const model = [...new Set(naj.map((z) => z.model))].sort()[0]
+    const warianty = naj.filter((z) => z.model === model).sort((a, b) => a.plik.localeCompare(b.plik))
+    const okleiny = new Set(warianty.map((z) => z.okleina_kolor ?? ''))
+    let wybor = warianty[0]
+    if (okleiny.size > 1) {
+      const wynik = warianty.map((z) => ({ z, s: tokeny(z.okleina_kolor ?? '').filter((t) => tw.has(t)).length }))
+      const best = Math.max(...wynik.map((x) => x.s))
+      if (best === 0) continue
+      wybor = wynik.find((x) => x.s === best)!.z
+    }
+    const juz = out.get(wybor.plik)
+    if (juz) { juz.lp.push(p.lp); continue }
+    if (out.size >= max) continue
+    out.set(wybor.plik, { plik: wybor.plik, podpis: podpisZdjecia(wybor), lp: [p.lp] })
+  }
+  return [...out.values()]
+}
+
+/** Podpis pod zdjęciem w PDF: model (bez gwiazdek z katalogu) · okleina. */
+export const podpisZdjecia = (z: ZdjecieModelu) => [z.model.replace(/[*]+$/, '').trim(), z.okleina_kolor].filter(Boolean).join(' · ')

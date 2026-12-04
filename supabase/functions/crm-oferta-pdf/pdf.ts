@@ -21,6 +21,8 @@ export type DaneOferty = {
   sumy: { towar: number; uslugi: number; razem: number }
   /** 04.12 (nowe liczenie): rabat jedną linijką w sumach; razem = już po rabacie. Brak = układ jak dotąd. */
   rabat?: { etykieta: string; kwota: number } | null
+  /** 04.12 (nowe liczenie, Etap 3): zdjęcia modeli pod podsumowaniem („Wybrane modele”), PNG/JPG. Brak = bez sekcji. */
+  wizualizacja?: { bajty: Uint8Array; podpis: string }[]
   vat: WynikVat
   zakres: string | null
   uwagi: string[]
@@ -219,6 +221,47 @@ export async function generujPdf(d: DaneOferty, cz: Czcionki): Promise<Uint8Arra
     tx('RAZEM BRUTTO', bx + px(9), b, 6.9, M, BIALY, px(1.9))
     txR(`${fmt(d.vat.brutto)} zł`, bx + boxW - px(9), b, 14, SB, BIALY, px(0.2))
     y -= h
+  }
+
+  // ---------------------------------------------------------------- wizualizacja: „Wybrane modele” (zdjęcia ze skilla wycena-drzwi)
+  if (d.wizualizacja?.length) {
+    const obrazy: { img: PDFImage; podpis: string }[] = []
+    for (const z of d.wizualizacja) {
+      try {
+        const png = z.bajty[0] === 0x89 && z.bajty[1] === 0x50
+        obrazy.push({ img: png ? await doc.embedPng(z.bajty) : await doc.embedJpg(z.bajty), podpis: z.podpis })
+      } catch { /* uszkodzony plik — pomijamy bez słowa (zasada skilla: nie piszemy klientowi o braku zdjęcia) */ }
+    }
+    if (obrazy.length) {
+      const H = mm(34), odstep = px(14), lhP = 6.6 * 1.4
+      const fig = obrazy.map((o) => {
+        const w = Math.min(Math.max((o.img.width / o.img.height) * H, mm(14)), mm(40))
+        const kolW = Math.max(w, mm(24))
+        return { ...o, w, kolW, linie: zawijaj(L, 6.6, o.podpis, kolW).slice(0, 2) }
+      })
+      // wiersze figur, żeby się zmieściły w szerokości strony
+      const rzedy: typeof fig[] = [[]]
+      let szerR = 0
+      for (const f of fig) {
+        if (rzedy[rzedy.length - 1].length && szerR + odstep + f.kolW > W) { rzedy.push([]); szerR = 0 }
+        szerR += (rzedy[rzedy.length - 1].length ? odstep : 0) + f.kolW
+        rzedy[rzedy.length - 1].push(f)
+      }
+      y -= px(10)
+      miejsce(px(30) + H + 2 * lhP)
+      y = etykieta('Wybrane modele', ML, y)
+      for (const rz of rzedy) {
+        const hR = H + px(4) + Math.max(...rz.map((f) => f.linie.length)) * lhP
+        miejsce(hR)
+        let x = ML
+        for (const f of rz) {
+          page.drawImage(f.img, { x: x + (f.kolW - f.w) / 2, y: y - H, width: f.w, height: H })
+          f.linie.forEach((l, i) => txC(l, x + f.kolW / 2, baza(y - H - px(4) - i * lhP, 6.6, lhP), 6.6, L, G6B))
+          x += f.kolW + odstep
+        }
+        y -= hR + px(6)
+      }
+    }
   }
 
   // ---------------------------------------------------------------- uwagi (warunek VAT 8% itp.) — drobnym drukiem

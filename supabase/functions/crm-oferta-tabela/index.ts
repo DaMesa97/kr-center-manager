@@ -20,7 +20,7 @@ import { wycenaZCennika, producentZCennikiem } from '../crm-oferta-pdf/cennik.ts
 import { pozycjeZeSklepu } from '../crm-oferta-pdf/sklep.ts'
 import { SCHEMA_ODCZYT, SCHEMA_MAIL, promptOdczytu, promptMailaOficjalnego, HANDLOWIEC, type Odczyt, type Mail } from '../crm-oferta-pdf/prompty.ts'
 import { bezCeny, doPdf, liczenieZ, opisSum, przeliczPozycje, pytania, zakresZdanie, type Liczenie, type PozycjaT, type UslugaT,
-  type Propozycja, type PropozycjaUslugi, type Zmiana } from './logika.ts'
+  type Propozycja, type PropozycjaUslugi, type Zmiana, dobierzZdjecia, podpisZdjecia, producenciZdjec, type ZdjecieModelu } from './logika.ts'
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined
 
@@ -306,7 +306,7 @@ async function generuj(db: SupabaseClient, o: Oferta, l: Liczenie, u: Record<str
       producent: o.producent, dotyczy, podstawa_cen: podstawaCen,
       handlowiec: { imie: styl.imie || HANDLOWIEC.imie, tel: u.firma_tel ?? '+48 504 800 103', email: u.firma_email ?? 'kontakt@podrzwi.pl' },
       pozycje, uslugi, sumy: { towar: pdfD.sumy.towar, uslugi: pdfD.sumy.uslugi, razem: pdfD.sumy.netto }, rabat: pdfD.rabat,
-      vat, zakres, uwagi: [], firma: u, logo: await zaladujLogo(db),
+      vat, zakres, uwagi: [], firma: u, logo: await zaladujLogo(db), wizualizacja: await zdjeciaDoPdf(db, o, l, dane.pozycje),
     }
     const pdf = await generujPdf(daneOferty, await zaladujCzcionki(db))
     const sciezka = `${o.lead_id ?? 'bez-klienta'}/oferta-${numer.replace(/\//g, '-')}-v${o.wersja}.pdf`
@@ -504,6 +504,24 @@ async function zaladujCzcionki(db: SupabaseClient): Promise<Czcionki> {
   }
   czcionkiCache = { light: await jedna(CZCIONKI.light), regular: await jedna(CZCIONKI.regular), medium: await jedna(CZCIONKI.medium), semibold: await jedna(CZCIONKI.semibold) }
   return czcionkiCache
+}
+
+/** Etap 3: zdjęcia modeli do „Wybrane modele” — wybór handlowca z kroku 3 (liczenie.zdjecia) albo dobór automatyczny. Błędy pobrania = bez zdjęcia. */
+async function zdjeciaDoPdf(db: SupabaseClient, o: Oferta, l: Liczenie, pozycje: PozycjaT[]): Promise<{ bajty: Uint8Array; podpis: string }[]> {
+  if (Array.isArray(l.zdjecia) && !l.zdjecia.length) return []
+  const prod = producenciZdjec(o.producent)
+  const zapytanie = db.from('zdjecia_modeli').select('producent, model, okleina_kolor, plik')
+  const { data } = Array.isArray(l.zdjecia) ? await zapytanie.in('plik', l.zdjecia) : prod.length ? await zapytanie.in('producent', prod) : { data: [] }
+  const kat = (data ?? []) as ZdjecieModelu[]
+  const wybrane = Array.isArray(l.zdjecia)
+    ? l.zdjecia.map((p) => kat.find((k) => k.plik === p)).filter((z): z is ZdjecieModelu => !!z).map((z) => ({ plik: z.plik, podpis: podpisZdjecia(z) }))
+    : dobierzZdjecia(pozycje, kat, o.producent)
+  const out: { bajty: Uint8Array; podpis: string }[] = []
+  for (const z of wybrane.slice(0, 8)) {
+    const { data: plik } = await db.storage.from(BUCKET).download(z.plik)
+    if (plik && plik.size > 100) out.push({ bajty: new Uint8Array(await plik.arrayBuffer()), podpis: z.podpis })
+  }
+  return out
 }
 
 async function zaladujLogo(db: SupabaseClient): Promise<DaneOferty['logo']> {

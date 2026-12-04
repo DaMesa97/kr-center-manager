@@ -399,3 +399,11 @@
 .crm-tab-diff td { font-size: 13px; }
 .crm-tab-diff tr.crm-tab-off td { opacity: .5; }
 .crm-tab-historia { margin: 0; padding-left: 18px; color: var(--crm-text2); font-size: 12px; }
+/* Etap 3: wizualizacja (zdjęcia modeli) */
+.crm-tab-wiz { margin: 14px 0; }
+.crm-tab-wiz-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
+.crm-tab-wiz-lista { display: flex; gap: 14px; flex-wrap: wrap; }
+.crm-tab-wiz-fig { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 110px; font-size: 12px; text-align: center; cursor: pointer; }
+.crm-tab-wiz-fig img, .crm-tab-wiz-img { height: 120px; max-width: 110px; object-fit: contain; background: var(--crm-line2, #f3f3f3); border-radius: 4px; }
+.crm-tab-wiz-img { display: block; width: 60px; }
+.crm-tab-wiz-off img { opacity: .35; }

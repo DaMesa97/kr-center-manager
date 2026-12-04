@@ -8,10 +8,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CrmOferta } from '../../types/crm'
 import type { ToastVariant } from '../../types'
-import { ofertaTabelaAkcja, zapiszTabeleOferty } from '../../hooks/useCrm'
+import { ofertaTabelaAkcja, signedUrlsDokumentow, zapiszTabeleOferty, zdjeciaModeli } from '../../hooks/useCrm'
 import {
   ZAKRES_OPCJE, bezCeny, doPdf, liczenieZ, policz, przeliczPozycje, pytania as liczPytania, zakresZdanie, etykietaRabatu,
-  ETYKIETA_CENY, kluczCeny, zastosujZmiany,
+  ETYKIETA_CENY, kluczCeny, zastosujZmiany, dobierzZdjecia, podpisZdjecia, producenciZdjec, type ZdjecieModelu,
   type Liczenie, type PozycjaT, type StawkaVat, type UslugaT, type Zmiana, type Propozycja, type Sumy,
 } from '../../../supabase/functions/crm-oferta-tabela/logika.ts'
 import { fmt, policzVat } from '../../../supabase/functions/crm-oferta-pdf/vat.ts'
@@ -186,6 +186,56 @@ function PanelZmiany({ z, pozycje, uslugi, l, sumyDla, busy, onWyslij, onZastosu
   )
 }
 
+/** Etap 3 — „Wybrane modele” w PDF: dobór automatyczny (logika.ts, ta sama co w funkcji), handlowiec odznacza zbędne. */
+function Wizualizacja({ pozycje, producent, l, onZmien }: { pozycje: PozycjaT[]; producent: string | null; l: Liczenie; onZmien: (zdjecia: string[] | null) => void }) {
+  const [kat, setKat] = useState<ZdjecieModelu[] | null>(null)
+  const [url, setUrl] = useState<Record<string, string>>({})
+  const prodKlucz = producenciZdjec(producent).join(',')
+  useEffect(() => {
+    let zyje = true
+    void zdjeciaModeli(prodKlucz ? prodKlucz.split(',') : []).then((r) => { if (zyje) setKat(r.data ?? []) })
+    return () => { zyje = false }
+  }, [prodKlucz])
+  const auto = useMemo(() => (kat ? dobierzZdjecia(pozycje, kat, producent) : []), [kat, pozycje, producent])
+  // do wyboru: dobrane automatycznie + to, co handlowiec już zaznaczył wcześniej (gdy tabela się zmieniła)
+  const opcje = useMemo(() => {
+    const m = new Map(auto.map((z) => [z.plik, z.podpis]))
+    for (const p of l.zdjecia ?? []) if (!m.has(p)) { const z = kat?.find((k) => k.plik === p); if (z) m.set(p, podpisZdjecia(z)) }
+    return [...m.entries()].map(([plik, podpis]) => ({ plik, podpis }))
+  }, [auto, l.zdjecia, kat])
+  const wybrane = new Set(Array.isArray(l.zdjecia) ? l.zdjecia : auto.map((z) => z.plik))
+  const sciezki = opcje.map((o) => o.plik).join('|')
+  useEffect(() => {
+    let zyje = true
+    if (sciezki) void signedUrlsDokumentow(sciezki.split('|')).then((u) => { if (zyje) setUrl(u) })
+    return () => { zyje = false }
+  }, [sciezki])
+  if (!kat) return <p className="crm-muted"><Spinner inline size={12} /> Szukam zdjęć modeli…</p>
+  if (!opcje.length) return <p className="crm-muted"><b>Wybrane modele:</b> brak zdjęć dla modeli z tej oferty — PDF bez tej sekcji.</p>
+  const przelacz = (plik: string) => {
+    const n = new Set(wybrane)
+    if (n.has(plik)) n.delete(plik); else n.add(plik)
+    onZmien(opcje.map((o) => o.plik).filter((p) => n.has(p)))
+  }
+  return (
+    <div className="crm-tab-wiz">
+      <div className="crm-tab-wiz-head">
+        <b>Wybrane modele w PDF</b>
+        <span className="crm-muted">{wybrane.size ? `${wybrane.size} ${wybrane.size === 1 ? 'zdjęcie' : 'zdjęcia'} pod podsumowaniem` : 'bez zdjęć'}</span>
+        {Array.isArray(l.zdjecia) && <button type="button" className="btn-link" onClick={() => onZmien(null)}>dobierz automatycznie</button>}
+      </div>
+      <div className="crm-tab-wiz-lista">
+        {opcje.map((o) => (
+          <label key={o.plik} className={`crm-tab-wiz-fig${wybrane.has(o.plik) ? '' : ' crm-tab-wiz-off'}`}>
+            {url[o.plik] ? <img src={url[o.plik]} alt={o.podpis} /> : <span className="crm-tab-wiz-img" />}
+            <span><input type="checkbox" checked={wybrane.has(o.plik)} onChange={() => przelacz(o.plik)} /> {o.podpis}</span>
+          </label>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onOpenLead }: Props) {
   const [pozycje, setPozycje] = useState<PozycjaT[]>(() => pozycjeZ(oferta))
   const [uslugi, setUslugi] = useState<UslugaT[]>(() => uslugiZ(oferta))
@@ -344,6 +394,7 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
               : <><dt>VAT {vat.stawka}</dt><dd>{zl(vat.vat)}</dd></>)}
             <dt className="crm-tab-razem">Razem brutto</dt><dd className="crm-tab-razem">{vat ? zl(vat.brutto) : '—'}</dd>
           </dl>
+          <Wizualizacja pozycje={pozycje} producent={oferta.producent ?? null} l={l} onZmien={(z) => void zapisz({ l: { ...l, zdjecia: z } })} />
           <p className="crm-muted"><b>Zakres w PDF:</b> {oferta.z_montazem !== false || !oferta.zakres ? zakresZdanie(l.zakres, oferta.z_montazem !== false) : oferta.zakres}</p>
           {vat?.uwaga && <p className="crm-tab-blad">{vat.uwaga}</p>}
         </section>
