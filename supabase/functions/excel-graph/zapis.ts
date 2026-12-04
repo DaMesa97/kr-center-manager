@@ -1,22 +1,105 @@
-// Zapis zamówienia z bota do skoroszytu przez Microsoft Graph (zamiast UiPath + makra) — 04.12.2026.
-// Wołane z orders-intake (po utworzeniu zlecenia w programie) oraz z excel-graph (podgląd / test na kopii „TEST …”).
-// Przełącznik: integration_settings.excel_bot_zapis = lista kategorii oddzielona przecinkami (np. „Bastion”); pusto = UiPath jak dotąd.
-// Gdy zapis się nie uda, orders-intake zwraca excel ≠ 'program' i Make woła UiPath jak wcześniej (nic nie ginie).
+// Zapis zamówienia z bota do skoroszytów przez Microsoft Graph (zamiast UiPath + makra) — 04–05.12.2026.
+// Wołane z orders-intake (po utworzeniu zlecenia w programie) oraz z excel-graph (podgląd / test na kopiach „TEST …”).
+// Przełącznik: integration_settings.excel_bot_zapis = lista kategorii oddzielona przecinkami (np. „Bastion,ST”); pusto = UiPath jak dotąd.
+// Zasada: najpierw odczyt i sprawdzenie WSZYSTKICH tabel (numery, liczba kolumn), dopiero potem zapis. Gdy nic nie zapisano
+// (walidacja, błąd odczytu) → orders-intake zwraca excel = 'uipath' i Make woła UiPath jak wcześniej. Gdy zapisano choć jeden
+// wiersz → 'program' (bez dubla od UiPath), a błąd reszty idzie do logu excel_bot_zapisy (status 'czesciowo').
+// Stanów magazynowych z makr NIE odtwarzamy (05.12: magazyn przechodzi do programu, pliki magazynowe w Excelu nieużywane).
 import { g, blad, token } from './graph.ts'
-import { wierszBastion, trescWebhooka, dzisSerial, nastepnyNumer, type Payload, type WierszBota } from './bot.ts'
+import { wierszBastion, dzisSerial, nastepnyNumer, type Payload } from './bot.ts'
+import { wierszST, typST, walidujST } from './bot_st.ts'
+import { wierszeDisting, typDisting, walidujDisting } from './bot_disting.ts'
+import { celeSTA, wierszeSTA, typSTA, walidujSTA, trescWebhookaSTA, numerDoWebhooka } from './bot_sta.ts'
 
 export const DRIVE = 'b!F29pXbVRg0WtEcsFNTN2oaKtIyBPx35Jl_H-TxI_BX5SoSt41tg0RJO6tTn6jPND'
-// skoroszyty w OneDrive konta krcenter (folder główny)
-export const PLIKI: Record<string, { id: string; arkusze: Record<string, string> }> = {
-  Bastion: {
-    id: '01EFJRMKH4QMBXA3S62BBKUG5NAZQ75GIM',
-    // tabela → nazwa arkusza w excel-sync (sheet_number_sheet = wykonawca)
-    arkusze: { zamowienia_center: 'Center', zamowienia_bold_center: 'Center', zamowienia_center_interior: 'Center' },
-  },
+// skoroszyty w OneDrive konta krcenter (folder główny) i ich kopie testowe („TEST hasla …”, bez danych produkcyjnych do pisania)
+export const PLIKI: Record<string, { id: string; test: string }> = {
+  Bastion: { id: '01EFJRMKH4QMBXA3S62BBKUG5NAZQ75GIM', test: '01EFJRMKDU2IEYB4A4TNHLWTCF7UOM42K4' },
+  STA: { id: '01EFJRMKA37QW2PTCFY5HKARYQXZCF6KHH', test: '01EFJRMKCN6MFGYQNGMBDII36JXG4IFBIZ' },
+  ST: { id: '01EFJRMKFXYALRF44AQBB3YOIYQAJOPDN7', test: '01EFJRMKH6W3PB5G4DBJEYECPVB3Z5GNAR' },
+  Disting: { id: '01EFJRMKANFATFDBFXDRBLMKPBUUOYJSZV', test: '01EFJRMKA44KFTRJFOGVDLLAM4Y5J27DD3' },
 }
 
 type Sb = { from: (t: string) => any }
-export type WynikZapisu = { ok: boolean; tryb: string; plik?: string; tabela?: string; nr?: number; wiersz?: unknown[]; blad?: string; kolizja?: boolean; filtry?: string[]; czas_ms?: number }
+type Wartosc = string | number | null
+// cel zapisu: skoroszyt + tabela; numer 'licznik' = pierwszy wiersz tabeli + 1, 'ostatni' = numer poprzedniego celu (Naswietla w STA)
+// rola: które zlecenie w programie dostaje numer z arkusza ('baza' = to z bota, 'ST' = noga ST Titana), arkusz = sheet_number_sheet
+// ('para' = zlecenie partnera DISTING PLUS w STA, linked_order_id = zlecenie z bota)
+type Cel = { plik: string; tabela: string; numer: 'licznik' | 'ostatni'; rola?: 'baza' | 'ST' | 'para'; arkusz?: string }
+type Plan = { cele: Cel[]; wiersz: (numery: number[], data: number, i: number) => Wartosc[]; webhook: (numery: number[]) => string | null }
+export type Zapisany = { plik: string; tabela: string; nr: number; rola?: string; arkusz?: string; kolizja?: boolean; filtry?: string[] }
+export type WynikZapisu = {
+  ok: boolean; tryb: string; plik?: string; tabela?: string; nr?: number; wiersz?: unknown; blad?: string
+  zapisane?: Zapisany[]; numery?: number[]; webhook?: string | null; czas_ms?: number
+}
+
+class Walidacja extends Error {}
+
+// ── plan zapisu dla kategorii (porty makr: bot.ts, bot_st.ts, bot_sta.ts) ──
+export function planuj(kategoria: string, p: Payload): Plan {
+  if (kategoria === 'Bastion') {
+    const kto = p.nowyBot === 'TAK' ? 'NOWY BOT' : 'BOT'
+    const tabela = wierszBastion(p, 0, 0, kto).tabela
+    return {
+      cele: [{ plik: 'Bastion', tabela, numer: 'licznik', rola: 'baza', arkusz: 'Center' }],
+      wiersz: (n, d) => wierszBastion(p, n[0], d, kto).wartosci,
+      // webhook „nowe zamówienie” z makra Bastion dla BOT praktycznie nie dochodzi (2 ze 126 w 30 dni) — program też go nie wysyła
+      webhook: () => null,
+    }
+  }
+  if (kategoria === 'ST') {
+    const w = walidujST(p)
+    if (w.bledy.length) throw new Walidacja(w.bledy.join('; '))
+    const typ = typST(p)
+    const tabela = wierszST(p, 0, 0).tabela
+    return {
+      cele: [{ plik: 'ST', tabela, numer: 'licznik', rola: 'baza', arkusz: typ === 'KR' ? 'Center' : typ === 'WZ' ? 'WZ' : '*' }],
+      wiersz: (n, d) => wierszST(p, n[0], d, 'BOT').wartosci,
+      webhook: () => null, // makro ST dla BOT webhooka nie wysyła (0 z 23 w 30 dni)
+    }
+  }
+  if (kategoria === 'STA') {
+    const msg = walidujSTA(p)
+    if (msg) throw new Walidacja(msg)
+    const typ = typSTA(p)
+    const ark = typ === 'PA' ? 'Profil' : typ === 'CA' ? 'Center' : 'WZ'
+    const cele: Cel[] = celeSTA(p).map((c) => ({
+      plik: c.plik, tabela: c.tabela, numer: c.numer,
+      ...(c.tabela === 'Tabela16' ? {} : { rola: c.plik === 'ST' ? 'ST' as const : 'baza' as const, arkusz: ark }),
+    }))
+    const ileLicznikow = cele.filter((c) => c.numer === 'licznik').length
+    // makro buduje wiersze ze znanymi numerami; brakujące (późniejsze cele) uzupełniamy zerem — wiersz i nie używa numerów celów > i
+    const pelne = (n: number[]) => [...n, ...new Array(Math.max(0, ileLicznikow - n.length)).fill(0)]
+    return {
+      cele,
+      wiersz: (n, d, i) => wierszeSTA(p, pelne(n), d, 'BOT')[i].wartosci,
+      // jedyna kategoria, w której makro dla BOT naprawdę wysyła „nowe zamówienie” (64 z 72 w 30 dni) → Make 1119694
+      webhook: (n) => trescWebhookaSTA(p, numerDoWebhooka(p, n), typ),
+    }
+  }
+  if (kategoria === 'Disting') {
+    const bledy = walidujDisting(p)
+    if (bledy.length) throw new Walidacja(bledy.join('; '))
+    const typ = typDisting(p)
+    const ark = typ === 'PD' ? 'Profil' : typ === 'CD' ? 'Center' : 'WZ'
+    // Disting (licznik) → [Naswietla/Tabela16 z numerem Disting] → [DISTING PLUS: STA (własny licznik), zlecenie pary w programie]
+    const cele: Cel[] = wierszeDisting(p, 0, 0, 'BOT').map((x) => ({
+      plik: x.plik, tabela: x.tabela, numer: x.numer === 'tabela' ? 'licznik' as const : 'ostatni' as const,
+      ...(x.tabela === 'Tabela16' ? {} : { rola: x.plik === 'STA' ? 'para' as const : 'baza' as const, arkusz: ark }),
+    }))
+    return {
+      cele,
+      wiersz: (n, d, i) => wierszeDisting(p, n[0], d, 'BOT', n[1] ?? 0)[i].wartosci,
+      webhook: () => null, // makro Disting dla BOT webhooka praktycznie nie wysyła (1 z 35 w 30 dni) — nie zmieniamy zachowania
+    }
+  }
+  throw new Walidacja(`Kategoria ${kategoria}: zapis przez program jeszcze nieobsługiwany (zostaje UiPath)`)
+}
+
+export async function wlaczoneKategorie(sb: Sb): Promise<string[]> {
+  const { data } = await sb.from('integration_settings').select('value').eq('key', 'excel_bot_zapis').maybeSingle()
+  return String(data?.value ?? '').split(',').map((x: string) => x.trim()).filter(Boolean)
+}
 
 type Filtr = { id: string; nazwa: string; kryteria: Record<string, unknown> }
 
@@ -31,133 +114,169 @@ async function aktywneFiltry(t: string, tab: string, h: Record<string, string>):
   }))
 }
 
-export async function wlaczoneKategorie(sb: Sb): Promise<string[]> {
-  const { data } = await sb.from('integration_settings').select('value').eq('key', 'excel_bot_zapis').maybeSingle()
-  return String(data?.value ?? '').split(',').map((x: string) => x.trim()).filter(Boolean)
-}
-
-function zbuduj(kategoria: string, p: Payload, nr: number, data: number, kto: string): WierszBota {
-  if (kategoria === 'Bastion') return wierszBastion(p, nr, data, kto)
-  throw new Error(`Kategoria ${kategoria}: zapis przez program jeszcze nieobsługiwany (zostaje UiPath)`)
-}
-
-// tryb: 'podglad' (nic nie zapisuje), 'test' (zapis do kopii „TEST …” podanej w plikId), 'zapis' (oryginał)
-export async function zapiszBota(sb: Sb, p: Payload, opt: { tryb: 'podglad' | 'test' | 'zapis'; orderId?: number; plikId?: string }): Promise<WynikZapisu> {
-  const start = Date.now()
-  const kategoria = String(p.category ?? '')
-  const wynik: WynikZapisu = { ok: false, tryb: opt.tryb }
-  let sid = ''
-  let t = ''
-  let item = ''
+// jeden wiersz na górę tabeli: ochrona arkusza (bez hasła) i filtr tabeli zdjęte na czas zapisu, potem przywrócone
+async function dopisz(t: string, item: string, h: Record<string, string>, tabela: string, wartosci: Wartosc[], formuly: (string | null)[], nr: number, licznik: boolean): Promise<Zapisany> {
+  const tab = `${item}/workbook/tables/${encodeURIComponent(tabela)}`
+  const z: Zapisany = { plik: '', tabela, nr }
+  const ws = await g(t, `${tab}/worksheet?$select=name`, { headers: h })
+  const wsPath = `${item}/workbook/worksheets/${encodeURIComponent(String(ws.json.name ?? ''))}/protection`
+  const pr = await g(t, wsPath, { headers: h })
+  if (pr.json.protected) {
+    const u = await g(t, `${wsPath}/unprotect`, { method: 'POST', headers: h })
+    if (u.status >= 300) throw new Error(`${tabela}: nie zdjęto ochrony arkusza: ${blad(u.json)}`)
+  }
+  // filtr (np. DZIEŃ TYGODNIA = PIĄTEK) blokuje wstawianie w Excelu online (InsertDeleteConflict)
+  let filtry: Filtr[] = []
   try {
-    const def = PLIKI[kategoria]
-    if (!def) throw new Error(`Kategoria ${kategoria}: brak skoroszytu w programie`)
-    t = await token()
-    item = `/drives/${DRIVE}/items/${opt.tryb === 'test' ? opt.plikId : def.id}`
-    const meta = await g(t, `${item}?$select=name`)
-    const nazwa = String(meta.json.name ?? '')
-    if (!nazwa) throw new Error(`Nie widzę pliku: ${blad(meta.json)}`)
-    if (opt.tryb === 'test' && !nazwa.startsWith('TEST ')) throw new Error(`Tryb test tylko na kopii „TEST …” (to jest „${nazwa}”)`)
-    wynik.plik = nazwa
-    const kto = p.nowyBot === 'TAK' ? 'NOWY BOT' : 'BOT'
-    // tabela zależy tylko od danych (system), numer z pierwszego wiersza tej tabeli
-    const wstepny = zbuduj(kategoria, p, 0, 0, kto)
-    const tabela = wstepny.tabela
-    wynik.tabela = tabela
-    const ses = await g(t, `${item}/workbook/createSession`, { method: 'POST', body: JSON.stringify({ persistChanges: opt.tryb !== 'podglad' }) })
-    sid = String(ses.json.id ?? '')
-    if (!sid) throw new Error(`Sesja skoroszytu: ${blad(ses.json)}`)
-    const h = { 'workbook-session-id': sid }
-    const tab = `${item}/workbook/tables/${encodeURIComponent(tabela)}`
-    const gora = await g(t, `${tab}/rows/itemAt(index=0)/range?$select=values,formulasR1C1`, { headers: h })
-    const goraW = (gora.json.values as unknown[][] | undefined)?.[0]
-    const goraF = (gora.json.formulasR1C1 as unknown[][] | undefined)?.[0]
-    if (!goraW || !goraF) throw new Error(`Odczyt pierwszego wiersza ${tabela}: ${blad(gora.json)}`)
-    const nr = nastepnyNumer(goraW[0])
-    const w = zbuduj(kategoria, p, nr, dzisSerial(), kto)
-    if (w.wartosci.length !== goraW.length) throw new Error(`Tabela ${tabela} ma ${goraW.length} kolumn, program zna ${w.wartosci.length} — układ arkusza się zmienił`)
-    // kolumny, których makro nie wypełnia: formuła z wiersza niżej (R1C1 = te same odwołania względne), inaczej puste
-    const formuly = goraF.map((f, i) => (w.wartosci[i] === null && typeof f === 'string' && f.startsWith('=') ? f : null))
-    const wartosci = w.wartosci.map((v) => (v === null ? '' : v))
-    wynik.nr = nr
-    wynik.wiersz = w.wartosci.map((v, i) => formuly[i] ?? v)
-    if (opt.tryb === 'podglad') { wynik.ok = true; return wynik }
-
-    // ochrona arkusza (bez hasła): zdejmij → dopisz na górę → załóż z tymi samymi opcjami
-    const ws = await g(t, `${tab}/worksheet?$select=name`, { headers: h })
-    const wsPath = `${item}/workbook/worksheets/${encodeURIComponent(String(ws.json.name ?? ''))}/protection`
-    const pr = await g(t, wsPath, { headers: h })
-    if (pr.json.protected) {
-      const u = await g(t, `${wsPath}/unprotect`, { method: 'POST', headers: h })
-      if (u.status >= 300) throw new Error(`Nie zdjęto ochrony arkusza: ${blad(u.json)}`)
+    filtry = await aktywneFiltry(t, tab, h)
+    if (filtry.length) {
+      const c = await g(t, `${tab}/clearFilters`, { method: 'POST', headers: h })
+      if (c.status >= 300) throw new Error(`${tabela}: nie zdjęto filtra tabeli: ${blad(c.json)}`)
+      z.filtry = filtry.map((f) => f.nazwa)
     }
-    // filtr w tabeli (np. DZIEŃ TYGODNIA = PIĄTEK) blokuje wstawianie w Excelu online (InsertDeleteConflict):
-    // zapamiętaj kryteria → zdejmij → dopisz → nałóż te same kryteria
-    let filtry: Filtr[] = []
-    try {
-      filtry = await aktywneFiltry(t, tab, h)
-      if (filtry.length) {
-        const c = await g(t, `${tab}/clearFilters`, { method: 'POST', headers: h })
-        if (c.status >= 300) throw new Error(`Nie zdjęto filtra tabeli: ${blad(c.json)}`)
-        wynik.filtry = filtry.map((f) => f.nazwa)
-      }
-      const add = await g(t, `${tab}/rows/add`, { method: 'POST', headers: h, body: JSON.stringify({ index: 0, values: [wartosci.map((v, i) => (formuly[i] ? null : v))] }) })
-      if (add.status >= 300) throw new Error(`Dopisanie wiersza: ${blad(add.json)}`)
-      if (formuly.some(Boolean)) {
-        const f = await g(t, `${tab}/rows/itemAt(index=0)/range`, { method: 'PATCH', headers: h, body: JSON.stringify({ formulasR1C1: [formuly] }) })
-        if (f.status >= 300) throw new Error(`Formuły w nowym wierszu: ${blad(f.json)}`)
-      }
-      // kolizja numeru (ktoś dopisał w tej samej chwili): drugi wiersz z tym samym numerem → bierzemy kolejny
+    const add = await g(t, `${tab}/rows/add`, { method: 'POST', headers: h, body: JSON.stringify({ index: 0, values: [wartosci.map((v, i) => (formuly[i] ? null : v ?? ''))] }) })
+    if (add.status >= 300) throw new Error(`${tabela}: dopisanie wiersza: ${blad(add.json)}`)
+    if (formuly.some(Boolean)) {
+      const f = await g(t, `${tab}/rows/itemAt(index=0)/range`, { method: 'PATCH', headers: h, body: JSON.stringify({ formulasR1C1: [formuly] }) })
+      if (f.status >= 300) throw new Error(`${tabela}: formuły w nowym wierszu: ${blad(f.json)}`)
+    }
+    // kolizja numeru (ktoś dopisał w tej samej chwili): drugi wiersz z numerem ≥ naszego → bierzemy kolejny
+    if (licznik) {
       const drugi = await g(t, `${tab}/rows/itemAt(index=1)/range?$select=values`, { headers: h })
       const nr2 = Number((drugi.json.values as unknown[][] | undefined)?.[0]?.[0])
       if (nr2 >= nr) {
-        const nowy = nr2 + 1
-        await g(t, `${tab}/rows/itemAt(index=0)/range/cell(row=0,column=0)`, { method: 'PATCH', headers: h, body: JSON.stringify({ values: [[nowy]] }) })
-        wynik.kolizja = true
-        wynik.nr = nowy
+        z.nr = nr2 + 1
+        z.kolizja = true
+        await g(t, `${tab}/rows/itemAt(index=0)/range/cell(row=0,column=0)`, { method: 'PATCH', headers: h, body: JSON.stringify({ values: [[z.nr]] }) })
       }
-    } finally {
-      for (const f of filtry) {
-        const a = await g(t, `${tab}/columns/${encodeURIComponent(f.id)}/filter/apply`, { method: 'POST', headers: h, body: JSON.stringify({ criteria: f.kryteria }) })
-        if (a.status >= 300) console.error('excel-bot: nie przywrócono filtra', f.nazwa, blad(a.json))
+    }
+  } finally {
+    for (const f of filtry) {
+      const a = await g(t, `${tab}/columns/${encodeURIComponent(f.id)}/filter/apply`, { method: 'POST', headers: h, body: JSON.stringify({ criteria: f.kryteria }) })
+      if (a.status >= 300) console.error('excel-bot: nie przywrócono filtra', tabela, f.nazwa, blad(a.json))
+    }
+    if (pr.json.protected) {
+      const p2 = await g(t, `${wsPath}/protect`, { method: 'POST', headers: h, body: JSON.stringify({ options: pr.json.options }) })
+      if (p2.status >= 300) console.error('excel-bot: nie założono ochrony', tabela, blad(p2.json))
+    }
+  }
+  return z
+}
+
+// tryb: 'podglad' (nic nie zapisuje), 'test' (zapis do kopii „TEST …”), 'zapis' (oryginały)
+export async function zapiszBota(sb: Sb, p: Payload, opt: { tryb: 'podglad' | 'test' | 'zapis'; orderId?: number }): Promise<WynikZapisu> {
+  const start = Date.now()
+  const kategoria = String(p.category ?? '')
+  const wynik: WynikZapisu = { ok: false, tryb: opt.tryb, zapisane: [] }
+  const sesje: Record<string, { item: string; sid: string; nazwa: string }> = {}
+  let t = ''
+  let wiersze: { cel: Cel; nr: number; wartosci: Wartosc[]; formuly: (string | null)[] }[] = []
+  try {
+    const plan = planuj(kategoria, p)
+    t = await token()
+    // 1) sesje skoroszytów + odczyt pierwszego wiersza każdej tabeli (numer, liczba kolumn, formuły) — nic jeszcze nie zapisujemy
+    const gory: { w: unknown[]; f: unknown[] }[] = []
+    for (const c of plan.cele) {
+      if (!sesje[c.plik]) {
+        const def = PLIKI[c.plik]
+        if (!def) throw new Error(`Brak skoroszytu ${c.plik} w programie`)
+        const item = `/drives/${DRIVE}/items/${opt.tryb === 'test' ? def.test : def.id}`
+        const meta = await g(t, `${item}?$select=name`)
+        const nazwa = String(meta.json.name ?? '')
+        if (!nazwa) throw new Error(`Nie widzę pliku ${c.plik}: ${blad(meta.json)}`)
+        if (opt.tryb === 'test' && !nazwa.startsWith('TEST ')) throw new Error(`Tryb test tylko na kopii „TEST …” (to jest „${nazwa}”)`)
+        const ses = await g(t, `${item}/workbook/createSession`, { method: 'POST', body: JSON.stringify({ persistChanges: opt.tryb !== 'podglad' }) })
+        const sid = String(ses.json.id ?? '')
+        if (!sid) throw new Error(`Sesja skoroszytu ${nazwa}: ${blad(ses.json)}`)
+        sesje[c.plik] = { item, sid, nazwa }
       }
-      if (pr.json.protected) {
-        const p2 = await g(t, `${wsPath}/protect`, { method: 'POST', headers: h, body: JSON.stringify({ options: pr.json.options }) })
-        if (p2.status >= 300) console.error('excel-bot: nie założono ochrony', blad(p2.json))
-      }
+      const s = sesje[c.plik]
+      const gora = await g(t, `${s.item}/workbook/tables/${encodeURIComponent(c.tabela)}/rows/itemAt(index=0)/range?$select=values,formulasR1C1`, { headers: { 'workbook-session-id': s.sid } })
+      const w = (gora.json.values as unknown[][] | undefined)?.[0], f = (gora.json.formulasR1C1 as unknown[][] | undefined)?.[0]
+      if (!w || !f) throw new Error(`Odczyt pierwszego wiersza ${s.nazwa} / ${c.tabela}: ${blad(gora.json)}`)
+      gory.push({ w, f })
+    }
+    // 2) numery i wiersze
+    const numery: number[] = []
+    const data = dzisSerial()
+    let ostatni = 0
+    wiersze = plan.cele.map((c, i) => {
+      const nr = c.numer === 'licznik' ? nastepnyNumer(gory[i].w[0]) : ostatni
+      if (c.numer === 'licznik') numery.push(nr)
+      ostatni = nr
+      return { cel: c, nr, wartosci: [], formuly: [] }
+    })
+    wiersze.forEach((x, i) => {
+      const szer = gory[i].w.length
+      let v = plan.wiersz(numery.slice(0, plan.cele.slice(0, i + 1).filter((c) => c.numer === 'licznik').length), data, i)
+      if (v.length > szer) throw new Error(`${sesje[x.cel.plik].nazwa} / ${x.cel.tabela}: tabela ma ${szer} kolumn, program chce wpisać ${v.length} — układ arkusza się zmienił`)
+      if (v.length < szer) v = [...v, ...new Array(szer - v.length).fill(null)]
+      // kolumny, których makro nie wypełnia: formuła z wiersza niżej (R1C1 = te same odwołania względne), inaczej puste
+      x.formuly = gory[i].f.map((f, k) => (v[k] === null && typeof f === 'string' && f.startsWith('=') ? f : null))
+      x.wartosci = v
+    })
+    wynik.numery = numery
+    wynik.plik = sesje[plan.cele[0].plik].nazwa
+    wynik.tabela = plan.cele[0].tabela
+    wynik.nr = wiersze[0].nr
+    wynik.wiersz = wiersze.map((x) => ({ plik: sesje[x.cel.plik].nazwa, tabela: x.cel.tabela, nr: x.nr, wiersz: x.wartosci.map((v, k) => x.formuly[k] ?? v) }))
+    wynik.webhook = plan.webhook(numery)
+    if (opt.tryb === 'podglad') { wynik.ok = true; return wynik }
+
+    // 3) zapis po kolei (kolejność jak w makrze)
+    for (const x of wiersze) {
+      const s = sesje[x.cel.plik]
+      const z = await dopisz(t, s.item, { 'workbook-session-id': s.sid }, x.cel.tabela, x.wartosci, x.formuly, x.nr, x.cel.numer === 'licznik')
+      wynik.zapisane!.push({ ...z, plik: s.nazwa, rola: x.cel.rola, arkusz: x.cel.arkusz })
     }
     wynik.ok = true
     return wynik
   } catch (e) {
-    wynik.blad = e instanceof Error ? e.message : String(e)
+    wynik.blad = (e instanceof Walidacja ? 'Walidacja: ' : '') + (e instanceof Error ? e.message : String(e))
     return wynik
   } finally {
-    if (sid) await g(t, `${item}/workbook/closeSession`, { method: 'POST', headers: { 'workbook-session-id': sid } }).catch(() => null)
+    for (const s of Object.values(sesje)) await g(t, `${s.item}/workbook/closeSession`, { method: 'POST', headers: { 'workbook-session-id': s.sid } }).catch(() => null)
     wynik.czas_ms = Date.now() - start
     if (opt.tryb !== 'podglad') {
+      const status = wynik.ok ? 'ok' : wynik.zapisane?.length ? 'czesciowo' : 'blad'
       await sb.from('excel_bot_zapisy').insert({
         order_id: opt.orderId ?? null, kategoria, plik: wynik.plik ?? null, tabela: wynik.tabela ?? null, nr: wynik.nr ?? null,
-        tryb: opt.tryb, status: wynik.ok ? 'ok' : 'blad', blad: wynik.blad ?? null, wiersz: wynik.wiersz ?? null, czas_ms: wynik.czas_ms,
+        tryb: opt.tryb, status, blad: wynik.blad ?? null, wiersz: { wiersze: wynik.wiersz ?? null, zapisane: wynik.zapisane }, czas_ms: wynik.czas_ms,
       }).then(() => null, () => null)
     }
   }
 }
 
-// Po udanym zapisie do oryginału: numer arkusza w zleceniu + webhook jak z makra (Make 1119694: pochwyty Wobi, szyby, dynamic-handler)
+// Czy program wpisał coś do Excela (wtedy Make NIE woła UiPath — inaczej byłby dubel)
+export const programWpisal = (w: WynikZapisu) => w.ok || (w.zapisane?.length ?? 0) > 0
+
+// Po zapisie do oryginałów: numer arkusza w zleceniach (baza + noga ST Titana) + webhook jak z makra (Make 1119694)
 export async function poZapisie(sb: Sb, p: Payload, orderId: number | undefined, w: WynikZapisu): Promise<void> {
-  if (!w.ok || w.tryb !== 'zapis' || !w.nr) return
-  const def = PLIKI[String(p.category ?? '')]
+  if (w.tryb !== 'zapis' || !w.zapisane?.length) return
+  const teraz = new Date().toISOString()
   if (orderId) {
-    const { data } = await sb.from('orders').select('extra_fields').eq('id', orderId).maybeSingle()
-    const ef = (data?.extra_fields ?? {}) as Record<string, unknown>
-    await sb.from('orders').update({
-      extra_fields: { ...ef, sheet_number: String(w.nr), sheet_number_sheet: def?.arkusze[w.tabela ?? ''] ?? null, sheet_number_at: new Date().toISOString(),
-        excel_zapis: { plik: w.plik, tabela: w.tabela, nr: w.nr, at: new Date().toISOString(), przez: 'program' } },
-    }).eq('id', orderId)
+    for (const z of w.zapisane) {
+      if (!z.rola) continue
+      let id: number | undefined = orderId
+      if (z.rola === 'ST') {
+        const { data } = await sb.from('orders').select('id').eq('extra_fields->>titan_group', String(orderId)).eq('extra_fields->>titan_role', 'ST').maybeSingle()
+        id = data?.id
+      } else if (z.rola === 'para') {
+        const { data } = await sb.from('orders').select('id').eq('linked_order_id', orderId).eq('category', 'STA').maybeSingle()
+        id = data?.id
+      }
+      if (!id) continue
+      const { data } = await sb.from('orders').select('extra_fields').eq('id', id).maybeSingle()
+      const ef = (data?.extra_fields ?? {}) as Record<string, unknown>
+      await sb.from('orders').update({
+        extra_fields: { ...ef, sheet_number: String(z.nr), sheet_number_sheet: z.arkusz ?? null, sheet_number_at: teraz,
+          excel_zapis: { plik: z.plik, tabela: z.tabela, nr: z.nr, at: teraz, przez: 'program' } },
+      }).eq('id', id)
+    }
   }
   const { data: hook } = await sb.from('integration_settings').select('value').eq('key', 'excel_bot_webhook').maybeSingle()
   const url = String(hook?.value ?? '').trim()
-  if (url.startsWith('https://hook.')) {
-    await fetch(url, { method: 'POST', body: trescWebhooka(p, w.nr, 'BOT') }).catch((e) => console.error('excel-bot webhook:', e))
+  if (url.startsWith('https://hook.') && w.webhook) {
+    await fetch(url, { method: 'POST', body: w.webhook }).catch((e) => console.error('excel-bot webhook:', e))
   }
 }

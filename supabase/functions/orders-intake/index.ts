@@ -1,6 +1,6 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.43.0'
-import { zapiszBota, poZapisie, wlaczoneKategorie } from '../excel-graph/zapis.ts'
+import { zapiszBota, poZapisie, wlaczoneKategorie, programWpisal } from '../excel-graph/zapis.ts'
 
 // Helper: bezpieczny JSON parse
 const safeJsonParse = (text: string): unknown => {
@@ -366,8 +366,8 @@ serve(async (req) => {
       try {
         if ((await wlaczoneKategorie(supabase)).includes(String(body.category ?? ''))) {
           const w = await zapiszBota(supabase, body, { tryb: 'zapis', orderId: Number(result.order_id) })
-          excel = w.ok ? { tryb: 'program', nr: w.nr } : { tryb: 'uipath', blad: w.blad }
-          if (w.ok) await poZapisie(supabase, body, Number(result.order_id), w).catch((e) => console.error('excel-bot poZapisie:', e))
+          excel = programWpisal(w) ? { tryb: 'program', nr: w.nr, blad: w.blad } : { tryb: 'uipath', blad: w.blad }
+          if (programWpisal(w)) await poZapisie(supabase, body, Number(result.order_id), w).catch((e) => console.error('excel-bot poZapisie:', e))
         }
       } catch (e) {
         excel = { tryb: 'uipath', blad: e instanceof Error ? e.message : String(e) }

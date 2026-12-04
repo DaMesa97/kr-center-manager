@@ -157,11 +157,11 @@ Deno.serve(async (req) => {
     try { return odp(200, await testZapisu(await token(), body)) } catch (e) { return odp(200, { error: e instanceof Error ? e.message : String(e) }) }
   }
   if (body.akcja === 'bot') {
-    // zamówienie z bota → wiersz w skoroszycie: 'podglad' (bez zapisu) albo 'test' (tylko kopia „TEST …”, plikId)
-    const b2 = body as { tryb?: string; payload?: Record<string, unknown>; plikId?: string; orderId?: number }
+    // zamówienie z bota → wiersz w skoroszycie: 'podglad' (bez zapisu) albo 'test' (kopie „TEST hasla …” wszystkich skoroszytów)
+    const b2 = body as { tryb?: string; payload?: Record<string, unknown>; orderId?: number }
     if (b2.tryb !== 'podglad' && b2.tryb !== 'test') return odp(400, { error: 'tryb: podglad albo test (zapis do oryginału robi orders-intake)' })
     const sb = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '')
-    return odp(200, await zapiszBota(sb, b2.payload ?? {}, { tryb: b2.tryb, plikId: b2.plikId, orderId: b2.orderId }))
+    return odp(200, await zapiszBota(sb, b2.payload ?? {}, { tryb: b2.tryb, orderId: b2.orderId }))
   }
   if (body.akcja !== 'test') return odp(400, { error: 'Nieznana akcja' })
   try {
