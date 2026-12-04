@@ -18,6 +18,7 @@ import {
   type OfertaOficjalnaForm,
 } from '../../hooks/useCrm'
 import Spinner from '../Spinner'
+import CrmNowaOferta from './CrmNowaOferta'
 
 type Props = {
   leadId: string
@@ -51,7 +52,16 @@ const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(1)
 // producenci z cennikiem w crm.cennik_pozycje (KR Center: wewnętrzne, zewnętrzne, Bastion; DRE); Erkado później
 const CENNIKI = ['KR Center', 'DRE']
 
-export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCreated, onCancel, pozwolNoweLiczenie = false }: Props) {
+/** 04.12: superadmin dostaje krok 1 nowego liczenia (makieta „Rodzaj i wejście”); stary formularz dalej pod linkiem. */
+export default function CrmOfertaOficjalnaForm(props: Props) {
+  const [stary, setStary] = useState(false)
+  if (props.pozwolNoweLiczenie && !stary) {
+    return <CrmNowaOferta leadId={props.leadId} klient={props.klient} pushToast={props.pushToast} onCreated={props.onCreated} onCancel={props.onCancel} onStary={() => setStary(true)} />
+  }
+  return <StaryFormularz {...props} pozwolNoweLiczenie={false} />
+}
+
+function StaryFormularz({ leadId, klient, pushToast, onCreated, onCancel, pozwolNoweLiczenie = false }: Props) {
   const [f, setF] = useState<OfertaOficjalnaForm>(empty)
   const [busy, setBusy] = useState(false)
   const [nowe, setNowe] = useState(false)

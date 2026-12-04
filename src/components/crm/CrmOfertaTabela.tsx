@@ -16,6 +16,7 @@ import {
 } from '../../../supabase/functions/crm-oferta-tabela/logika.ts'
 import { fmt, policzVat } from '../../../supabase/functions/crm-oferta-pdf/vat.ts'
 import Spinner from '../Spinner'
+import { ZMIANA_PO_ODCZYCIE } from './CrmNowaOferta'
 
 type Props = {
   oferta: CrmOferta
@@ -308,6 +309,16 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
     if (err) { pushToast(err.message, 'error'); return }
     setL((x) => ({ ...x, zmiana: { tekst, stan: 'liczy', od: new Date().toISOString(), propozycje: [], uslugi: [], rabat: null, niezrozumiane: [], uwagi: [] } }))
   }
+  // krok 1 (Konfiguracja PDF): „co zmienić względem PDF-a” czeka w localStorage — po odczycie idzie jako zmiana wiadomością
+  useEffect(() => {
+    if (l.stan !== 'tabela' || l.zmiana || busy) return
+    let tekst: string | null = null
+    try { tekst = localStorage.getItem(ZMIANA_PO_ODCZYCIE(oferta.id)) } catch { /* brak dostępu */ }
+    if (!tekst) return
+    try { localStorage.removeItem(ZMIANA_PO_ODCZYCIE(oferta.id)) } catch { /* nic */ }
+    void wyslijZmiane(tekst)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [l.stan, l.zmiana, oferta.id])
   const sumyDla = (p: PozycjaT[], u: UslugaT[], ll: Liczenie) => policz({ ...dane, pozycje: p, uslugi: u }, ll)
 
   // ---------------------------------------------------------------- render

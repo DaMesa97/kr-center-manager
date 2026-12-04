@@ -10798,3 +10798,33 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
 .reklamacje-wew-tabela th { text-align: left; color: var(--color-text-muted); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--color-border); }
 .reklamacje-wew-tabela td { padding: 4px 6px; border-bottom: 1px solid #eef0f3; }
 .reklamacje-wew-tabela td:not(:first-child), .reklamacje-wew-tabela th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* 04.12 nowe liczenie ofert — krok 1 „Rodzaj i wejście” (makieta ekran 1) */
+.crm-nowa { display: flex; flex-direction: column; gap: 16px; }
+.crm-nowa-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.crm-nowa-head h4 { margin: 2px 0 0; font-size: 20px; }
+.crm-nowa-kroki { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px; }
+.crm-nowa-kroki li { border: 1px solid var(--border, #e3e6eb); color: #5b6472; border-radius: 999px; padding: 5px 12px; background: #fff; }
+.crm-nowa-kroki li.crm-nowa-krok--on { background: #111; border-color: #111; color: #fff; font-weight: 600; }
+.crm-nowa-rodzaje { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 900px) { .crm-nowa-rodzaje { grid-template-columns: 1fr; } }
+.crm-nowa-rodzaj { text-align: left; background: #fff; border: 1px solid #e3e6eb; border-radius: 12px; padding: 16px; cursor: pointer; color: #1f2937; display: flex; flex-direction: column; gap: 6px; font: inherit; }
+.crm-nowa-rodzaj:hover { border-color: #9ca3af; }
+.crm-nowa-rodzaj--on { border: 2px solid #111; padding: 15px; }
+.crm-nowa-rodzaj-nazwa { font-weight: 700; font-size: 16px; }
+.crm-nowa-rodzaj-opis { color: #4b5563; line-height: 1.45; }
+.crm-nowa-rodzaj-wynik { color: #6b7280; font-size: 12px; margin-top: 4px; }
+.crm-nowa-wejscie { background: #fff; border: 1px solid #e3e6eb; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.crm-nowa-wejscie h5 { margin: 0; font-size: 15px; }
+.crm-nowa-pliki { border: 1.5px dashed #c9ced6; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.crm-nowa-link { align-self: flex-start; font-size: 13px; }
+.crm-nowa-opcje { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: flex-start; }
+.crm-nowa-montaz { display: flex; flex-direction: column; gap: 6px; }
+.crm-nowa-montaz > div { display: flex; gap: 6px; }
+.crm-nowa-historia { display: flex; flex-direction: column; gap: 6px; }
+.crm-nowa-historia-lista { display: flex; flex-wrap: wrap; gap: 8px; }
+.crm-nowa-chip { display: inline-flex; gap: 6px; align-items: center; border: 1px solid #d5d9e0; border-radius: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer; background: #fff; }
+.crm-nowa-chip--on { border-color: #111; background: #f3f4f6; }
+.crm-nowa-podp { margin: 0; }
+.crm-nowa-akcje { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.crm-nowa-akcje-prawo { display: flex; gap: 8px; }
