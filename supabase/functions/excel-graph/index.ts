@@ -93,6 +93,31 @@ async function testZapisu(t: string, b: { akcja?: string; drive?: string; id?: s
     const s2 = await g(t, wp)
     return { arkusz: b.tabela, zalozenie: p1.status < 300 ? 'ok' : blad(p1.json), po_zalozeniu: s1.json.protected, zdjecie: u1.status < 300 ? 'ok' : blad(u1.json), po_zdjeciu: s2.json.protected }
   }
+  if (b.akcja === 'cykl_ochrony') {
+    // dla każdego arkusza z tabelą zamówień: zdejmij ochronę BEZ hasła i załóż z tymi samymi opcjami (w sesji skoroszytu)
+    const ses = await g(t, `${item}/workbook/createSession`, { method: 'POST', body: JSON.stringify({ persistChanges: true }) })
+    const sid = String(ses.json.id ?? '')
+    const h = sid ? { 'workbook-session-id': sid } : {}
+    const tabele = await g(t, `${item}/workbook/tables?$select=name`, { headers: h })
+    const out: Record<string, unknown> = {}
+    const zrobione = new Set<string>()
+    for (const tb of (tabele.json.value as { name: string }[] | undefined) ?? []) {
+      if (!/^zamowienia_/i.test(tb.name) || /wz12/i.test(tb.name)) continue
+      const ws = await g(t, `${item}/workbook/tables/${encodeURIComponent(tb.name)}/worksheet?$select=name`, { headers: h })
+      const arkusz = String(ws.json.name ?? '')
+      if (zrobione.has(arkusz)) continue
+      zrobione.add(arkusz)
+      const wp = `${item}/workbook/worksheets/${encodeURIComponent(arkusz)}/protection`
+      const pr = await g(t, wp, { headers: h })
+      if (!pr.json.protected) { out[arkusz] = 'bez ochrony'; continue }
+      const u = await g(t, `${wp}/unprotect`, { method: 'POST', headers: h })
+      if (u.status >= 300) { out[arkusz] = `NIE ZDJĘTO: ${blad(u.json)}`; continue }
+      const p2 = await g(t, `${wp}/protect`, { method: 'POST', headers: h, body: JSON.stringify({ options: pr.json.options }) })
+      out[arkusz] = p2.status < 300 ? 'OK (zdjęta i założona bez hasła)' : `zdjęta, NIE założona: ${blad(p2.json)}`
+    }
+    if (sid) await g(t, `${item}/workbook/closeSession`, { method: 'POST', headers: h })
+    return { plik: nazwa, sesja: !!sid, arkusze: out }
+  }
   // arkusze zamówień mają ochronę arkusza: zdejmij (opcjonalnie hasłem), dopisz, załóż z tymi samymi opcjami
   const ark = await g(t, `${tab}/worksheet?$select=name`)
   const wsPath = `${item}/workbook/worksheets/${encodeURIComponent(String(ark.json.name ?? ''))}/protection`
@@ -130,7 +155,7 @@ Deno.serve(async (req) => {
   try { rola = JSON.parse(atob((req.headers.get('authorization') ?? '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).role ?? '' } catch { /* zły token */ }
   if (rola !== 'service_role') return odp(401, { error: 'Brak uprawnień' })
   const body = await req.json().catch(() => ({})) as { akcja?: string; region?: string; q?: string; drive?: string; id?: string; nazwa?: string; tabela?: string; wiersz?: unknown[]; haslo?: string; indeks?: number }
-  if (body.akcja === 'kopia' || body.akcja === 'gdzie' || body.akcja === 'lista' || body.akcja === 'nazwa' || body.akcja === 'naglowki' || body.akcja === 'dodaj_test' || body.akcja === 'ochrona' || body.akcja === 'komorka_test' || body.akcja === 'ochrona_test' || body.akcja === 'usun_test') {
+  if (body.akcja === 'kopia' || body.akcja === 'gdzie' || body.akcja === 'lista' || body.akcja === 'nazwa' || body.akcja === 'naglowki' || body.akcja === 'dodaj_test' || body.akcja === 'ochrona' || body.akcja === 'komorka_test' || body.akcja === 'ochrona_test' || body.akcja === 'usun_test' || body.akcja === 'cykl_ochrony') {
     try { return odp(200, await testZapisu(await token(), body)) } catch (e) { return odp(200, { error: e instanceof Error ? e.message : String(e) }) }
   }
   if (body.akcja !== 'test') return odp(400, { error: 'Nieznana akcja' })
