@@ -68,7 +68,7 @@ export function producentZCennikiem(producent: string | null | undefined): strin
 
 export async function wycenaZCennika(
   db: SupabaseClient, pozycje: Pozycja[], producent: string | null, kontekst: string, czyBezCeny: (p: Pozycja) => boolean, zuzycie: Zuzycie[],
-): Promise<{ pozycje: Pozycja[]; uwagi: string[]; wycenione: number }> {
+): Promise<{ pozycje: Pozycja[]; uwagi: string[]; wycenione: number; skad?: number[] }> {
   const prod = producentZCennikiem(producent)
   const doWyceny = pozycje.filter(czyBezCeny)
   if (!prod || !doWyceny.length) return { pozycje, uwagi: [], wycenione: 0 }
@@ -102,6 +102,8 @@ export async function wycenaZCennika(
   const out: Pozycja[] = []
   const uwagi: string[] = []
   const strony = new Set<number>()
+  /** 04.12: dla każdego wiersza wyniku lp pozycji wejściowej, z której powstał (nowe liczenie: zmiana wiadomością) */
+  const skad: number[] = []
   let wycenione = 0
   for (const p of pozycje) {
     const d = czyBezCeny(p) ? decyzje.get(p.lp) : undefined
@@ -109,6 +111,7 @@ export async function wycenaZCennika(
     if (!d || !ok.length) {
       if (d?.brakuje?.trim()) uwagi.push(`Cennik ${prod}: „${p.nazwa}” — ${d.brakuje.trim()}`)
       out.push(p)
+      skad.push(p.lp)
       continue
     }
     wycenione++
@@ -120,11 +123,12 @@ export async function wycenaZCennika(
       const opis = ok.length === 1 || i === 0 ? [p.opis, dopisek].filter(Boolean).join('; ') : dopisek
       const jm = w.kategoria === 'opcja' && /oslonk/i.test(w.symbol) ? 'szt.' : (ok.length === 1 ? p.jm : 'szt.')
       out.push({ lp: 0, nazwa, opis, ilosc, jm, netto_szt: w.netto as number, netto: zaokr((w.netto as number) * ilosc), brutto_szt_z_pliku: null })
+      skad.push(p.lp)
     })
   }
   out.forEach((p, i) => { p.lp = i + 1 })
   if (wycenione) {
     uwagi.unshift(`Ceny ${wycenione} ${wycenione === 1 ? 'pozycji' : 'pozycji'} z cennika ${prod} (${zrodla.map((z) => z.nazwa).join(', ')}${strony.size ? `, str. ${[...strony].sort((a, b) => a - b).join(', ')}` : ''}) — sprawdź dobór wariantu (okleina, zamek, przedział ościeżnicy).`)
   }
-  return { pozycje: out, uwagi, wycenione }
+  return { pozycje: out, uwagi, wycenione, skad }
 }

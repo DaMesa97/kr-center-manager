@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { domyslneLiczenie, doPdf, policz, pytania, zakresZdanie, type DaneOfertyT } from '../../supabase/functions/crm-oferta-tabela/logika.ts'
+import { domyslneLiczenie, doPdf, kluczCeny, policz, pytania, zakresZdanie, zastosujZmiany, type DaneOfertyT, type Zmiana } from '../../supabase/functions/crm-oferta-tabela/logika.ts'
 
 const poz = (lp: number, netto_szt: number, ilosc = 1, nazwa = `P${lp}`) => ({ lp, nazwa, opis: '', ilosc, jm: 'szt.', netto_szt, netto: netto_szt * ilosc, brutto_szt_z_pliku: null })
 const baza = (over: Partial<DaneOfertyT> = {}): DaneOfertyT => ({
@@ -33,5 +33,32 @@ describe('nowe liczenie ofert — logika kroku 2/3', () => {
   it('zdanie o zakresie', () => {
     expect(zakresZdanie(domyslneLiczenie().zakres, true)).toBe('Montaż z dostawą i pomiarem. Oferta nie obejmuje wniesienia, demontażu starych drzwi, utylizacji i obróbki.')
     expect(zakresZdanie({}, false)).toBe('Sam towar, bez dostawy i montażu.')
+  })
+})
+
+describe('zmiana wiadomością — zastosujZmiany', () => {
+  const pozycje = [poz(1, 1000, 2, 'Drzwi 80'), poz(2, 100, 5, 'Klamka'), poz(3, 50, 1, 'Osłonka')]
+  const uslugi = [{ nazwa: 'Montaż', netto: 600 }]
+  const z: Zmiana = {
+    tekst: 'test', stan: 'gotowa', rabat: 5, niezrozumiane: [], uwagi: [],
+    propozycje: [
+      { id: 'p1', akcja: 'zmien', lp: 1, przed: pozycje[0], po: [{ ...poz(0, 1000, 2, 'Drzwi 90') }], cena: 'bez_zmian', opis: 'poz. 1: 80 → 90' },
+      { id: 'p2', akcja: 'zmien', lp: 2, przed: pozycje[1], po: [poz(0, 100, 4, 'Klamka'), poz(0, 0, 1, 'Klamka WC')], cena: 'brak', opis: 'podział klamek' },
+      { id: 'p3', akcja: 'usun', lp: 3, przed: pozycje[2], po: [], cena: 'bez_zmian', opis: 'bez osłonki' },
+      { id: 'p4', akcja: 'dodaj', lp: 0, przed: null, po: [poz(0, 300, 1, 'Próg')], cena: 'wiadomosc', opis: 'nowy próg' },
+    ],
+    uslugi: [{ id: 'u1', akcja: 'zmien', nazwa: 'Montaż', przed: uslugi[0], po: { nazwa: 'Montaż', netto: 800 }, opis: 'montaż 800' }],
+  }
+  it('stosuje zaznaczone: zmiana na miejscu, podział, usunięcie, dodanie, usługa, rabat, historia', () => {
+    const w = zastosujZmiany(pozycje, uslugi, domyslneLiczenie(), z, new Set(['p1', 'p2', 'p3', 'p4', 'u1', 'rabat']), { [kluczCeny('p2', 1)]: 120 })
+    expect(w.pozycje.map((p) => [p.lp, p.nazwa, p.netto])).toEqual([[1, 'Drzwi 90', 2000], [2, 'Klamka', 400], [3, 'Klamka WC', 120], [4, 'Próg', 300]])
+    expect(w.uslugi).toEqual([{ nazwa: 'Montaż', netto: 800 }])
+    expect(w.l.rabat.procent).toBe(5); expect(w.l.zmiana).toBeNull(); expect(w.l.historia).toHaveLength(1)
+  })
+  it('niezaznaczone zostają bez zmian; brak ceny = 0 zł → pytanie', () => {
+    const w = zastosujZmiany(pozycje, uslugi, domyslneLiczenie(), z, new Set(['p2']))
+    expect(w.pozycje.map((p) => p.nazwa)).toEqual(['Drzwi 80', 'Klamka', 'Klamka WC', 'Osłonka'])
+    expect(w.uslugi[0].netto).toBe(600); expect(w.l.rabat.procent).toBe(0)
+    expect(pytania({ ...baza(), pozycje: w.pozycje }, { ...domyslneLiczenie(), vat: '8%', zakres_ok: true }).map((p) => p.id)).toEqual(['cena-3'])
   })
 })

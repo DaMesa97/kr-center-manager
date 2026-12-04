@@ -30,6 +30,25 @@ export type Liczenie = {
   /** uwagi z odczytu (rozbieżna suma, nieczytelne kwoty…) — do „sprawdź” */
   uwagi: string[]
   od?: string
+  /** Etap 2: ostatnia „zmiana wiadomością” czekająca na zatwierdzenie (null = brak) */
+  zmiana?: Zmiana | null
+  /** Etap 2: zastosowane zmiany (do historii oferty) */
+  historia?: { kiedy: string; tekst: string; opis: string }[]
+}
+
+/** Jak ustalono cenę w propozycji zmiany: z wiadomości, z cennika, jak inna pozycja oferty, bez zmian, brak (= pytanie). */
+export type CenaPropozycji = 'wiadomosc' | 'cennik' | 'oferta' | 'bez_zmian' | 'brak'
+export type Propozycja = {
+  id: string; akcja: 'zmien' | 'dodaj' | 'usun'; lp: number
+  przed: PozycjaT | null; po: PozycjaT[]; cena: CenaPropozycji; opis: string
+}
+export type PropozycjaUslugi = { id: string; akcja: 'zmien' | 'dodaj' | 'usun'; nazwa: string; przed: UslugaT | null; po: UslugaT | null; opis: string }
+export type Zmiana = {
+  tekst: string; stan: 'liczy' | 'gotowa' | 'blad'; blad?: string | null; od?: string
+  propozycje: Propozycja[]; uslugi: PropozycjaUslugi[]
+  /** nowy rabat % (null = wiadomość nie dotyczy rabatu) */
+  rabat: number | null
+  niezrozumiane: string[]; uwagi: string[]
 }
 
 export const ZAKRES_OPCJE: { klucz: string; nazwa: string; narzednik: string; dopelniacz: string }[] = [
@@ -155,4 +174,49 @@ export function doPdf(o: DaneOfertyT, l: Liczenie, limity: Limity = { mieszkanie
     return { pozycje: c.pozycje, uslugi: c.uslugi, sumy: s2, rabat: null }
   }
   return { pozycje: o.pozycje, uslugi: o.uslugi, sumy: s, rabat: s.rabat > 0 ? { etykieta: etykietaRabatu(l), kwota: s.rabat } : null }
+}
+
+// ---------------------------------------------------------------- Etap 2: zmiana wiadomością
+
+export const ETYKIETA_CENY: Record<CenaPropozycji, string> = {
+  wiadomosc: 'z wiadomości', cennik: 'cennik', oferta: 'jak w ofercie', bez_zmian: 'cena bez zmian', brak: 'podaj cenę',
+}
+
+/** Klucz ceny ręcznej dla wiersza propozycji (propozycja może dać kilka wierszy, np. skrzydło + dopłata). */
+export const kluczCeny = (id: string, i: number) => `${id}:${i}`
+
+/**
+ * Zastosuj zaznaczone propozycje: zmiany pozycji na miejscu, nowe na końcu, usunięcia; usługi po nazwie; rabat.
+ * `ceny` = ceny ręczne wpisane przy „podaj cenę” (klucz kluczCeny). Brak ceny → pozycja za 0 zł → pytanie w tabeli.
+ */
+export function zastosujZmiany(pozycje: PozycjaT[], uslugi: UslugaT[], l: Liczenie, z: Zmiana, wybrane: Set<string>, ceny: Record<string, number> = {}):
+  { pozycje: PozycjaT[]; uslugi: UslugaT[]; l: Liczenie } {
+  const wiersze = (p: Propozycja) => p.po.map((x, i) => {
+    const r = ceny[kluczCeny(p.id, i)]
+    return przeliczPozycje(r != null && r > 0 ? { ...x, netto_szt: r, zrodlo: 'wiadomosc' } : x)
+  })
+  const zm = z.propozycje.filter((p) => wybrane.has(p.id))
+  const out: PozycjaT[] = []
+  for (const p of pozycje) {
+    const dot = zm.filter((x) => x.akcja !== 'dodaj' && x.lp === p.lp)
+    if (!dot.length) { out.push(p); continue }
+    if (dot.some((x) => x.akcja === 'usun')) continue
+    for (const x of dot) out.push(...wiersze(x))
+  }
+  for (const x of zm.filter((x) => x.akcja === 'dodaj')) out.push(...wiersze(x))
+  let us = [...uslugi]
+  for (const u of z.uslugi.filter((x) => wybrane.has(x.id))) {
+    const i = us.findIndex((x) => x.nazwa.trim().toLowerCase() === u.nazwa.trim().toLowerCase())
+    if (u.akcja === 'usun') { if (i >= 0) us = us.filter((_, j) => j !== i); continue }
+    if (!u.po) continue
+    if (i >= 0) us = us.map((x, j) => (j === i ? { ...u.po as UslugaT } : x))
+    else us.push({ ...u.po })
+  }
+  const rabat = z.rabat != null && wybrane.has('rabat') ? { ...l.rabat, procent: z.rabat > 0 && z.rabat < 100 ? z.rabat : 0 } : l.rabat
+  const opis = [...zm.map((x) => x.opis), ...z.uslugi.filter((x) => wybrane.has(x.id)).map((x) => x.opis), ...(rabat !== l.rabat ? [`rabat ${rabat.procent}%`] : [])].join('; ')
+  return {
+    pozycje: out.map((p, i) => ({ ...p, lp: i + 1 })),
+    uslugi: us,
+    l: { ...l, rabat, zmiana: null, historia: [...(l.historia ?? []), { kiedy: new Date().toISOString(), tekst: z.tekst, opis }] },
+  }
 }

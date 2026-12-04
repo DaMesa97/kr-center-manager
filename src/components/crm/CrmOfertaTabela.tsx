@@ -11,7 +11,8 @@ import type { ToastVariant } from '../../types'
 import { ofertaTabelaAkcja, zapiszTabeleOferty } from '../../hooks/useCrm'
 import {
   ZAKRES_OPCJE, bezCeny, doPdf, liczenieZ, policz, przeliczPozycje, pytania as liczPytania, zakresZdanie, etykietaRabatu,
-  type Liczenie, type PozycjaT, type StawkaVat, type UslugaT,
+  ETYKIETA_CENY, kluczCeny, zastosujZmiany,
+  type Liczenie, type PozycjaT, type StawkaVat, type UslugaT, type Zmiana, type Propozycja, type Sumy,
 } from '../../../supabase/functions/crm-oferta-tabela/logika.ts'
 import { fmt, policzVat } from '../../../supabase/functions/crm-oferta-pdf/vat.ts'
 import Spinner from '../Spinner'
@@ -54,6 +55,137 @@ function PoleKwoty({ value, onCommit, disabled, brak, label, width = 96 }: { val
   )
 }
 
+const opisPoz = (p: PozycjaT) => `${p.nazwa}${p.opis ? ` — ${p.opis}` : ''}`
+/** Propozycja zmienia pozycję, której w tabeli już nie ma albo która się zmieniła (edycja po wysłaniu wiadomości). */
+const nieaktualna = (p: Propozycja, pozycje: PozycjaT[]) =>
+  p.akcja !== 'dodaj' && (!p.przed || !pozycje.some((x) => x.lp === p.lp && x.nazwa === p.przed!.nazwa))
+const razem = (s: Sumy) => (s.vat ? `${zl(s.vat.brutto)} brutto` : `${zl(s.netto)} netto`)
+
+/** Etap 2 — „Zmiana wiadomością”: propozycje (było → będzie) do zaznaczenia; nic nie zmienia się bez „Zastosuj”. */
+function PanelZmiany({ z, pozycje, uslugi, l, sumyDla, busy, onWyslij, onZastosuj, onOdrzuc }: {
+  z: Zmiana | null | undefined
+  pozycje: PozycjaT[]; uslugi: UslugaT[]; l: Liczenie
+  sumyDla: (p: PozycjaT[], u: UslugaT[], l: Liczenie) => Sumy
+  busy: boolean
+  onWyslij: (tekst: string) => void
+  onZastosuj: (wynik: { pozycje: PozycjaT[]; uslugi: UslugaT[]; l: Liczenie }) => void
+  onOdrzuc: () => void
+}) {
+  const [tekst, setTekst] = useState('')
+  const [wybrane, setWybrane] = useState<Set<string>>(new Set())
+  const [ceny, setCeny] = useState<Record<string, number>>({})
+  const klucz = z?.stan === 'gotowa' ? z.od ?? z.tekst : ''
+  useEffect(() => {
+    if (!z || z.stan !== 'gotowa') return
+    setWybrane(new Set([...z.propozycje.filter((p) => !nieaktualna(p, pozycje)).map((p) => p.id), ...z.uslugi.map((u) => u.id), ...(z.rabat != null ? ['rabat'] : [])]))
+    setCeny({})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [klucz])
+
+  if (!z) {
+    return (
+      <section className="crm-box crm-tab-zmiana" aria-label="Zmiana wiadomością">
+        <h5 className="crm-tab-h" style={{ marginTop: 0 }}>Zmiana wiadomością</h5>
+        <textarea rows={2} value={tekst} placeholder="Np. „poz. 2 na 90 prawe, klamki w pokojach Orlando czarne, montaż 250 zł, rabat 5%”" onChange={(e) => setTekst(e.target.value)} />
+        <div className="crm-tab-zmiana-akcje">
+          <button type="button" className="btn btn-sm btn-primary" disabled={busy || tekst.trim().length < 3} onClick={() => { onWyslij(tekst.trim()); setTekst('') }}>Pokaż zmiany</button>
+          <span className="crm-muted">System pokaże „było → będzie”. Nic nie zmieni się bez Twojego „Zastosuj”.</span>
+        </div>
+      </section>
+    )
+  }
+
+  const utknela = z.stan === 'liczy' && (!z.od || Date.now() - new Date(z.od).getTime() > 5 * 60_000)
+  if (z.stan !== 'gotowa') {
+    return (
+      <section className="crm-box crm-tab-zmiana" aria-label="Zmiana wiadomością">
+        <h5 className="crm-tab-h" style={{ marginTop: 0 }}>Zmiana wiadomością</h5>
+        <p className="crm-muted">„{z.tekst}”</p>
+        {z.stan === 'blad' || utknela
+          ? <p className="crm-tab-blad">{z.stan === 'blad' ? `Nie udało się: ${z.blad ?? 'błąd systemu'}` : 'Liczenie zmiany trwa za długo.'}</p>
+          : <p><Spinner inline size={14} /> Liczę zmiany — zwykle kilkanaście sekund.</p>}
+        {(z.stan === 'blad' || utknela) && (
+          <div className="crm-tab-zmiana-akcje">
+            <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => onWyslij(z.tekst)}>Spróbuj ponownie</button>
+            <button type="button" className="btn btn-sm btn-secondary" disabled={busy} onClick={onOdrzuc}>Odrzuć</button>
+          </div>
+        )}
+      </section>
+    )
+  }
+
+  const przelaczony = (id: string) => setWybrane((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const wynik = zastosujZmiany(pozycje, uslugi, l, z, wybrane, ceny)
+  const przed = sumyDla(pozycje, uslugi, l)
+  const po = sumyDla(wynik.pozycje, wynik.uslugi, wynik.l)
+  const bezCenyPo = z.propozycje.filter((p) => wybrane.has(p.id)).flatMap((p) => p.po.map((x, i) => ({ p, x, i }))).filter(({ p, x, i }) => !(ceny[kluczCeny(p.id, i)] > 0) && bezCeny(x)).length
+  const pusta = !z.propozycje.length && !z.uslugi.length && z.rabat == null
+  return (
+    <section className="crm-box crm-tab-zmiana" aria-label="Zmiana wiadomością">
+      <h5 className="crm-tab-h" style={{ marginTop: 0 }}>Zmiany do zatwierdzenia</h5>
+      <p className="crm-muted">„{z.tekst}”</p>
+      {pusta ? <p>System nie znalazł w wiadomości nic do zmiany.</p> : (
+        <table className="crm-tab-tabela crm-tab-diff">
+          <thead><tr><th aria-label="Zastosuj" /><th>Gdzie</th><th>Było</th><th>Będzie</th><th>Cena</th><th className="num">Zmiana netto</th></tr></thead>
+          <tbody>
+            {z.propozycje.map((p) => {
+              const stara = nieaktualna(p, pozycje)
+              const wiersze = p.po.map((x, i) => { const r = ceny[kluczCeny(p.id, i)]; return przeliczPozycje(r > 0 ? { ...x, netto_szt: r } : x) })
+              const roznica = wiersze.reduce((s, x) => s + x.netto, 0) - (p.przed?.netto ?? 0)
+              return (
+                <tr key={p.id} className={wybrane.has(p.id) ? undefined : 'crm-tab-off'}>
+                  <td><input type="checkbox" aria-label={`Zastosuj: ${p.opis}`} disabled={stara} checked={wybrane.has(p.id)} onChange={() => przelaczony(p.id)} /></td>
+                  <td>{p.akcja === 'dodaj' ? 'nowa' : `poz. ${p.lp}`}{stara ? <div className="crm-tab-blad">tabela zmieniła się w międzyczasie</div> : null}</td>
+                  <td>{p.przed ? <span className="crm-tab-bylo">{opisPoz(p.przed)} · {String(p.przed.ilosc).replace('.', ',')} × {fmt(p.przed.netto_szt)}</span> : '—'}</td>
+                  <td>
+                    {p.akcja === 'usun' ? <i>usunięta</i> : wiersze.map((x, i) => (
+                      <div key={i}>
+                        {opisPoz(x)} · {String(x.ilosc).replace('.', ',')} ×{' '}
+                        {p.cena === 'brak' || ceny[kluczCeny(p.id, i)] != null
+                          ? <PoleKwoty label={`Cena netto: ${x.nazwa}`} width={84} value={ceny[kluczCeny(p.id, i)] ?? 0} brak={!(ceny[kluczCeny(p.id, i)] > 0)} onCommit={(n) => setCeny((c) => ({ ...c, [kluczCeny(p.id, i)]: n }))} />
+                          : fmt(x.netto_szt)}
+                      </div>
+                    ))}
+                  </td>
+                  <td>{p.akcja === 'usun' ? null : <span className={`crm-tab-tag${p.cena === 'brak' ? ' crm-tab-tag--brak' : p.cena === 'cennik' ? ' crm-tab-tag--ok' : ''}`}>{ETYKIETA_CENY[p.cena]}</span>}</td>
+                  <td className="num">{roznica ? `${roznica > 0 ? '+' : '−'}${fmt(Math.abs(roznica))}` : '—'}</td>
+                </tr>
+              )
+            })}
+            {z.uslugi.map((u) => (
+              <tr key={u.id} className={wybrane.has(u.id) ? undefined : 'crm-tab-off'}>
+                <td><input type="checkbox" aria-label={`Zastosuj: ${u.opis}`} checked={wybrane.has(u.id)} onChange={() => przelaczony(u.id)} /></td>
+                <td>usługa</td>
+                <td>{u.przed ? <span className="crm-tab-bylo">{u.przed.nazwa}: {zl(u.przed.netto)}</span> : '—'}</td>
+                <td>{u.po ? `${u.po.nazwa}: ${zl(u.po.netto)}` : <i>usunięta</i>}</td>
+                <td>{u.po ? <span className="crm-tab-tag">{u.po.netto > 0 ? ETYKIETA_CENY.wiadomosc : ETYKIETA_CENY.brak}</span> : null}</td>
+                <td className="num">{(() => { const d = (u.po?.netto ?? 0) - (u.przed?.netto ?? 0); return d ? `${d > 0 ? '+' : '−'}${fmt(Math.abs(d))}` : '—' })()}</td>
+              </tr>
+            ))}
+            {z.rabat != null && (
+              <tr className={wybrane.has('rabat') ? undefined : 'crm-tab-off'}>
+                <td><input type="checkbox" aria-label="Zastosuj zmianę rabatu" checked={wybrane.has('rabat')} onChange={() => przelaczony('rabat')} /></td>
+                <td>rabat</td>
+                <td><span className="crm-tab-bylo">{l.rabat.procent || 0}%</span></td>
+                <td>{z.rabat}%</td>
+                <td />
+                <td />
+              </tr>
+            )}
+          </tbody>
+        </table>
+      )}
+      {z.niezrozumiane.length > 0 && <p className="crm-tab-blad">Nie zrozumiałem: {z.niezrozumiane.join('; ')}</p>}
+      {z.uwagi.length > 0 && <ul className="crm-tab-uwagi">{z.uwagi.map((u, i) => <li key={i}>{u}</li>)}</ul>}
+      <div className="crm-tab-zmiana-akcje">
+        {!pusta && <button type="button" className="btn btn-sm btn-primary" disabled={busy || wybrane.size === 0} onClick={() => onZastosuj(wynik)}>Zastosuj zaznaczone</button>}
+        <button type="button" className="btn btn-sm btn-secondary" disabled={busy} onClick={onOdrzuc}>{pusta ? 'Zamknij' : 'Odrzuć'}</button>
+        {!pusta && <span className="crm-muted">Razem: {razem(przed)} → <b>{razem(po)}</b>{bezCenyPo ? ` · ${bezCenyPo} poz. bez ceny trafi do pytań` : ''}</span>}
+      </div>
+    </section>
+  )
+}
+
 export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onOpenLead }: Props) {
   const [pozycje, setPozycje] = useState<PozycjaT[]>(() => pozycjeZ(oferta))
   const [uslugi, setUslugi] = useState<UslugaT[]>(() => uslugiZ(oferta))
@@ -88,7 +220,9 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
     const nl = { ...(next.l ?? l), blad: null }
     setPozycje(p); setUslugi(u); setL(nl)
     zapisuje.current++
-    const err = await zapiszTabeleOferty(oferta.id, { pozycje: p, uslugi: u, liczenie: nl, status: 'robocza' })
+    // samą edycję tabeli zapisujemy bez `liczenie` — inaczej nadpisalibyśmy wynik zmiany wiadomością, który funkcja właśnie dopisuje
+    const zLiczeniem = !!next.l || !!l.blad
+    const err = await zapiszTabeleOferty(oferta.id, { pozycje: p, uslugi: u, ...(zLiczeniem ? { liczenie: nl } : {}), status: 'robocza' })
     zapisuje.current--
     if (err) pushToast(`Nie zapisano zmiany: ${err.message}`, 'error')
   }
@@ -108,6 +242,14 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
     pushToast(a === 'odczytaj' ? 'System czyta konfigurację od nowa' : 'Robię PDF i mail — zwykle do minuty', 'success')
     setL((x) => ({ ...x, stan: a === 'odczytaj' ? 'czyta' : 'generuje', blad: null }))
   }
+  const wyslijZmiane = async (tekst: string) => {
+    setBusy(true)
+    const err = await ofertaTabelaAkcja(oferta.id, 'zmiana', tekst)
+    setBusy(false)
+    if (err) { pushToast(err.message, 'error'); return }
+    setL((x) => ({ ...x, zmiana: { tekst, stan: 'liczy', od: new Date().toISOString(), propozycje: [], uslugi: [], rabat: null, niezrozumiane: [], uwagi: [] } }))
+  }
+  const sumyDla = (p: PozycjaT[], u: UslugaT[], ll: Liczenie) => policz({ ...dane, pozycje: p, uslugi: u }, ll)
 
   // ---------------------------------------------------------------- render
   const naglowek = (
@@ -229,6 +371,13 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
       </section>
       {l.blad && <p className="crm-tab-blad">{l.blad}</p>}
 
+      <PanelZmiany
+        z={l.zmiana} pozycje={pozycje} uslugi={uslugi} l={l} sumyDla={sumyDla} busy={busy}
+        onWyslij={(t) => void wyslijZmiane(t)}
+        onZastosuj={(w) => { void zapisz(w); pushToast('Zmiany zastosowane', 'success') }}
+        onOdrzuc={() => void zapisz({ l: { ...l, zmiana: null } })}
+      />
+
       <div className="crm-tab-cols">
         <section className="crm-box crm-tab-main" aria-label="Pozycje oferty">
           <table className="crm-tab-tabela">
@@ -336,6 +485,17 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
             <section className="crm-box">
               <h5 className="crm-tab-h">Sprawdź</h5>
               <ul className="crm-tab-uwagi">{l.uwagi.map((u, i) => <li key={i}>{u}</li>)}</ul>
+            </section>
+          )}
+
+          {(l.historia?.length ?? 0) > 0 && (
+            <section className="crm-box">
+              <h5 className="crm-tab-h">Zastosowane zmiany</h5>
+              <ul className="crm-tab-historia">
+                {[...(l.historia ?? [])].reverse().slice(0, 8).map((h, i) => (
+                  <li key={i} title={h.tekst}>{new Date(h.kiedy).toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {h.opis || h.tekst}</li>
+                ))}
+              </ul>
             </section>
           )}
         </aside>

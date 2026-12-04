@@ -737,10 +737,11 @@ export async function zlecOferteTabela(leadId: string, f: OfertaOficjalnaForm): 
   return { data: id, error: null }
 }
 
-/** crm-oferta-tabela: 'odczytaj' (AI → tabela) albo 'generuj' (tabela → PDF + mail). Odpowiedź od razu, praca w tle (ekran słucha realtime). */
-export async function ofertaTabelaAkcja(ofertaId: string, akcja: 'odczytaj' | 'generuj'): Promise<CrmError | null> {
+/** crm-oferta-tabela: 'odczytaj' (AI → tabela), 'generuj' (tabela → PDF + mail) albo 'zmiana' (wiadomość → propozycje do zatwierdzenia).
+ *  Odpowiedź od razu, praca w tle (ekran słucha realtime). */
+export async function ofertaTabelaAkcja(ofertaId: string, akcja: 'odczytaj' | 'generuj' | 'zmiana', tekst?: string): Promise<CrmError | null> {
   try {
-    const { data, error } = await supabase.functions.invoke<{ ok?: boolean; error?: string }>(CRM_EDGE_TABELA, { body: { akcja, oferta_id: ofertaId } })
+    const { data, error } = await supabase.functions.invoke<{ ok?: boolean; error?: string }>(CRM_EDGE_TABELA, { body: { akcja, oferta_id: ofertaId, ...(tekst ? { tekst } : {}) } })
     if (error) return { kind: 'other', message: await fnErrorMessage(error, 'Funkcja crm-oferta-tabela nie odpowiada') }
     if (!data?.ok) return { kind: 'other', message: data?.error || 'Funkcja crm-oferta-tabela nie przyjęła zlecenia' }
     return null

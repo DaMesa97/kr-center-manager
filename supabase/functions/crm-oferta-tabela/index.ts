@@ -6,6 +6,8 @@
 //                                      stawka VAT i rabat z pliku → liczenie.stan = 'tabela'. Bez PDF-a. W tle (odpowiedź od razu).
 //   { akcja: 'generuj', oferta_id }  – z tabeli (po odpowiedziach na pytania) → PDF + mail → status 'do_sprawdzenia', liczenie.stan = 'gotowa'.
 //                                      Odmawia (400), gdy są otwarte pytania (logika.ts — ta sama, którą liczy ekran). W tle.
+//   { akcja: 'zmiana', oferta_id, tekst } – Etap 2: wiadomość handlowca → propozycje zmian (było → będzie) w liczenie.zmiana;
+//                                      cena: z wiadomości / jak inna pozycja / z cennika / brak = pytanie. Stosuje ekran (zastosujZmiany).
 // Edycję tabeli (ceny, ilości, VAT, rabat, zakres) robi aplikacja wprost w crm.oferty (RLS oferty_crm_all).
 // Moduły wspólne z crm-oferta-pdf (../crm-oferta-pdf/*.ts) — przy deployu wysyłane pełnymi ścieżkami, jak crm-szkic.
 
@@ -17,7 +19,8 @@ import { generujPdf, type DaneOferty, type Czcionki } from '../crm-oferta-pdf/pd
 import { wycenaZCennika, producentZCennikiem } from '../crm-oferta-pdf/cennik.ts'
 import { pozycjeZeSklepu } from '../crm-oferta-pdf/sklep.ts'
 import { SCHEMA_ODCZYT, SCHEMA_MAIL, promptOdczytu, promptMailaOficjalnego, HANDLOWIEC, type Odczyt, type Mail } from '../crm-oferta-pdf/prompty.ts'
-import { bezCeny, doPdf, liczenieZ, opisSum, pytania, zakresZdanie, type Liczenie, type PozycjaT, type UslugaT } from './logika.ts'
+import { bezCeny, doPdf, liczenieZ, opisSum, przeliczPozycje, pytania, zakresZdanie, type Liczenie, type PozycjaT, type UslugaT,
+  type Propozycja, type PropozycjaUslugi, type Zmiana } from './logika.ts'
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined
 
@@ -109,6 +112,16 @@ Deno.serve(async (req: Request) => {
       await db.from('oferty').update({ liczenie_od: new Date().toISOString(), liczenie: { ...l, stan: 'generuje', blad: null } }).eq('id', id)
       wTle(generuj(db, oferta, l, u, userId))
       return odp(202, { ok: true, oferta_id: id, stan: 'generuje' })
+    }
+    if (akcja === 'zmiana') {
+      const tekst = String(body.tekst ?? '').trim().slice(0, 4000)
+      if (tekst.length < 3) return odp(400, { error: 'Napisz, co zmienić' })
+      if (l.stan !== 'tabela') return odp(400, { error: 'Zmiany wiadomością robi się w kroku „Tabela i pytania”' })
+      if (l.zmiana?.stan === 'liczy' && l.zmiana.od && Date.now() - new Date(l.zmiana.od).getTime() < 5 * 60_000) return odp(409, { error: 'Poprzednia zmiana jeszcze się liczy' })
+      const z: Zmiana = { tekst, stan: 'liczy', blad: null, od: new Date().toISOString(), propozycje: [], uslugi: [], rabat: null, niezrozumiane: [], uwagi: [] }
+      await db.from('oferty').update({ liczenie: { ...l, zmiana: z } }).eq('id', id)
+      wTle(policzZmiane(db, oferta, l, tekst, userId))
+      return odp(202, { ok: true, oferta_id: id, stan: 'liczy' })
     }
     return odp(400, { error: 'Nieznana akcja' })
   } catch (e) {
@@ -325,6 +338,143 @@ async function generuj(db: SupabaseClient, o: Oferta, l: Liczenie, u: Record<str
     if (o.lead_id) await db.from('leady').update({ nastepna_akcja: 'przygotuj_oferte', akcja_opis: `Sprawdź i wyślij ofertę nr ${numer} (PDF): ${fmt(vat.brutto)} zł brutto z VAT ${vat.stawka}`.slice(0, 500) }).eq('id', o.lead_id)
   } catch (e) {
     await blad(db, o, l, e, zuzycie, userId)
+  }
+}
+
+// --------------------------------------------------------------------------------------------
+// Etap 2: zmiana wiadomością. AI tylko rozpoznaje, CO zmienić; cenę ustala kod (wiadomość → ta sama pozycja w ofercie → cennik → pytanie).
+const POZ_ZMIANY = {
+  type: 'object',
+  properties: {
+    akcja: { type: 'string', enum: ['zmien', 'dodaj', 'usun'] },
+    lp: { type: 'integer', description: 'lp OBECNEJ pozycji (zmien/usun); 0 przy dodaj' },
+    nazwa: { type: 'string', description: 'PEŁNA nazwa pozycji PO zmianie (przy usun — obecna)' },
+    opis: { type: 'string', description: 'PEŁNY opis parametrów PO zmianie, jedna linia, bez cen' },
+    ilosc: { type: 'number', description: 'Ilość PO zmianie' },
+    jm: { type: 'string' },
+    cena_netto_szt: { type: 'number', description: 'Cena netto za szt. podana WPROST w wiadomości; 0 gdy nie podana' },
+    cena_brutto_szt: { type: 'number', description: 'Cena BRUTTO za szt. podana wprost w wiadomości (gdy handlowiec pisze brutto); 0 gdy nie' },
+    zmienia_cene: { type: 'boolean', description: 'true: zmienia się produkt/model/kolor/okleina/rozmiar/wariant (cena może być inna); false: tylko kierunek, ilość, opis bez wpływu na cenę' },
+    jak_pozycja_lp: { type: 'integer', description: 'lp obecnej pozycji z DOKŁADNIE tym samym produktem i wariantem (program skopiuje jej cenę); 0 gdy brak' },
+    opis_zmiany: { type: 'string', description: 'Krótko po polsku, np. „poz. 2: 80 → 90 prawe”' },
+  },
+  required: ['akcja', 'lp', 'nazwa', 'opis', 'ilosc', 'jm', 'cena_netto_szt', 'cena_brutto_szt', 'zmienia_cene', 'jak_pozycja_lp', 'opis_zmiany'],
+  additionalProperties: false,
+} as const
+const SCHEMA_ZMIANA = {
+  type: 'object',
+  properties: {
+    pozycje: { type: 'array', items: POZ_ZMIANY, description: 'TYLKO zmieniane, dodawane i usuwane pozycje towaru' },
+    uslugi: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          akcja: { type: 'string', enum: ['zmien', 'dodaj', 'usun'] },
+          nazwa: { type: 'string', description: 'Nazwa usługi (przy zmien/usun — jak w obecnej liście)' },
+          netto: { type: 'number', description: 'Kwota netto z wiadomości; 0 gdy nie podana' },
+          opis_zmiany: { type: 'string' },
+        },
+        required: ['akcja', 'nazwa', 'netto', 'opis_zmiany'], additionalProperties: false,
+      },
+    },
+    rabat_procent: { type: 'number', description: 'Nowy rabat % z wiadomości; -1 gdy wiadomość nie dotyczy rabatu; 0 gdy każe usunąć rabat' },
+    niezrozumiane: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['pozycje', 'uslugi', 'rabat_procent', 'niezrozumiane'],
+  additionalProperties: false,
+} as const
+type OdpZmiana = {
+  pozycje: { akcja: 'zmien' | 'dodaj' | 'usun'; lp: number; nazwa: string; opis: string; ilosc: number; jm: string; cena_netto_szt: number; cena_brutto_szt: number
+    zmienia_cene: boolean; jak_pozycja_lp: number; opis_zmiany: string }[]
+  uslugi: { akcja: 'zmien' | 'dodaj' | 'usun'; nazwa: string; netto: number; opis_zmiany: string }[]
+  rabat_procent: number; niezrozumiane: string[]
+}
+const SYSTEM_ZMIANA = 'Handlowiec Po Drzwi pisze zwykłym językiem, co zmienić w ofercie drzwi. Zamieniasz to na listę zmian pozycji, usług i rabatu. '
+  + 'Odpowiadasz wyłącznie JSON-em wg schematu. ZASADY: (1) wypisujesz TYLKO to, czego dotyczy wiadomość; pozycji bez zmian nie wypisujesz; '
+  + '(2) zmien = ta sama pozycja z nowymi parametrami: podaj PEŁNĄ nową nazwę, opis (stan po zmianie) i ilość; '
+  + '(3) gdy wiadomość dzieli pozycję (np. 5 klamek: 4 do pokoi Orlando, 1 do łazienki Dallas) — zmien dla jednej części z jej ilością + dodaj dla reszty; '
+  + '(4) ceny: cena_netto_szt / cena_brutto_szt TYLKO gdy handlowiec podał kwotę wprost; NIE zgadujesz i NIE liczysz cen; '
+  + '(5) zmienia_cene = true, gdy zmienia się produkt, model, kolor, okleina, rozmiar, wariant; false, gdy tylko kierunek (lewe/prawe), ilość albo opis bez wpływu na cenę; '
+  + '(6) jak_pozycja_lp: gdy nowy/zmieniony produkt jest DOKŁADNIE taki sam jak inna obecna pozycja — jej lp; inaczej 0; '
+  + '(7) usługi (montaż, demontaż, dostawa, wniesienie…): kwoty netto od handlowca; '
+  + '(8) rabat procentowy → rabat_procent (np. 10); -1 gdy wiadomość nie dotyczy rabatu; 0 gdy każe usunąć rabat; rabat kwotowy („300 zł rabatu”) = dodaj pozycję „Rabat” z ujemną cena_netto_szt; '
+  + '(9) opis_zmiany krótko, np. „poz. 2: 80 → 90 prawe”, „klamki w pokojach → Orlando czarne”; '
+  + '(10) czego nie da się jednoznacznie odwzorować — do niezrozumiane, nie zgaduj. Nie liczysz sum ani VAT.'
+
+async function policzZmiane(db: SupabaseClient, o: Oferta, l0: Liczenie, tekst: string, userId: string | null) {
+  const zuzycie: Zuzycie[] = []
+  const zapisz = async (z: Zmiana) => {
+    // tabela mogła się w międzyczasie zmienić (edycja na ekranie) — dopisujemy tylko zmianę do aktualnego liczenia
+    const { data: akt } = await db.from('oferty').select('liczenie, koszt_ai_usd').eq('id', o.id).maybeSingle()
+    const lk = liczenieZ(akt?.liczenie ?? l0)
+    if (!lk.zmiana || lk.zmiana.tekst !== tekst) return // handlowiec w międzyczasie odrzucił albo wysłał inną
+    await db.from('oferty').update({ liczenie: { ...lk, zmiana: z }, koszt_ai_usd: (Number(akt?.koszt_ai_usd) || 0) + sumaKosztu(zuzycie) }).eq('id', o.id)
+  }
+  try {
+    const { pozycje, uslugi } = daneT(o)
+    const user = `Producent oferty: ${o.producent ?? '(nie podano)'}\n\nObecne pozycje:\n`
+      + (pozycje.map((p) => `lp ${p.lp}: ${p.nazwa}${p.opis ? ` — ${p.opis}` : ''} | ${p.ilosc} ${p.jm} | ${p.netto_szt} zł netto/szt.`).join('\n') || '(brak)')
+      + `\n\nObecne usługi:\n${uslugi.map((u) => `${u.nazwa}: ${u.netto} zł netto`).join('\n') || '(brak)'}`
+      + `\n\nObecny rabat: ${l0.rabat.procent || 0}%\n\nWiadomość handlowca: „${tekst}”`
+    const r = await claudeJson<OdpZmiana>(SYSTEM_ZMIANA, user, SCHEMA_ZMIANA, 'high', 'zmiana')
+    zuzycie.push(r.zuzycie)
+
+    const poLp = new Map(pozycje.map((p) => [p.lp, p]))
+    const niezrozumiane = [...(r.dane.niezrozumiane ?? [])]
+    const propozycje: Propozycja[] = []
+    const stawka = l0.vat === '8%' ? 1.08 : 1.23
+    r.dane.pozycje.forEach((x, i) => {
+      const id = `p${i + 1}`
+      const przed = x.akcja === 'dodaj' ? null : poLp.get(Number(x.lp)) ?? null
+      if (x.akcja !== 'dodaj' && !przed) { niezrozumiane.push(`${x.opis_zmiany} (nie ma pozycji ${x.lp})`); return }
+      if (x.akcja === 'usun') { propozycje.push({ id, akcja: 'usun', lp: przed!.lp, przed, po: [], cena: 'bez_zmian', opis: x.opis_zmiany }); return }
+      const wzor = Number(x.jak_pozycja_lp) ? poLp.get(Number(x.jak_pozycja_lp)) : undefined
+      let netto = 0
+      let cena: Propozycja['cena'] = 'brak'
+      if (Number(x.cena_netto_szt)) { netto = Number(x.cena_netto_szt); cena = 'wiadomosc' }
+      else if (Number(x.cena_brutto_szt)) { netto = Math.round(Number(x.cena_brutto_szt) / stawka * 100) / 100; cena = 'wiadomosc' }
+      else if (wzor) { netto = wzor.netto_szt; cena = 'oferta' }
+      else if (przed && !x.zmienia_cene) { netto = przed.netto_szt; cena = 'bez_zmian' }
+      const po = przeliczPozycje({
+        lp: 0, nazwa: x.nazwa?.trim() || przed?.nazwa || 'Pozycja', opis: x.opis?.trim() ?? '', ilosc: Number(x.ilosc) > 0 ? Number(x.ilosc) : (przed?.ilosc ?? 1),
+        jm: x.jm?.trim() || przed?.jm || 'szt.', netto_szt: netto, netto: 0, brutto_szt_z_pliku: null, zrodlo: 'wiadomosc',
+      })
+      propozycje.push({ id, akcja: x.akcja, lp: przed?.lp ?? 0, przed, po: [po], cena, opis: x.opis_zmiany })
+    })
+
+    // brak ceny → cennik producenta (zasada 04.12: jest w cenniku = cena z cennika; nie ma = pytanie o cenę)
+    const uwagi: string[] = []
+    const doCennika = propozycje.filter((p) => p.cena === 'brak' && p.po.length)
+    if (doCennika.length && producentZCennikiem(o.producent)) {
+      const tmp: Pozycja[] = doCennika.map((p, i) => ({ ...p.po[0], lp: i + 1, netto_szt: 0, netto: 0 }))
+      const kontekst = [`Zmiana handlowca: ${tekst}`, `Pozostałe pozycje oferty:\n${pozycje.map((p) => `${p.nazwa} — ${p.opis}`).join('\n')}`].join('\n\n')
+      const wc = await wycenaZCennika(db, tmp, o.producent, kontekst, () => true, zuzycie)
+      const skad = wc.skad ?? []
+      doCennika.forEach((p, i) => {
+        const wiersze = wc.pozycje.filter((_, k) => skad[k] === i + 1)
+        if (wiersze.length && wiersze.every((w) => w.netto_szt > 0)) {
+          p.po = wiersze.map((w) => ({ ...w, opis: bezZrodla(w.opis), zrodlo: 'cennik' as const }))
+          p.cena = 'cennik'
+        }
+      })
+      uwagi.push(...wc.uwagi.map((x) => x.replace(/,\s*str\.\s*[\d,\s]+(?=\))/g, '')))
+    }
+
+    const obecneU = new Map(uslugi.map((u) => [u.nazwa.trim().toLowerCase(), u]))
+    const propU: PropozycjaUslugi[] = (r.dane.uslugi ?? []).map((u, i) => {
+      const przed = obecneU.get(u.nazwa.trim().toLowerCase()) ?? null
+      const akcja = u.akcja === 'zmien' && !przed ? 'dodaj' : u.akcja
+      const nazwa = przed?.nazwa ?? u.nazwa.trim()
+      const netto = Number(u.netto) || (przed?.netto ?? 0)
+      return { id: `u${i + 1}`, akcja, nazwa, przed, po: akcja === 'usun' ? null : { nazwa, netto, zrodlo: 'wiadomosc' as const }, opis: u.opis_zmiany }
+    })
+    const rb = Number(r.dane.rabat_procent)
+    await zapisz({ tekst, stan: 'gotowa', blad: null, od: new Date().toISOString(), propozycje, uslugi: propU, rabat: rb >= 0 ? rb : null, niezrozumiane, uwagi })
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    await zapisz({ tekst, stan: 'blad', blad: msg.slice(0, 500), propozycje: [], uslugi: [], rabat: null, niezrozumiane: [], uwagi: [] })
+    await zdarzenie(db, { lead_id: o.lead_id, oferta_id: o.id, typ: 'blad', opis: ('Zmiana wiadomością: ' + msg).slice(0, 500), kto: userId })
   }
 }
 

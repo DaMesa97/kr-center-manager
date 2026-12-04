@@ -388,3 +388,14 @@
 .crm-tab-zakres label { display: flex; gap: 6px; align-items: center; }
 .crm-tab-blad { color: var(--crm-late); }
 .crm-tab-uwagi { margin: 0; padding-left: 18px; color: var(--crm-text2); }
+/* Etap 2: zmiana wiadomością */
+.crm-tab-zmiana { margin-bottom: 16px; }
+.crm-tab-zmiana textarea { width: 100%; font: inherit; padding: 8px; border: 1px solid var(--crm-line); border-radius: 8px; resize: vertical; }
+.crm-tab-zmiana-akcje { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.crm-tab-tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; background: var(--crm-accent-bg); color: var(--crm-accent-dark); white-space: nowrap; }
+.crm-tab-tag--brak { background: var(--crm-late-bg); color: var(--crm-late); }
+.crm-tab-tag--ok { background: var(--crm-ok-bg); color: var(--crm-ok-text); }
+.crm-tab-bylo { color: var(--crm-muted); text-decoration: line-through; }
+.crm-tab-diff td { font-size: 13px; }
+.crm-tab-diff tr.crm-tab-off td { opacity: .5; }
+.crm-tab-historia { margin: 0; padding-left: 18px; color: var(--crm-text2); font-size: 12px; }
