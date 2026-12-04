@@ -56,8 +56,11 @@ export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCr
   const [busy, setBusy] = useState(false)
   const [nowe, setNowe] = useState(false)
   // 04.12: rodzaj nowego liczenia — konfiguracja z PDF albo rozpiska wyceniana z cennika producenta
-  const [tryb, setTryb] = useState<'pdf' | 'cennik'>('pdf')
+  const [tryb, setTryb] = useState<'pdf' | 'cennik' | 'sklep'>('pdf')
   const cennik = nowe && pozwolNoweLiczenie && tryb === 'cennik'
+  // 04.12: rodzaj „Sklep” — rozpiska → produkty sklepu z opcjami, bez montażu; koszyk z linkiem powstaje przy PDF
+  const sklep = nowe && pozwolNoweLiczenie && tryb === 'sklep'
+  const rozpiska = cennik || sklep
   // miniatury obrazków (object URL per plik); zwalniane przy usuwaniu i odmontowaniu
   const [thumbs, setThumbs] = useState<Map<File, string>>(new Map())
   const thumbsRef = useRef(thumbs)
@@ -142,7 +145,7 @@ export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCr
     setF((s) => ({ ...s, uslugi: s.uslugi.map((u, j) => (j === i ? { ...u, ...patch } : u)) }))
 
   const onSave = async () => {
-    if (cennik && f.konfiguracja_pliki.length === 0 && f.konfiguracja_tekst.trim().length < 10) {
+    if (rozpiska && f.konfiguracja_pliki.length === 0 && f.konfiguracja_tekst.trim().length < 10) {
       pushToast('Wklej rozpiskę (mail klienta albo swoją wiadomość) albo dodaj skan rozpiski', 'error')
       return
     }
@@ -157,13 +160,15 @@ export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCr
     // stawka VAT jest źródłem prawdy z konfiguracji producenta (crm-oferta-pdf v3); obiekt/rodzaj/m² tylko do kontroli
     setBusy(true)
     if (nowe && pozwolNoweLiczenie) {
-      const r = await zlecOferteTabela(leadId, cennik ? { ...f, sklep_tekst: '' } : f, cennik ? 'cennik' : 'pdf')
+      const r = await zlecOferteTabela(leadId,
+        sklep ? { ...f, sklep_tekst: '', producent: '', uslugi: [], z_montazem: false } : cennik ? { ...f, sklep_tekst: '' } : f,
+        sklep ? 'sklep' : cennik ? 'cennik' : 'pdf')
       setBusy(false)
       if (r.error) {
         pushToast(`Nie udało się zlecić oferty: ${r.error.message}`, 'error')
         return
       }
-      pushToast(cennik ? 'System czyta rozpiskę i szuka cen w cenniku — za chwilę tabela pozycji' : 'System czyta konfigurację — za chwilę tabela pozycji do sprawdzenia', 'success')
+      pushToast(sklep ? 'System dobiera produkty ze sklepu — za chwilę tabela pozycji' : cennik ? 'System czyta rozpiskę i szuka cen w cenniku — za chwilę tabela pozycji' : 'System czyta konfigurację — za chwilę tabela pozycji do sprawdzenia', 'success')
       onCreated(r.data, true)
       return
     }
@@ -184,8 +189,10 @@ export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCr
     <section className="crm-box crm-pf crm-ofic-form" onPaste={onPaste}>
       <div className="crm-screen-head">
         <div className="crm-screen-title">
-          <h4>{cennik ? 'Oferta z cennika' : 'Oferta z PDF'} · {klient}</h4>
-          <div className="crm-screen-sub">{cennik
+          <h4>{sklep ? 'Oferta ze sklepu' : cennik ? 'Oferta z cennika' : 'Oferta z PDF'} · {klient}</h4>
+          <div className="crm-screen-sub">{sklep
+            ? 'Rozpiskę zamieniamy na produkty sklepu podrzwi.pl z opcjami, ceny ze sklepu, bez montażu. Przy PDF powstaje koszyk z linkiem dla klienta — dopłaty i rabat % trafiają do koszyka.'
+            : cennik
             ? 'Rozpiskę przepisujemy na pozycje, ceny bierzemy z cennika producenta. Czego nie ma w cenniku albo nie da się jednoznacznie dobrać — zapytamy w tabeli.'
             : 'Ceny i stawkę VAT przepisujemy z konfiguracji producenta, usługi wpisujesz sam. Dane o obiekcie są opcjonalne — służą do kontroli, czy stawka z pliku ma sens.'}</div>
         </div>
@@ -201,22 +208,23 @@ export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCr
             <label className="crm-pf-field crm-pf-field--short">
               <span className="crm-pf-label">Skąd ceny</span>
               <select value={tryb} onChange={(e) => {
-                const t = e.target.value as 'pdf' | 'cennik'
+                const t = e.target.value as 'pdf' | 'cennik' | 'sklep'
                 setTryb(t)
                 if (t === 'cennik' && !CENNIKI.includes(f.producent)) set('producent', '')
               }} disabled={busy}>
                 <option value="pdf">Konfiguracja PDF</option>
                 <option value="cennik">Cennik (rozpiska)</option>
+                <option value="sklep">Sklep (rozpiska)</option>
               </select>
             </label>
           )}
         </div>
       )}
 
-      <h5>1. {cennik ? 'Rozpiska' : 'Konfiguracja producenta'}</h5>
+      <h5>1. {rozpiska ? 'Rozpiska' : 'Konfiguracja producenta'}</h5>
       <div className="crm-pf-grid">
         <div className="crm-pf-field crm-pf-field--wide">
-          <span className="crm-pf-label">{cennik ? 'Skan lub zdjęcie rozpiski (opcjonalnie)' : 'Pliki z konfiguratora (PDF / JPG / PNG) — można kilka'}</span>
+          <span className="crm-pf-label">{rozpiska ? 'Skan lub zdjęcie rozpiski (opcjonalnie)' : 'Pliki z konfiguratora (PDF / JPG / PNG) — można kilka'}</span>
           <div className="crm-konf-dodaj">
             <input
               ref={inputRef}
@@ -229,7 +237,7 @@ export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCr
                 e.target.value = '' // ten sam plik można wybrać ponownie po usunięciu
               }}
             />
-            <span className="crm-muted">albo zrób zrzut ekranu {cennik ? 'rozpiski' : 'konfiguratora'} i wklej go tutaj: <b>Ctrl+V</b></span>
+            <span className="crm-muted">albo zrób zrzut ekranu {rozpiska ? 'rozpiski' : 'konfiguratora'} i wklej go tutaj: <b>Ctrl+V</b></span>
           </div>
           {f.konfiguracja_pliki.length > 0 && (
             <ul className="crm-konf-pliki">
@@ -247,11 +255,11 @@ export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCr
             </ul>
           )}
           <span className="crm-pf-hint">
-            {cennik ? 'Np. papierowa rozpiska po pomiarze — kilka stron to kilka plików.' : 'Możesz dodać kilka konfiguracji (np. drzwi wejściowe i do garażu) — trafią do jednej oferty.'}
+            {rozpiska ? 'Np. papierowa rozpiska po pomiarze — kilka stron to kilka plików.' : 'Możesz dodać kilka konfiguracji (np. drzwi wejściowe i do garażu) — trafią do jednej oferty.'}
             {f.konfiguracja_pliki.length > 0 ? ` Plików: ${f.konfiguracja_pliki.length}/${KONFIGURACJA_MAX_PLIKOW}, razem ${mb(rozmiarRazem)} z ${KONFIGURACJA_MAX_MB_RAZEM} MB.` : ''}
           </span>
         </div>
-        {cennik ? (
+        {sklep ? null : cennik ? (
           <label className="crm-pf-field">
             <span className="crm-pf-label">Producent (cennik)</span>
             <select value={f.producent} onChange={(e) => set('producent', e.target.value)} disabled={busy}>
@@ -267,17 +275,22 @@ export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCr
           </label>
         )}
         <label className="crm-pf-field crm-pf-field--wide">
-          <span className="crm-pf-label">{cennik ? 'Rozpiska (mail klienta albo Twoja wiadomość)' : 'Treść konfiguracji (opcjonalnie, razem z plikami)'}</span>
-          <textarea className="crm-fix-textarea" rows={cennik ? 8 : 5} value={f.konfiguracja_tekst} onChange={(e) => set('konfiguracja_tekst', e.target.value)} placeholder={cennik
+          <span className="crm-pf-label">{rozpiska ? 'Rozpiska (mail klienta albo Twoja wiadomość)' : 'Treść konfiguracji (opcjonalnie, razem z plikami)'}</span>
+          <textarea className="crm-fix-textarea" rows={rozpiska ? 8 : 5} value={f.konfiguracja_tekst} onChange={(e) => set('konfiguracja_tekst', e.target.value)} placeholder={sklep
+            ? 'Np.:\nOtto 49 Noir Matt, Alu extra, 100 prawe, otwierane na zewnątrz, pochwyt Stilo\n2× drzwi wewnętrzne Virello 02 biały 80 lewe, od ręki\nwysyłka kurierem, rabat 5%'
+            : cennik
             ? 'Np.:\nsalon, sypialnia: Verona 02 czarne 80 lewe, ościeżnica regulowana, mur 12 cm, klamka Orlando czarna z szyldem na klucz\nłazienka: to samo 70 prawe, zamek WC, podcięcie\nmontaż 1500 zł netto'
             : 'Skopiuj z wydruku konfiguratora: pozycje, ilości, ceny. Tekst i pliki liczą się razem — tę samą konfigurację w dwóch postaciach system policzy raz.'} disabled={busy} />
         </label>
-        {!cennik && <label className="crm-pf-field crm-pf-field--wide">
+        {!rozpiska && <label className="crm-pf-field crm-pf-field--wide">
           <span className="crm-pf-label">Produkty ze sklepu podrzwi.pl (opcjonalnie) — w tym samym PDF</span>
           <textarea className="crm-fix-textarea" rows={3} value={f.sklep_tekst} onChange={(e) => set('sklep_tekst', e.target.value)} placeholder={'Po jednym w linii: link do produktu albo nazwa, ilość. Cenę weźmie ze sklepu; własną cenę dopisz na końcu, np.\nhttps://podrzwi.pl/produkt/komplet-okuc-haga-… x2\nwizjer szerokokątny czarny 1 szt. 40 zł'} disabled={busy} />
         </label>}
       </div>
 
+      {sklep ? (
+        <p className="crm-muted">Bez montażu, VAT 23% (ceny sklepu). Dostawę kurierem system doda sam, chyba że rozpiska mówi o odbiorze osobistym; usługi i dopłaty zmienisz w tabeli.</p>
+      ) : <>
       <h5>2. Usługi własne (netto, bez stałych stawek)</h5>
       <div className="crm-uslugi">
         {f.uslugi.map((u, i) => (
@@ -321,10 +334,11 @@ export default function CrmOfertaOficjalnaForm({ leadId, klient, pushToast, onCr
           <span className="crm-pf-hint">Opcjonalnie: system ostrzeże w „Sprawdź tylko to”, gdy stawka z pliku nie pasuje do obiektu.</span>
         </label>
       </div>
+      </>}
 
       <div className="crm-poczta-actions">
         <button type="button" className="btn btn-sm btn-primary" onClick={() => void onSave()} disabled={busy}>
-          {busy ? <Spinner inline size={14} /> : null} {cennik ? 'Wyceń z cennika' : nowe && pozwolNoweLiczenie ? 'Przepisz do tabeli' : 'Zleć ofertę PDF'}
+          {busy ? <Spinner inline size={14} /> : null} {sklep ? 'Dobierz ze sklepu' : cennik ? 'Wyceń z cennika' : nowe && pozwolNoweLiczenie ? 'Przepisz do tabeli' : 'Zleć ofertę PDF'}
         </button>
         <button type="button" className="btn btn-sm btn-secondary" onClick={onCancel} disabled={busy}>Anuluj</button>
         {busy && f.konfiguracja_pliki.length > 1 && <span className="crm-muted">Wgrywam {f.konfiguracja_pliki.length} pliki…</span>}

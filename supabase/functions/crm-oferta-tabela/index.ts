@@ -1,6 +1,9 @@
 // crm-oferta-tabela: NOWE LICZENIE OFERT (04.12.2026), rodzaje „Konfiguracja PDF” (liczenie.tryb 'pdf') i „Cennik (rozpiska)”
 // ('cennik': rozpiska.ts → elementy bez cen → ceny z crm.cennik_pozycje KR Center / DRE, brak = pytanie). Działa obok crm-oferta-pdf,
-// niczego w nim nie zmienia: oferta nowego przepływu ma crm.oferty.liczenie (jsonb) i nigdy nie dostaje statusu 'przelicz'.
+// Rodzaj „Sklep (rozpiska)” ('sklep', sklep.ts): rozpiska → produkty sklepu z opcjami (silnik ../crm-oferta: kandydaci, dobór, naprawa,
+// kalkulator) → tabela z cenami sklepu (brutto/1,23), dostawa kurierem; przy 'generuj' koszyk z linkiem + kupon PD- za rabat %, pozycje
+// spoza sklepu jako Dopłata #48122. CRM_BEZ_LINKU=1 wyłącza tworzenie koszyka.
+// Działa obok crm-oferta-pdf, niczego w nim nie zmienia: oferta nowego przepływu ma crm.oferty.liczenie (jsonb) i nigdy nie dostaje statusu 'przelicz'.
 //
 // Wejścia (POST JSON, JWT użytkownika z dostępem do CRM albo x-internal-key):
 //   { akcja: 'odczytaj', oferta_id } – AI przepisuje konfigurację (pliki + tekst) → tabela pozycji (+ sklep, + cennik dla pozycji bez ceny),
@@ -24,6 +27,8 @@ import { bezCeny, doPdf, liczenieZ, opisSum, przeliczPozycje, pytania, zakresZda
   type Propozycja, type PropozycjaUslugi, type Zmiana, dobierzZdjecia, podpisZdjecia, producenciZdjec, type ZdjecieModelu,
   grupyCennika, pozycjeZRozpiski, type RodzajDrzwi } from './logika.ts'
 import { SCHEMA_ROZPISKA, promptRozpiski, type Rozpiska } from './rozpiska.ts'
+import { analizaRozpiski, doborSklepu, wierszZeSklepu, wierszDoplaty, kwotaDoplaty, koszykOferty, zaladujListe, KURIER_BRUTTO, VAT_SKLEPU,
+  type WynikKoszykaOferty } from './sklep.ts'
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined
 
@@ -33,6 +38,9 @@ const odp = (status: number, dane: unknown) => new Response(JSON.stringify(dane)
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 const BUCKET = 'crm-dokumenty'
+/** jak crm-oferta: CRM_BEZ_LINKU=1 wyłącza tworzenie koszyków w sklepie (rodzaj „Sklep”) */
+const BEZ_LINKU = Deno.env.get('CRM_BEZ_LINKU') === '1'
+const ZNACZNIK_LINKU = '[LINK_DO_KOSZYKA]'
 const POPPINS = 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/poppins/'
 const CZCIONKI: Record<keyof Czcionki, { sciezka: string; url: string }> = {
   light: { sciezka: 'szablon/Poppins-Light.ttf', url: POPPINS + 'Poppins-Light.ttf' },
@@ -51,6 +59,8 @@ type Oferta = {
   z_montazem: boolean | null; lokal_mieszkalny: boolean | null; rodzaj_lokalu: string | null; powierzchnia_m2: number | null
   handlowiec: string | null; mail_do: string | null; mail_temat: string | null; mail_tresc: string | null; streszczenie: string | null
   koszt_ai_usd: number | null; liczenie: unknown; liczenie_od: string | null
+  /** rodzaj „Sklep”: kupon PD-… koszyka tej oferty (stary niewykorzystany kasujemy przy nowym PDF, dopóki oferta nie poszła) */
+  kupon?: string | null; wyslano_at?: string | null
 }
 
 // rozszerzenie odczytu o rabat z pliku (reszta schematu i zasad jak w crm-oferta-pdf)
@@ -183,7 +193,7 @@ const opcjeCennika = (producent: string | null, rodzaj: RodzajDrzwi | null): Opc
 async function odczytaj(db: SupabaseClient, o: Oferta, l0: Liczenie, userId: string | null) {
   const zuzycie: Zuzycie[] = []
   try {
-    const { data: lead } = o.lead_id ? await db.from('leady').select('id, nazwa, podsumowanie').eq('id', o.lead_id).maybeSingle() : { data: null }
+    const { data: lead } = o.lead_id ? await db.from('leady').select('id, nazwa, podsumowanie, email, telefon, miejscowosc').eq('id', o.lead_id).maybeSingle() : { data: null }
     const l: Liczenie = { ...l0, uwagi: [], stan: 'tabela', blad: null }
     let producent = o.producent
     let streszczenie = ''
@@ -193,7 +203,8 @@ async function odczytaj(db: SupabaseClient, o: Oferta, l0: Liczenie, userId: str
     const dokumenty: Dokument[] = []
     const czesci: string[] = []
     const cennikowa = l.tryb === 'cennik'
-    const plikCzego = cennikowa ? 'z rozpiską (skan / zdjęcie / PDF)' : 'z konfiguratora producenta'
+    const sklepowa = l.tryb === 'sklep'
+    const plikCzego = cennikowa || sklepowa ? 'z rozpiską (skan / zdjęcie / PDF)' : 'z konfiguratora producenta'
     const pliki = [...new Set([...(o.konfiguracja_pliki ?? []), ...(o.konfiguracja_plik ? [o.konfiguracja_plik] : [])].filter(Boolean))]
     let lacznie = 0
     for (const [i, sc] of pliki.entries()) {
@@ -212,13 +223,35 @@ async function odczytaj(db: SupabaseClient, o: Oferta, l0: Liczenie, userId: str
         czesci.push(`Źródło ${czesci.length + 1}: treść pliku ${plikCzego} (${nazwa}):\n\n${new TextDecoder('utf-8', { fatal: false }).decode(bajty).slice(0, 60_000)}`)
       }
     }
-    if (o.konfiguracja_tekst?.trim()) czesci.push(`Źródło ${czesci.length + 1}: treść ${cennikowa ? 'rozpiski' : 'konfiguracji'} wklejona przez handlowca:\n\n${o.konfiguracja_tekst.slice(0, 60_000)}`)
+    if (o.konfiguracja_tekst?.trim()) czesci.push(`Źródło ${czesci.length + 1}: treść ${cennikowa || sklepowa ? 'rozpiski' : 'konfiguracji'} wklejona przez handlowca:\n\n${o.konfiguracja_tekst.slice(0, 60_000)}`)
     const sklepTekst = (o.sklep_tekst ?? '').trim()
     if (!czesci.length && !sklepTekst) throw new Error('Oferta nie ma ani pliku, ani tekstu konfiguracji, ani produktów ze sklepu')
 
     let rodzajDrzwi: RodzajDrzwi | null = null
     let uslugiZRozpiski: { nazwa: string; netto: number }[] = []
-    if (czesci.length && cennikowa) {
+    let dostawaSklepu: 'kurier' | 'odbior_osobisty' | 'nie_podano' | null = null
+    if (sklepowa) {
+      // rodzaj „Sklep”: rozpiska → dane do doboru → produkty sklepu z opcjami (silnik crm-oferta) → ceny z kalkulatora sklepu
+      if (!czesci.length) throw new Error('Wklej rozpiskę albo dodaj jej skan')
+      const an = await analizaRozpiski(czesci.join('\n\n'), dokumenty, lead, zuzycie)
+      streszczenie = an.streszczenie
+      dostawaSklepu = an.dostawa
+      const d = await doborSklepu(db, an.analiza, zuzycie)
+      if (!d.ok) throw new Error(`Nie dobrano produktów ze sklepu: ${d.powod}${d.pytania.length ? ` Do ustalenia: ${d.pytania.join(' ')}` : ''}`)
+      pozycje = d.pozycje.map((p, i) => wierszZeSklepu(p, i + 1))
+      for (const dp of d.dobor.doplaty ?? []) {
+        const k = kwotaDoplaty(dp.kwota)
+        if (k > 0) pozycje.push(wierszDoplaty(k, String(dp.powod ?? '').trim(), pozycje.length + 1))
+      }
+      l.uwagi.push(...d.uwagi, ...an.analiza.brakuje.map((b) => `Brakuje w rozpisce: ${b}`))
+      if (d.dobor.domyslne?.length) l.uwagi.push(...d.dobor.domyslne.map((x) => `Przyjęto domyślnie: ${x}`))
+      if (d.dobor.poza_wycena?.trim()) l.uwagi.push(`Poza wyceną: ${d.dobor.poza_wycena.trim()}`)
+      const rb = Number(d.dobor.rabat_procent) || 0
+      if (rb > 0 && rb <= 50) l.rabat = { ...l.rabat, procent: rb, na: 'towar' }
+      // ceny sklepu są brutto z VAT 23%, oferta bez montażu
+      l.vat = '23%'; l.vat_zrodlo = 'plik'
+      l.zakres = { ...l.zakres, dostawa: dostawaSklepu !== 'odbior_osobisty' }
+    } else if (czesci.length && cennikowa) {
       // rodzaj „Cennik”: rozpiska → elementy bez cen (ceny niżej z cennika producenta)
       const zrodloOpis = (czesci.length > 1 ? `Rozpiska jest w ${czesci.length} częściach (poniżej i w załącznikach) — to jedna rozpiska tego samego klienta.\n\n` : '')
         + czesci.join('\n\n')
@@ -268,7 +301,7 @@ async function odczytaj(db: SupabaseClient, o: Oferta, l0: Liczenie, userId: str
     pozycje = pozycje.map((p, i) => ({ ...p, lp: i + 1 }))
 
     // pozycje bez ceny → cennik producenta (zasada 04.12: jest w cenniku = cena z cennika, nie ma = pytanie o cenę)
-    if (pozycje.some(bezCeny) && producentZCennikiem(producent, true)) {
+    if (!sklepowa && pozycje.some(bezCeny) && producentZCennikiem(producent, true)) {
       const kontekst = [o.konfiguracja_tekst ?? '', lead?.podsumowanie ? `Notatka / rozmowa z klientem: ${lead.podsumowanie}` : ''].filter(Boolean).join('\n\n')
       const wc = await wycenaZCennika(db, pozycje as Pozycja[], producent, kontekst, bezCeny, zuzycie, opcjeCennika(producent, rodzajDrzwi))
       if (wc.wycenione) {
@@ -291,6 +324,11 @@ async function odczytaj(db: SupabaseClient, o: Oferta, l0: Liczenie, userId: str
       const i = uslugi.findIndex((x) => x.nazwa.toLowerCase() === nazwa.toLowerCase() || (montaz && /monta/i.test(x.nazwa) && !/demonta/i.test(x.nazwa)))
       if (i >= 0 && !(uslugi[i].netto > 0)) uslugi = uslugi.map((x, j) => (j === i ? { ...x, netto: Number(u.netto), zrodlo: 'wiadomosc' as const } : x))
       else if (i < 0) uslugi = [...uslugi, { nazwa, netto: Number(u.netto), zrodlo: 'wiadomosc' as const }]
+    }
+    // „Sklep”: dostawa jak w ofercie sklepowej — kurier (poza koszykiem, kwota brutto → netto) albo odbiór osobisty bez dopłaty
+    if (sklepowa && dostawaSklepu !== 'odbior_osobisty' && !uslugi.some((u) => /dostaw|kurier/i.test(u.nazwa))) {
+      uslugi = [...uslugi, { nazwa: 'Dostawa kurierem', netto: Math.round(KURIER_BRUTTO / VAT_SKLEPU * 100) / 100, zrodlo: 'recznie' as const }]
+      if (dostawaSklepu === 'nie_podano') l.uwagi.unshift(`Dostawa kurierem ${KURIER_BRUTTO} zł brutto przyjęta z założenia — w rozpisce nie ma, czy klient odbierze osobiście (wtedy usuń usługę).`)
     }
     const koszt = sumaKosztu(zuzycie)
     const { error } = await db.from('oferty').update({
@@ -333,10 +371,24 @@ async function generuj(db: SupabaseClient, o: Oferta, l: Liczenie, u: Record<str
     const pozycje = pdfD.pozycje.map((p, i) => ({ lp: i + 1, nazwa: p.nazwa, opis: p.opis, ilosc: p.ilosc, jm: p.jm, netto_szt: p.netto_szt, netto: p.netto, brutto_szt_z_pliku: p.brutto_szt_z_pliku }))
     const uslugi: Usluga[] = pdfD.uslugi.filter((x) => x.nazwa).map((x) => ({ nazwa: x.nazwa, netto: x.netto }))
     const dotyczy = o.streszczenie || (pozycje.length ? `${pozycje[0].nazwa}${pozycje.length > 1 ? ` i ${pozycje.length - 1} poz. dodatkowych` : ''}` : null)
-    const tylkoSklep = dane.pozycje.length > 0 && dane.pozycje.every((p) => p.zrodlo === 'sklep')
+    const tylkoSklep = l.tryb === 'sklep' || (dane.pozycje.length > 0 && dane.pozycje.every((p) => p.zrodlo === 'sklep'))
     const zrodloCen = tylkoSklep ? 'Ceny sklepu podrzwi.pl' : l.tryb === 'cennik' ? `Cennik producenta${o.producent ? ` ${o.producent}` : ''}` : `Konfiguracja producenta${o.producent ? ` ${o.producent}` : ''}`
     const podstawaCen = `${zrodloCen}${uslugi.length ? ' · usługi wg cennika Po Drzwi' : ''}`
     const styl = await stylHandlowca(db, o.handlowiec ?? userId, o.lead_id)
+
+    // rodzaj „Sklep”: koszyk ze skonfigurowanymi produktami (+ dopłaty, + kupon z rabatem) — z cen PRZED rabatem, rabat liczy kupon
+    let koszyk: WynikKoszykaOferty | null = null
+    if (l.tryb === 'sklep') {
+      const proc = Number(l.rabat.procent) || 0
+      const rabatKoszyka = proc > 0 && proc <= 50 ? Math.round(proc * 100) / 100 : 0
+      koszyk = await koszykOferty(db, dane.pozycje, {
+        ofertaId: o.id, wersja: o.wersja, rabatProcent: rabatKoszyka, bezLinku: BEZ_LINKU,
+        staryKupon: !o.wyslano_at && o.kupon && /^PD-/i.test(o.kupon) ? o.kupon : null,
+      })
+      if (proc > 50) koszyk.sprawdz.push(`Rabat ${proc}% jest tylko w PDF — kupon w koszyku najwyżej 50%.`)
+      if (rabatKoszyka && l.rabat.na === 'wszystko' && dane.uslugi.some((u) => u.netto > 0)) koszyk.sprawdz.push('Rabat w PDF obejmuje też usługi (dostawę), a kupon w koszyku tylko towar — kwoty w koszyku i PDF różnią się o rabat od usług.')
+    }
+    const waznyKoszyk = koszyk?.wazny_do ? dataPL(koszyk.wazny_do) : null
 
     const daneOferty: DaneOferty = {
       numer, data: dataPL(dzis), data_slownie: `${Number(dd)} ${MIESIACE[Number(mmm) - 1]} ${rrrr}`, miejscowosc, wazna_do: dataPL(waznaDo), waznosc_dni: waznoscDni,
@@ -344,7 +396,8 @@ async function generuj(db: SupabaseClient, o: Oferta, l: Liczenie, u: Record<str
       producent: o.producent, dotyczy, podstawa_cen: podstawaCen,
       handlowiec: { imie: styl.imie || HANDLOWIEC.imie, tel: u.firma_tel ?? '+48 504 800 103', email: u.firma_email ?? 'kontakt@podrzwi.pl' },
       pozycje, uslugi, sumy: { towar: pdfD.sumy.towar, uslugi: pdfD.sumy.uslugi, razem: pdfD.sumy.netto }, rabat: pdfD.rabat,
-      vat, zakres, uwagi: [], firma: u, logo: await zaladujLogo(db), wizualizacja: await zdjeciaDoPdf(db, o, l, dane.pozycje),
+      vat, zakres, firma: u,
+      uwagi: koszyk?.link ? [`Zamówienie online: gotowy koszyk z pozycjami tej oferty${koszyk.kupon ? ' (z naliczonym rabatem)' : ''} jest pod linkiem w mailu${waznyKoszyk ? ` — ważny do ${waznyKoszyk}` : ''}.`] : [], logo: await zaladujLogo(db), wizualizacja: await zdjeciaDoPdf(db, o, l, dane.pozycje),
     }
     const pdf = await generujPdf(daneOferty, await zaladujCzcionki(db))
     const sciezka = `${o.lead_id ?? 'bez-klienta'}/oferta-${numer.replace(/\//g, '-')}-v${o.wersja}.pdf`
@@ -354,16 +407,31 @@ async function generuj(db: SupabaseClient, o: Oferta, l: Liczenie, u: Record<str
     const mailWzor: Mail | null = o.mail_temat && o.mail_tresc ? { temat: o.mail_temat, tresc: o.mail_tresc } : null
     const pm = promptMailaOficjalnego({
       klient: lead?.nazwa ?? null, numer, producent: o.producent, streszczenie: dotyczy ?? '', brutto: fmt(vat.brutto), stawka: vat.stawka, zakres,
-      waznaDo: dataPL(waznaDo), uslugi: uslugi.map((x) => x.nazwa), kontekst: lead?.podsumowanie ?? null, uwagiHandlowca: '', mailWzor,
+      waznaDo: dataPL(waznaDo), uslugi: uslugi.map((x) => x.nazwa), kontekst: lead?.podsumowanie ?? null, mailWzor,
+      uwagiHandlowca: koszyk?.link
+        ? `Klient może zamówić od razu przez gotowy koszyk w sklepie podrzwi.pl. Napisz to jednym zdaniem i w OSOBNEJ linii wpisz dokładnie ${ZNACZNIK_LINKU} (program wstawi tam link)${waznyKoszyk ? `; link jest ważny do ${waznyKoszyk}` : ''}.`
+          + (koszyk.kupon ? ` Rabat ${koszyk.kupon.procent}% jest już naliczony w koszyku (kodu klient nie wpisuje).` : '')
+        : '',
       zMontazem: dane.z_montazem !== false,
     }, styl)
-    const sysMail = l.tryb === 'cennik' ? pm.system.replace('przygotowana na podstawie konfiguracji u producenta', 'przygotowana według cennika producenta') : pm.system
+    const sysMail = l.tryb === 'cennik' ? pm.system.replace('przygotowana na podstawie konfiguracji u producenta', 'przygotowana według cennika producenta')
+      : l.tryb === 'sklep' ? pm.system.replace('przygotowana na podstawie konfiguracji u producenta', 'z produktów sklepu podrzwi.pl')
+      : pm.system
     const rm = await claudeJson<Mail>(sysMail, pm.user, SCHEMA_MAIL, 'low', 'mail')
     zuzycie.push(rm.zuzycie)
+    if (koszyk?.link) {
+      // link wstawia kod (token sesji koszyka jest długi — model go nie przepisuje); bez znacznika dopisujemy go pod treścią
+      const t = rm.dane.tresc
+      rm.dane.tresc = t.includes(ZNACZNIK_LINKU) ? t.split(ZNACZNIK_LINKU).join(koszyk.link) : `${t.trimEnd()}\n\nLink do koszyka: ${koszyk.link}`
+    }
 
     const koszt = sumaKosztu(zuzycie)
-    const sprawdz = [...(vat.uwaga ? [vat.uwaga] : []), ...l.uwagi]
+    const sprawdz = [...(koszyk?.sprawdz ?? []), ...(vat.uwaga ? [vat.uwaga] : []), ...l.uwagi]
     const { error } = await db.from('oferty').update({
+      ...(koszyk ? {
+        link_koszyka: koszyk.link, link_wazny_do: koszyk.wazny_do?.toISOString() ?? null, koszyk_zgodny: koszyk.zgodny,
+        kupon: koszyk.kupon?.kod ?? null, kupon_procent: koszyk.kupon?.procent ?? null,
+      } : {}),
       numer, zakres, netto: pdfD.sumy.netto, vat_stawka: vat.stawka, vat_kwota: vat.vat, brutto: vat.brutto,
       vat_uwaga: (vat.warunek8 ?? vat.uwaga ?? null), plik_pdf: sciezka, sprawdz, zalozenia: [],
       mail_do: lead?.email ?? o.mail_do ?? null, mail_temat: rm.dane.temat, mail_tresc: rm.dane.tresc, mail_styl: stylDoZapisu(styl, true),
@@ -484,7 +552,42 @@ async function policzZmiane(db: SupabaseClient, o: Oferta, l0: Liczenie, tekst: 
 
     // brak ceny → cennik producenta (zasada 04.12: jest w cenniku = cena z cennika; nie ma = pytanie o cenę)
     const uwagi: string[] = []
-    const doCennika = propozycje.filter((p) => p.cena === 'brak' && p.po.length)
+    if (l0.tryb === 'sklep') {
+      // „Sklep”: zmieniona / nowa pozycja musi mieć produkt sklepu z wyborami (inaczej koszyk dostałby ją jako dopłatę) — dobór od nowa
+      // dla tej jednej pozycji; sama zmiana ilości zostawia produkt; kwota podana wprost w wiadomości = dopłata w koszyku.
+      const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
+      let lista: Awaited<ReturnType<typeof zaladujListe>> | undefined
+      for (const p of propozycje) {
+        if (p.akcja === 'usun' || !p.po.length) continue
+        const x = p.po[0]
+        const przed = p.przed
+        if (przed?.sklep && norm(przed.nazwa) === norm(x.nazwa) && norm(przed.opis) === norm(x.opis)) {
+          p.po = [przeliczPozycje({ ...przed, ilosc: x.ilosc })]
+          p.cena = 'bez_zmian'
+          continue
+        }
+        if (p.cena === 'wiadomosc') continue
+        const opis = [`Pozycja po zmianie: ${x.nazwa}${x.opis ? ` — ${x.opis}` : ''}, ilość ${x.ilosc}.`,
+          przed ? `Poprzednio: ${przed.nazwa}${przed.opis ? ` — ${przed.opis}` : ''}${przed.sklep ? ` (ID produktu: ${przed.sklep.product_id})` : ''}.` : '',
+          `Zmiana: ${p.opis}.`, `Wiadomość handlowca: ${tekst}`].filter(Boolean).join('\n')
+        try {
+          lista ??= await zaladujListe(db)
+          const an = await analizaRozpiski(opis, [], null, zuzycie)
+          const d = await doborSklepu(db, an.analiza, zuzycie, lista)
+          if (d.ok && d.pozycje.length) {
+            p.po = d.pozycje.map((q, i) => wierszZeSklepu(q, i + 1))
+            p.cena = 'sklep'
+            uwagi.push(...d.uwagi.map((u) => `${p.opis}: ${u}`))
+          } else {
+            uwagi.push(`${p.opis}: nie dobrano produktu sklepu (${d.ok ? 'brak pozycji' : d.powod}) — podaj cenę, w koszyku pójdzie jako dopłata.`)
+          }
+        } catch (e) {
+          uwagi.push(`${p.opis}: dobór ze sklepu nie wyszedł (${e instanceof Error ? e.message : String(e)}) — podaj cenę, w koszyku pójdzie jako dopłata.`)
+        }
+        if (p.cena !== 'sklep') { p.cena = 'brak'; p.po = p.po.map((r) => przeliczPozycje({ ...r, netto_szt: 0, sklep: undefined })) }
+      }
+    }
+    const doCennika = l0.tryb === 'sklep' ? [] : propozycje.filter((p) => p.cena === 'brak' && p.po.length)
     if (doCennika.length && producentZCennikiem(o.producent, true)) {
       const tmp: Pozycja[] = doCennika.map((p, i) => ({ ...p.po[0], lp: i + 1, netto_szt: 0, netto: 0 }))
       const kontekst = [`Zmiana handlowca: ${tekst}`, `Pozostałe pozycje oferty:\n${pozycje.map((p) => `${p.nazwa} — ${p.opis}`).join('\n')}`].join('\n\n')

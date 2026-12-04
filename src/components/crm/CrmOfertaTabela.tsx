@@ -26,12 +26,14 @@ type Props = {
 }
 
 const kroki = (tryb: Liczenie['tryb']) => [
-  { nazwa: 'Źródło', opis: tryb === 'cennik' ? 'rozpiska + cennik producenta' : 'konfiguracja producenta' },
+  { nazwa: 'Źródło', opis: tryb === 'sklep' ? 'rozpiska + sklep podrzwi.pl' : tryb === 'cennik' ? 'rozpiska + cennik producenta' : 'konfiguracja producenta' },
   { nazwa: 'Tabela i pytania', opis: 'sprawdź pozycje, odpowiedz' },
   { nazwa: 'Podgląd i PDF', opis: 'rabat, PDF i mail' },
 ]
 /** Słowa zależne od rodzaju: co czytamy (biernik / dopełniacz). */
-const zrodloSlowa = (tryb: Liczenie['tryb']) => (tryb === 'cennik'
+const zrodloSlowa = (tryb: Liczenie['tryb']) => (tryb === 'sklep'
+  ? { b: 'rozpiskę', d: 'rozpiski', tytul: 'Oferta ze sklepu' }
+  : tryb === 'cennik'
   ? { b: 'rozpiskę', d: 'rozpiski', tytul: 'Oferta z cennika' }
   : { b: 'konfigurację', d: 'konfiguracji', tytul: 'Oferta z PDF' })
 
@@ -42,6 +44,8 @@ const liczba = (s: string): number => {
 const pozycjeZ = (o: CrmOferta): PozycjaT[] => (Array.isArray(o.pozycje) ? (o.pozycje as unknown as PozycjaT[]) : [])
 const uslugiZ = (o: CrmOferta): UslugaT[] => (Array.isArray(o.uslugi) ? (o.uslugi as unknown as UslugaT[]) : [])
 const zl = (x: number) => `${fmt(x)} zł`
+/** Rodzaj „Sklep”: wiersz z produktem sklepu (cena z kalkulatora sklepu, model i opcje zmienia się wiadomością). */
+const zeSklepu = (p: PozycjaT) => !!p.sklep && !p.sklep.doplata
 
 /** Pole liczby z zapisem na blur (wpisywanie „12,5” bez skakania kursora). */
 function PoleKwoty({ value, onCommit, disabled, brak, label, width = 96 }: { value: number; onCommit: (n: number) => void; disabled?: boolean; brak?: boolean; label: string; width?: number }) {
@@ -335,7 +339,7 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
           <div className="crm-k2-krok-tekst">
             <span className="crm-k2-krok-label">Co teraz</span>
             <span className="crm-k2-krok-tytul">
-              {l.stan === 'blad' ? `Nie udało się przepisać ${sl.d}` : utknela ? 'Liczenie trwa za długo' : l.stan === 'czyta' ? (l.tryb === 'cennik' ? 'System przepisuje rozpiskę i szuka cen w cenniku' : 'System przepisuje konfigurację do tabeli') : 'Robię PDF i mail'}
+              {l.stan === 'blad' ? `Nie udało się przepisać ${sl.d}` : utknela ? 'Liczenie trwa za długo' : l.stan === 'czyta' ? (l.tryb === 'sklep' ? 'System dobiera produkty i opcje ze sklepu' : l.tryb === 'cennik' ? 'System przepisuje rozpiskę i szuka cen w cenniku' : 'System przepisuje konfigurację do tabeli') : 'Robię PDF i mail'}
             </span>
             <span className="crm-k2-krok-opis crm-k2-krok-opis--pelny">
               {l.stan === 'blad' ? (l.blad ?? 'Błąd systemu.') : utknela ? 'Coś poszło nie tak po drodze. Spróbuj jeszcze raz.' : <><Spinner inline size={14} /> Zwykle 30–90 sekund. Ekran odświeży się sam.</>}
@@ -363,7 +367,7 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
           <div className="crm-k2-krok-tekst">
             <span className="crm-k2-krok-label">Co teraz</span>
             <span className="crm-k2-krok-tytul">Sprawdź podgląd i zrób PDF</span>
-            <span className="crm-k2-krok-opis crm-k2-krok-opis--pelny">Tak pozycje i sumy będą wyglądać w PDF. Mail do klienta powstanie razem z PDF.</span>
+            <span className="crm-k2-krok-opis crm-k2-krok-opis--pelny">Tak pozycje i sumy będą wyglądać w PDF. Mail do klienta powstanie razem z PDF.{l.tryb === 'sklep' ? ' Przy tym system złoży w sklepie koszyk z tymi pozycjami (rabat jako jednorazowy kupon) i wstawi link do maila.' : ''}</span>
           </div>
           <div className="crm-k2-krok-akcje">
             <button type="button" className="btn btn-primary" disabled={busy || otwarte.length > 0} onClick={() => void akcja('generuj')}>{busy ? <Spinner inline size={14} /> : null} Generuj PDF i mail</button>
@@ -416,7 +420,9 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
         <div className="crm-k2-krok-tekst">
           <span className="crm-k2-krok-label">Co teraz</span>
           <span className="crm-k2-krok-tytul">{otwarte.length ? `Odpowiedz na ${otwarte.length} ${otwarte.length === 1 ? 'pytanie' : otwarte.length < 5 ? 'pytania' : 'pytań'}` : 'Sprawdź pozycje i przejdź do podglądu'}</span>
-          <span className="crm-k2-krok-opis crm-k2-krok-opis--pelny">{l.tryb === 'cennik' ? 'Pozycje z rozpiski, ceny z cennika producenta.' : 'Pozycje przepisane z konfiguracji.'} Ceny, ilości i nazwy poprawisz wprost w tabeli; sumy liczą się od razu.</span>
+          <span className="crm-k2-krok-opis crm-k2-krok-opis--pelny">{l.tryb === 'sklep'
+            ? 'Produkty sklepu z opcjami, ceny ze sklepu. Ilość zmienisz w tabeli, model i opcje — wiadomością. Pozycja spoza sklepu trafi do koszyka jako dopłata.'
+            : `${l.tryb === 'cennik' ? 'Pozycje z rozpiski, ceny z cennika producenta.' : 'Pozycje przepisane z konfiguracji.'} Ceny, ilości i nazwy poprawisz wprost w tabeli; sumy liczą się od razu.`}</span>
         </div>
         <div className="crm-k2-krok-akcje">
           <button type="button" className="btn btn-primary" disabled={otwarte.length > 0 || !pozycje.length} onClick={() => setPodglad(true)}>Dalej: podgląd</button>
@@ -443,12 +449,14 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
                 <tr key={i} className={bezCeny(p) ? 'crm-tab-brak' : undefined}>
                   <td>{i + 1}</td>
                   <td>
-                    <input type="text" className="crm-tab-nazwa" aria-label="Nazwa pozycji" value={p.nazwa} onChange={(e) => zmienTekst(i, { nazwa: e.target.value })} onBlur={() => void zapisz({})} />
-                    <input type="text" className="crm-tab-opis" aria-label="Opis pozycji" value={p.opis} placeholder="opis (kolor, rozmiar, kierunek…)" onChange={(e) => zmienTekst(i, { opis: e.target.value })} onBlur={() => void zapisz({})} />
+                    <input type="text" className="crm-tab-nazwa" aria-label="Nazwa pozycji" value={p.nazwa} readOnly={zeSklepu(p)} title={zeSklepu(p) ? 'Produkt sklepu — model i opcje zmienisz wiadomością' : undefined} onChange={(e) => zmienTekst(i, { nazwa: e.target.value })} onBlur={() => void zapisz({})} />
+                    <input type="text" className="crm-tab-opis" aria-label="Opis pozycji" value={p.opis} readOnly={zeSklepu(p)} placeholder="opis (kolor, rozmiar, kierunek…)" onChange={(e) => zmienTekst(i, { opis: e.target.value })} onBlur={() => void zapisz({})} />
                   </td>
                   <td><PoleKwoty label="Ilość" width={56} value={p.ilosc} onCommit={(n) => zmienPozycje(i, { ilosc: n })} /></td>
                   <td><input type="text" aria-label="Jednostka" style={{ width: 48 }} value={p.jm} onChange={(e) => zmienTekst(i, { jm: e.target.value })} onBlur={() => void zapisz({})} /></td>
-                  <td className="num"><PoleKwoty label="Cena netto za sztukę" value={p.netto_szt} brak={bezCeny(p)} onCommit={(n) => zmienPozycje(i, { netto_szt: n })} /></td>
+                  <td className="num">{zeSklepu(p)
+                    ? <span title="Cena sklepu (kalkulator opcji); różnicę dopisz jako dopłatę albo rabat">{fmt(p.netto_szt)}</span>
+                    : <PoleKwoty label="Cena netto za sztukę" value={p.netto_szt} brak={bezCeny(p)} onCommit={(n) => zmienPozycje(i, { netto_szt: n, ...(p.sklep?.doplata ? { sklep: undefined } : {}) })} />}</td>
                   <td className="num">{fmt(p.netto)}</td>
                   <td><button type="button" className="btn btn-sm btn-secondary" aria-label={`Usuń ${p.nazwa}`} onClick={() => void zapisz({ pozycje: pozycje.filter((_, j) => j !== i) })}>×</button></td>
                 </tr>
@@ -477,11 +485,11 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
             <dt>
               Rabat{' '}
               <PoleKwoty label="Rabat w procentach" width={52} value={l.rabat.procent} onCommit={(n) => void zapisz({ l: { ...l, rabat: { ...l.rabat, procent: n > 0 && n < 100 ? n : 0 } } })} />
-              {' % na '}
-              <select aria-label="Rabat na" value={l.rabat.na} onChange={(e) => void zapisz({ l: { ...l, rabat: { ...l.rabat, na: e.target.value as 'towar' | 'wszystko' } } })}>
+              {l.tryb === 'sklep' ? ' % na towar (kupon w koszyku)' : ' % na '}
+              {l.tryb !== 'sklep' && <select aria-label="Rabat na" value={l.rabat.na} onChange={(e) => void zapisz({ l: { ...l, rabat: { ...l.rabat, na: e.target.value as 'towar' | 'wszystko' } } })}>
                 <option value="towar">towar</option>
                 <option value="wszystko">towar i usługi</option>
-              </select>
+              </select>}
             </dt>
             <dd>{sumy.rabat ? `-${zl(sumy.rabat)}` : '—'}</dd>
             <dt>Wartość netto</dt><dd>{zl(sumy.netto)}</dd>
@@ -503,12 +511,12 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
 
             <div className={`crm-tab-pyt${l.vat ? ' crm-tab-pyt--ok' : ''}`}>
               <span>Stawka VAT{l.vat ? `: ${l.vat}${l.vat_zrodlo === 'plik' ? ' (z konfiguracji)' : ''}` : '?'}</span>
-              <div className="crm-tab-wybor">
+              {l.tryb !== 'sklep' && <div className="crm-tab-wybor">
                 {(['8%', '23%', ...(wgRegul.stawka === '8% / 23%' ? ['8% / 23%'] : [])] as StawkaVat[]).map((s) => (
                   <button key={s} type="button" className={`btn btn-sm ${l.vat === s ? 'btn-primary' : 'btn-secondary'}`} onClick={() => void zapisz({ l: { ...l, vat: s, vat_zrodlo: 'handlowiec' } })}>{s}</button>
                 ))}
-              </div>
-              <span className="crm-muted">Z danych o obiekcie: {wgRegul.stawka}{wgRegul.uwaga ? ` — ${wgRegul.uwaga}` : ''}</span>
+              </div>}
+              {l.tryb === 'sklep' ? <span className="crm-muted">Ceny sklepu są z VAT 23%, oferta bez montażu.</span> : <span className="crm-muted">Z danych o obiekcie: {wgRegul.stawka}{wgRegul.uwaga ? ` — ${wgRegul.uwaga}` : ''}</span>}
               {sumy.vat?.uwaga && <span className="crm-tab-blad">{sumy.vat.uwaga}</span>}
             </div>
 

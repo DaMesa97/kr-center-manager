@@ -103,3 +103,20 @@ describe('rodzaj „Cennik (rozpiska)”', () => {
     expect(p[1]).toMatchObject({ lp: 2, netto_szt: 100, netto: 100, ilosc: 1 })
   })
 })
+
+describe('rodzaj „Sklep”', () => {
+  const sklepowa = { ...poz(1, 1000, 2, 'Drzwi Otto 49'), zrodlo: 'sklep' as const, sklep: { product_id: 31052, wybory: { Rozmiar: '100', Kierunek: 'prawe' }, brutto_szt: 1230 } }
+  it('zmiana z produktem sklepu: wiersz zachowuje produkt i wybory (koszyk), usunięta pozycja znika', () => {
+    const nowa = { ...poz(0, 800, 1, 'Drzwi Libre 31'), zrodlo: 'sklep' as const, sklep: { product_id: 40000, wybory: { Rozmiar: '90' }, brutto_szt: 984 } }
+    const z: Zmiana = { tekst: 'poz 1 na Libre 31 90', stan: 'gotowa', rabat: null, niezrozumiane: [], uwagi: [], uslugi: [],
+      propozycje: [{ id: 'p1', akcja: 'zmien', lp: 1, przed: sklepowa, po: [nowa], cena: 'sklep', opis: 'poz. 1: Otto 49 → Libre 31' }] }
+    const w = zastosujZmiany([sklepowa, poz(2, 100)], [], domyslneLiczenie('sklep'), z, new Set(['p1']))
+    expect(w.pozycje[0]).toMatchObject({ lp: 1, nazwa: 'Drzwi Libre 31', netto: 800, sklep: { product_id: 40000, wybory: { Rozmiar: '90' } } })
+    expect(w.pozycje[1].sklep).toBeUndefined()
+  })
+  it('VAT 23% bez montażu: bez pytań o montaż i zakres', () => {
+    const l = { ...domyslneLiczenie('sklep'), vat: '23%' as const }
+    expect(pytania(baza({ pozycje: [sklepowa], uslugi: [], z_montazem: false }), l)).toEqual([])
+    expect(zakresZdanie(l.zakres, false)).toBe('Dostawa towaru, bez montażu.')
+  })
+})

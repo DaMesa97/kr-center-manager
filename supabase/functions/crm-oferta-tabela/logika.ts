@@ -10,7 +10,10 @@
 import { zaokr, fmt, policzVat, policzVatZPliku, type Pozycja, type Usluga, type WarunkiVat, type Limity, type WynikVat } from '../crm-oferta-pdf/vat.ts'
 
 export type ZrodloPozycji = 'pdf' | 'wiadomosc' | 'recznie' | 'cennik' | 'sklep'
-export type PozycjaT = Pozycja & { zrodlo?: ZrodloPozycji }
+/** Rodzaj „Sklep”: produkt sklepu podrzwi.pl z wyborami Barn2 (po nazwach pól) — z tego powstaje koszyk; brutto_szt = cena sklepu przy odczycie.
+ *  doplata = produkt „Dopłata” #48122 (kwota brutto w wybory['Dopłata']). Wiersz bez `sklep` trafia do koszyka jako dopłata. */
+export type SklepPozycji = { product_id: number; wybory: Record<string, string | number>; brutto_szt: number | null; doplata?: boolean }
+export type PozycjaT = Pozycja & { zrodlo?: ZrodloPozycji; sklep?: SklepPozycji }
 export type UslugaT = Usluga & { zrodlo?: ZrodloPozycji }
 export type StawkaVat = '8%' | '23%' | '8% / 23%'
 
@@ -39,7 +42,7 @@ export type Liczenie = {
 }
 
 /** Jak ustalono cenę w propozycji zmiany: z wiadomości, z cennika, jak inna pozycja oferty, bez zmian, brak (= pytanie). */
-export type CenaPropozycji = 'wiadomosc' | 'cennik' | 'oferta' | 'bez_zmian' | 'brak'
+export type CenaPropozycji = 'wiadomosc' | 'cennik' | 'sklep' | 'oferta' | 'bez_zmian' | 'brak'
 export type Propozycja = {
   id: string; akcja: 'zmien' | 'dodaj' | 'usun'; lp: number
   przed: PozycjaT | null; po: PozycjaT[]; cena: CenaPropozycji; opis: string
@@ -181,7 +184,7 @@ export function doPdf(o: DaneOfertyT, l: Liczenie, limity: Limity = { mieszkanie
 // ---------------------------------------------------------------- Etap 2: zmiana wiadomością
 
 export const ETYKIETA_CENY: Record<CenaPropozycji, string> = {
-  wiadomosc: 'z wiadomości', cennik: 'cennik', oferta: 'jak w ofercie', bez_zmian: 'cena bez zmian', brak: 'podaj cenę',
+  wiadomosc: 'z wiadomości', cennik: 'cennik', sklep: 'sklep', oferta: 'jak w ofercie', bez_zmian: 'cena bez zmian', brak: 'podaj cenę',
 }
 
 /** Klucz ceny ręcznej dla wiersza propozycji (propozycja może dać kilka wierszy, np. skrzydło + dopłata). */

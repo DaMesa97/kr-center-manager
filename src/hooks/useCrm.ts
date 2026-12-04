@@ -695,7 +695,7 @@ export const CRM_EDGE_TABELA = 'crm-oferta-tabela'
 
 /** Upload plików + rpc zlec_oferte_tabela (status robocza, liczenie.stan = czyta) + start odczytu w tle.
  *  tryb 'cennik': pliki = skan/zdjęcie rozpiski, tekst = rozpiska (mail klienta / wiadomość handlowca), ceny z cennika producenta. */
-export async function zlecOferteTabela(leadId: string, f: OfertaOficjalnaForm, tryb: 'pdf' | 'cennik' = 'pdf'): Promise<Result<string | null>> {
+export async function zlecOferteTabela(leadId: string, f: OfertaOficjalnaForm, tryb: 'pdf' | 'cennik' | 'sklep' = 'pdf'): Promise<Result<string | null>> {
   const pliki = f.konfiguracja_pliki.slice(0, KONFIGURACJA_MAX_PLIKOW)
   const sciezki: string[] = []
   const stamp = Date.now()
