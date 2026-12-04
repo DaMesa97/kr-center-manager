@@ -35,7 +35,7 @@ const blad = (j: Record<string, unknown>) => {
 }
 
 // ZAPIS TYLKO do plików, których nazwa zaczyna się od „TEST ” (test 04.12; produkcja dopiero po akceptacji Tymka)
-async function testZapisu(t: string, b: { akcja?: string; drive?: string; id?: string; nazwa?: string; tabela?: string; wiersz?: unknown[]; haslo?: string }) {
+async function testZapisu(t: string, b: { akcja?: string; drive?: string; id?: string; nazwa?: string; tabela?: string; wiersz?: unknown[]; haslo?: string; indeks?: number }) {
   if (b.akcja === 'lista' && b.drive) {
     const r = await g(t, `/drives/${b.drive}/root/children?$select=name,id,size,lastModifiedDateTime&$top=200`)
     return { pliki: (r.json.value as Record<string, unknown>[] | undefined)?.map((x) => ({ nazwa: x.name, id: x.id, zmieniony: x.lastModifiedDateTime })) ?? blad(r.json) }
@@ -44,6 +44,11 @@ async function testZapisu(t: string, b: { akcja?: string; drive?: string; id?: s
   const item = `/drives/${b.drive}/items/${b.id}`
   const meta = await g(t, `${item}?$select=name,parentReference`)
   const nazwa = String(meta.json.name ?? '')
+  if (b.akcja === 'gdzie') {
+    const m = await g(t, `${item}?$select=name,webUrl,parentReference,createdBy`)
+    const d = await g(t, `/drives/${b.drive}?$select=driveType,owner,webUrl,name`)
+    return { plik: m.json.name, webUrl: m.json.webUrl, folder: (m.json.parentReference as { path?: string } | undefined)?.path, dysk: d.json }
+  }
   if (b.akcja === 'kopia') {
     const nowa = String(b.nazwa ?? '')
     if (!nowa.startsWith('TEST ')) throw new Error('Kopia musi mieć nazwę zaczynającą się od „TEST ”')
@@ -56,7 +61,8 @@ async function testZapisu(t: string, b: { akcja?: string; drive?: string; id?: s
     const n = await g(t, `${tab}/dataBodyRange?$select=rowCount,address`)
     const ile = Number(n.json.rowCount) || 0
     const ost = ile ? await g(t, `${tab}/rows/itemAt(index=${ile - 1})`) : null
-    return { plik: nazwa, tabela: b.tabela, naglowki: (h.json.values as unknown[][] | undefined)?.[0] ?? blad(h.json), wierszy: ile || blad(n.json), zakres: n.json.address ?? null, ostatni: (ost?.json.values as unknown[][] | undefined)?.[0] ?? (ost ? blad(ost.json) : null) }
+    const pierwszy = ile ? await g(t, `${tab}/rows/itemAt(index=0)`) : null
+    return { plik: nazwa, tabela: b.tabela, naglowki: (h.json.values as unknown[][] | undefined)?.[0] ?? blad(h.json), wierszy: ile || blad(n.json), zakres: n.json.address ?? null, pierwszy: (pierwszy?.json.values as unknown[][] | undefined)?.[0] ?? null, ostatni: (ost?.json.values as unknown[][] | undefined)?.[0] ?? (ost ? blad(ost.json) : null) }
   }
   if (b.akcja === 'nazwa') {
     const nowa = String(b.nazwa ?? '')
@@ -100,7 +106,16 @@ async function testZapisu(t: string, b: { akcja?: string; drive?: string; id?: s
     zdjeta = u.status < 300 ? 'tak' : blad(u.json)
     if (u.status >= 300) return { plik: nazwa, arkusz: ark.json.name, ochrona: zdjeta, haslo_z_sekretu: !b.haslo && !!Deno.env.get('EXCEL_HASLO_ARKUSZY'), dlugosc_hasla: haslo.length }
   }
-  const add = await g(t, `${tab}/rows/add`, { method: 'POST', body: JSON.stringify({ values: [b.wiersz ?? []] }) })
+  if (b.akcja === 'usun_test') {
+    // usuwa wiersz o danym indeksie TYLKO, gdy pierwsza kolumna zaczyna się od „TEST-” (nasze wiersze testowe)
+    const w = await g(t, `${tab}/rows/itemAt(index=${Number(b.indeks)})`)
+    const nr = String((w.json.values as unknown[][] | undefined)?.[0]?.[0] ?? '')
+    if (!nr.startsWith('TEST-')) return { plik: nazwa, indeks: b.indeks, pominieto: `pierwsza kolumna = „${nr}”, nie TEST-` }
+    const d = await g(t, `${tab}/rows/itemAt(index=${Number(b.indeks)})`, { method: 'DELETE' })
+    return { plik: nazwa, indeks: b.indeks, usunieto: d.status, blad: blad(d.json) }
+  }
+  // nowe zlecenia na GÓRĘ tabeli (index 0 = pierwszy wiersz pod nagłówkiem), jak wpisuje biuro
+  const add = await g(t, `${tab}/rows/add`, { method: 'POST', body: JSON.stringify({ index: b.indeks ?? 0, values: [b.wiersz ?? []] }) })
   let zalozona: unknown = 'nie trzeba'
   if (pr.json.protected) {
     const p2 = await g(t, `${wsPath}/protect`, { method: 'POST', body: JSON.stringify({ options: opcje, password: haslo }) })
@@ -114,8 +129,8 @@ Deno.serve(async (req) => {
   let rola = ''
   try { rola = JSON.parse(atob((req.headers.get('authorization') ?? '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).role ?? '' } catch { /* zły token */ }
   if (rola !== 'service_role') return odp(401, { error: 'Brak uprawnień' })
-  const body = await req.json().catch(() => ({})) as { akcja?: string; region?: string; q?: string; drive?: string; id?: string; nazwa?: string; tabela?: string; wiersz?: unknown[]; haslo?: string }
-  if (body.akcja === 'kopia' || body.akcja === 'lista' || body.akcja === 'nazwa' || body.akcja === 'naglowki' || body.akcja === 'dodaj_test' || body.akcja === 'ochrona' || body.akcja === 'komorka_test' || body.akcja === 'ochrona_test') {
+  const body = await req.json().catch(() => ({})) as { akcja?: string; region?: string; q?: string; drive?: string; id?: string; nazwa?: string; tabela?: string; wiersz?: unknown[]; haslo?: string; indeks?: number }
+  if (body.akcja === 'kopia' || body.akcja === 'gdzie' || body.akcja === 'lista' || body.akcja === 'nazwa' || body.akcja === 'naglowki' || body.akcja === 'dodaj_test' || body.akcja === 'ochrona' || body.akcja === 'komorka_test' || body.akcja === 'ochrona_test' || body.akcja === 'usun_test') {
     try { return odp(200, await testZapisu(await token(), body)) } catch (e) { return odp(200, { error: e instanceof Error ? e.message : String(e) }) }
   }
   if (body.akcja !== 'test') return odp(400, { error: 'Nieznana akcja' })
