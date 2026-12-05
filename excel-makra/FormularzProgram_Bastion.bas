@@ -1,17 +1,17 @@
 Attribute VB_Name = "FormularzProgram"
 ' =====================================================================================================
-' Dodawanie zamÃ³wieÅ„ z formularza â€žDodawanie zamowieniaâ€ PRZEZ PROGRAM (05.12.2026) â€” ZamÃ³wienia Bastion.xlsm
+' Dodawanie zamówieñ z formularza "Dodawanie zamowienia" PRZEZ PROGRAM (05.12.2026) - Zamówienia Bastion.xlsm
 '
-' Przycisk zbiera dane z formularza (te same komÃ³rki co dotychczas: Module4.zbierzDaneZFormularza),
-' pyta o imiÄ™ / wartoÅ›Ä‡ z konfiguratora / PROMO (jak makro) i wysyÅ‚a wszystko do programu.
-' Program: sprawdza zamÃ³wienie, nadaje numer, wpisuje wiersz do arkusza (Microsoft Graph) i wysyÅ‚a
-' webhook â€žnowe zamÃ³wienieâ€ (Wobi, szyby, zlecenie w programie) â€” tak jak robiÅ‚o makro.
-' Excel NIE zdejmuje stanÃ³w magazynowych i NIE wpisuje wiersza sam.
+' Przycisk zbiera dane z formularza (te same komórki co dotychczas: Module4.zbierzDaneZFormularza),
+' pyta o imiê / wartoœæ z konfiguratora / PROMO (jak makro) i wysy³a wszystko do programu.
+' Program: sprawdza zamówienie, nadaje numer, wpisuje wiersz do arkusza (Microsoft Graph) i wysy³a
+' webhook "nowe zamówienie" (Wobi, szyby, zlecenie w programie) - tak jak robi³o makro.
+' Excel NIE zdejmuje stanów magazynowych i NIE wpisuje wiersza sam.
 '
-' Jak podpiÄ…Ä‡: prawy klik na przycisk â€žDodaj zamÃ³wienie KR Centerâ€ â†’ Przypisz makro â†’ dodajCenterPrzezProgram,
-'              przycisk â€žMR Profilâ€ â†’ dodajProfilPrzezProgram. Stare makra zostajÄ… (moÅ¼na wrÃ³ciÄ‡ w kaÅ¼dej chwili).
-' W pliku â€žTEST â€¦â€ program pisze tylko do kopii testowej i nie wysyÅ‚a webhooka.
-' Wymaga moduÅ‚u JsonConverter (jest juÅ¼ w skoroszycie).
+' Jak podpi¹æ: prawy klik na przycisk "Dodaj zamówienie KR Center" -> Przypisz makro -> dodajCenterPrzezProgram,
+'              przycisk "MR Profil" -> dodajProfilPrzezProgram. Stare makra zostaj¹ (mo¿na wróciæ w ka¿dej chwili).
+' W pliku "TEST ..." program pisze tylko do kopii testowej i nie wysy³a webhooka.
+' Wymaga modu³u JsonConverter (jest ju¿ w skoroszycie).
 ' =====================================================================================================
 Option Explicit
 
@@ -33,11 +33,11 @@ Private Sub dodajPrzezProgram(typZamowienia As String)
     Set dane = Module4.zbierzDaneZFormularza(typZamowienia)
     json = budujJson(dane, typZamowienia, "", "", "")
 
-    ' 1) szybkie sprawdzenie w programie (nic nie zapisuje) â€” bÅ‚Ä…d pokazujemy od razu, zanim padnÄ… pytania
+    ' 1) szybkie sprawdzenie w programie (nic nie zapisuje) - b³¹d pokazujemy od razu, zanim padn¹ pytania
     Set odp = wyslij(json, True)
     If odp Is Nothing Then Exit Sub
     If Not odp("ok") Then
-        MsgBox tekst(odp("blad")), vbExclamation, "ZamÃ³wienie nie zostaÅ‚o dodane"
+        MsgBox tekst(odp("blad")), vbExclamation, "Zamówienie nie zosta³o dodane"
         Exit Sub
     End If
 
@@ -52,20 +52,20 @@ Private Sub dodajPrzezProgram(typZamowienia As String)
     If MsgBox("MODEL PROMO?", vbQuestion + vbYesNo + vbDefaultButton2) = vbYes Then promo = "PROMO" Else promo = ""
 
     ' 3) zapis przez program
-    Application.StatusBar = "DodajÄ™ zamÃ³wienie przez programâ€¦"
+    Application.StatusBar = "Dodajê zamówienie przez program..."
     Set odp = wyslij(budujJson(dane, typZamowienia, CStr(kto), CStr(wartosc), promo), False)
     Application.StatusBar = False
     If odp Is Nothing Then Exit Sub
     If odp("ok") Then
         MsgBox "Pomyslnie dodano zamowienie nr " & tekst(odp("nr")) & IIf(odp("test"), " (KOPIA TESTOWA)", "") & "!" & vbCrLf & _
-               "Wiersz pojawi siÄ™ w arkuszu za chwilÄ™.", vbInformation
+               "Wiersz pojawi siê w arkuszu za chwilê.", vbInformation
         Module4.clearForm kto
     Else
-        MsgBox tekst(odp("blad")), vbExclamation, "ZamÃ³wienie nie zostaÅ‚o dodane"
+        MsgBox tekst(odp("blad")), vbExclamation, "Zamówienie nie zosta³o dodane"
     End If
 End Sub
 
-' daneZamowienia z formularza â†’ JSON dla programu
+' daneZamowienia z formularza -> JSON dla programu
 Private Function budujJson(dane As Collection, typZamowienia As String, kto As String, wartosc As String, promo As String) As String
     Dim klucze As Variant, k As Variant, s As String
     klucze = Array("nazwaFirmy", "dzienProdukcji", "system", "modelDrzwi", "kolorSkrzydlaCalk", "kolorSkrzydlaWF", "kolorOscieznicyCalk", _
@@ -115,7 +115,7 @@ Private Function tekst(v As Variant) As String
     If IsNull(v) Or IsEmpty(v) Then tekst = "" Else tekst = CStr(v)
 End Function
 
-' POST do programu; Nothing = bÅ‚Ä…d poÅ‚Ä…czenia (komunikat juÅ¼ pokazany)
+' POST do programu; Nothing = b³¹d po³¹czenia (komunikat ju¿ pokazany)
 Private Function wyslij(json As String, tylkoSprawdz As Boolean) As Object
     Dim http As Object, body As String
     body = json
@@ -131,10 +131,10 @@ Private Function wyslij(json As String, tylkoSprawdz As Boolean) As Object
     Set wyslij = JsonConverter.ParseJson(http.responseText)
     Exit Function
 bladPolaczenia:
-    MsgBox "Brak poÅ‚Ä…czenia z programem: " & Err.Description & vbCrLf & "ZamÃ³wienie NIE zostaÅ‚o dodane â€” sprÃ³buj ponownie.", vbCritical
+    MsgBox "Brak po³¹czenia z programem: " & Err.Description & vbCrLf & "Zamówienie NIE zosta³o dodane - spróbuj ponownie.", vbCritical
     Set wyslij = Nothing
     Exit Function
 bladOdpowiedzi:
-    MsgBox "Program odpowiedziaÅ‚ nieczytelnie (HTTP " & http.Status & ")." & vbCrLf & "SprawdÅº w arkuszu, czy wiersz siÄ™ pojawiÅ‚, zanim sprÃ³bujesz ponownie.", vbCritical
+    MsgBox "Program odpowiedzia³ nieczytelnie (HTTP " & http.Status & ")." & vbCrLf & "SprawdŸ w arkuszu, czy wiersz siê pojawi³, zanim spróbujesz ponownie.", vbCritical
     Set wyslij = Nothing
 End Function
