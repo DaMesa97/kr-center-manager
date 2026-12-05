@@ -19,6 +19,7 @@ Private Const KLUCZ As String = "WKLEJ_KLUCZ_TUTAJ"
 Private Const KATEGORIA As String = "__KATEGORIA__"
 Private Const CO_ILE As String = "00:00:45"
 
+Public odbiorOtwarte As String   ' "|nazwa|nazwa|" plików otwartych przed wpisem - makro ich nie zamyka (ST/STA/Disting)
 Private nastepny As Date
 Private wTrakcie As Boolean
 
@@ -88,6 +89,13 @@ Private Sub wpisz(id As Long, payload As String)
         GoTo potwierdz
     End If
 
+    ' pliki otwarte przed wpisem (np. Zamówienia ST otwarte przez pracownika) - makro tylko je zapisze, nie zamknie
+    Dim wb As Workbook
+    odbiorOtwarte = "|"
+    For Each wb In Workbooks
+        odbiorOtwarte = odbiorOtwarte & LCase$(wb.Name) & "|"
+    Next wb
+
     Application.ScreenUpdating = False
     Module4.trybOdbioru = True
     Module4.odbiorNumer = Empty
@@ -98,9 +106,15 @@ Private Sub wpisz(id As Long, payload As String)
     Module4.dodajZamowienieBotBtn payload
     On Error GoTo 0
 
-    If IsEmpty(Module4.odbiorNumer) Then
+    If IsEmpty(Module4.odbiorNumer) Then nr = juzWpisane(rec)   ' makro złapało błąd samo, ale wiersz zdążył się dopisać
+    If IsEmpty(Module4.odbiorNumer) And nr = "" Then
         blad = Module4.odbiorBlad
         If blad = "" Then blad = "Makro nie wpisało zamówienia (odrzucone przez walidację makra)"
+    ElseIf IsEmpty(Module4.odbiorNumer) Then
+        ok = True
+        On Error Resume Next
+        ThisWorkbook.Save
+        On Error GoTo 0
     Else
         ok = True
         nr = CStr(Module4.odbiorNumer)
