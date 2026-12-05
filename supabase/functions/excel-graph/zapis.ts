@@ -29,7 +29,7 @@ type Plan = { cele: Cel[]; wiersz: (numery: number[], data: number, i: number) =
 export type Zapisany = { plik: string; tabela: string; nr: number; rola?: string; arkusz?: string; kolizja?: boolean; filtry?: string[] }
 export type WynikZapisu = {
   ok: boolean; tryb: string; plik?: string; tabela?: string; nr?: number; wiersz?: unknown; blad?: string
-  zapisane?: Zapisany[]; numery?: number[]; webhook?: string | null; czas_ms?: number
+  zapisane?: Zapisany[]; numery?: number[]; webhook?: string | null; czas_ms?: number; etapy?: Record<string, number>
 }
 
 class Walidacja extends Error {}
@@ -135,13 +135,15 @@ async function aktywneFiltry(t: string, tab: string, h: Record<string, string>):
 // jeden wiersz na górę tabeli: ochrona arkusza (bez hasła) i filtr tabeli zdjęte na czas zapisu, potem przywrócone.
 // 05.12: przywrócenie zwracane osobno (przywroc) — przy przycisku formularza robi się w tle, po odpowiedzi do Excela.
 // Przy błędzie zapisu przywracamy od razu.
-async function dopisz(t: string, item: string, h: Record<string, string>, tabela: string, wartosci: Wartosc[], formuly: (string | null)[], nr: number, licznik: boolean): Promise<{ z: Zapisany; przywroc: () => Promise<void> }> {
+async function dopisz(t: string, item: string, h: Record<string, string>, tabela: string, wartosci: Wartosc[], formuly: (string | null)[], nr: number, licznik: boolean, krok: (n: string) => void = () => {}): Promise<{ z: Zapisany; przywroc: () => Promise<void> }> {
   const tab = `${item}/workbook/tables/${encodeURIComponent(tabela)}`
   const z: Zapisany = { plik: '', tabela, nr }
   const ws = await g(t, `${tab}/worksheet?$select=name`, { headers: h })
+  krok(`${tabela}:arkusz`)
   const wsPath = `${item}/workbook/worksheets/${encodeURIComponent(String(ws.json.name ?? ''))}/protection`
   // ochrona i filtry odczytane równolegle
   const [pr, filtryOdczyt] = await Promise.all([g(t, wsPath, { headers: h }), aktywneFiltry(t, tab, h).then((f) => f, (e: unknown) => e as Error)])
+  krok(`${tabela}:ochrona+filtry`)
   let filtry: Filtr[] = []
   const przywroc = async () => {
     for (const f of filtry) {
@@ -156,6 +158,7 @@ async function dopisz(t: string, item: string, h: Record<string, string>, tabela
   if (pr.json.protected) {
     const u = await g(t, `${wsPath}/unprotect`, { method: 'POST', headers: h })
     if (u.status >= 300) throw new Error(`${tabela}: nie zdjęto ochrony arkusza: ${blad(u.json)}`)
+    krok(`${tabela}:unprotect`)
   }
   // filtr (np. DZIEŃ TYGODNIA = PIĄTEK) blokuje wstawianie w Excelu online (InsertDeleteConflict)
   try {
@@ -165,16 +168,20 @@ async function dopisz(t: string, item: string, h: Record<string, string>, tabela
       const c = await g(t, `${tab}/clearFilters`, { method: 'POST', headers: h })
       if (c.status >= 300) throw new Error(`${tabela}: nie zdjęto filtra tabeli: ${blad(c.json)}`)
       z.filtry = filtry.map((f) => f.nazwa)
+      krok(`${tabela}:clearFilters`)
     }
     const add = await g(t, `${tab}/rows/add`, { method: 'POST', headers: h, body: JSON.stringify({ index: 0, values: [wartosci.map((v, i) => (formuly[i] ? null : v ?? ''))] }) })
     if (add.status >= 300) throw new Error(`${tabela}: dopisanie wiersza: ${blad(add.json)}`)
+    krok(`${tabela}:rows/add`)
     if (formuly.some(Boolean)) {
       const f = await g(t, `${tab}/rows/itemAt(index=0)/range`, { method: 'PATCH', headers: h, body: JSON.stringify({ formulasR1C1: [formuly] }) })
       if (f.status >= 300) throw new Error(`${tabela}: formuły w nowym wierszu: ${blad(f.json)}`)
+      krok(`${tabela}:formuly`)
     }
     // kolizja numeru (ktoś dopisał w tej samej chwili): drugi wiersz z numerem ≥ naszego → bierzemy kolejny
     if (licznik) {
       const drugi = await g(t, `${tab}/rows/itemAt(index=1)/range?$select=values`, { headers: h })
+      krok(`${tabela}:kolizja`)
       const nr2 = Number((drugi.json.values as unknown[][] | undefined)?.[0]?.[0])
       if (nr2 >= nr) {
         z.nr = nr2 + 1
@@ -196,6 +203,10 @@ export async function zapiszBota(sb: Sb, p: Payload, opt: { tryb: 'podglad' | 't
   const start = Date.now()
   const kategoria = String(p.category ?? '')
   const wynik: WynikZapisu = { ok: false, tryb: opt.tryb, zapisane: [] }
+  // 05.12: czasy kroków (ms od startu) — do logu, żeby było widać, co w Graph trwa
+  const etapy: Record<string, number> = {}
+  const krok = (n: string) => { etapy[n] = Date.now() - start }
+  wynik.etapy = etapy
   const sesje: Record<string, { item: string; sid: string; nazwa: string }> = {}
   const przywrocenia: (() => Promise<void>)[] = []
   let t = ''
@@ -203,6 +214,7 @@ export async function zapiszBota(sb: Sb, p: Payload, opt: { tryb: 'podglad' | 't
   try {
     const plan = planuj(kategoria, p)
     t = await token()
+    krok("token")
     // 1) sesje skoroszytów + odczyt pierwszego wiersza każdej tabeli (numer, liczba kolumn, formuły) — nic jeszcze nie zapisujemy
     const gory: { w: unknown[]; f: unknown[] }[] = []
     for (const c of plan.cele) {
@@ -215,6 +227,7 @@ export async function zapiszBota(sb: Sb, p: Payload, opt: { tryb: 'podglad' | 't
           g(t, `${item}?$select=name`),
           g(t, `${item}/workbook/createSession`, { method: 'POST', body: JSON.stringify({ persistChanges: opt.tryb !== 'podglad' }) }),
         ])
+        krok(`${c.plik}:sesja`)
         const nazwa = String(meta.json.name ?? '')
         const sidTmp = String(ses.json.id ?? '')
         if (sidTmp) sesje[c.plik] = { item, sid: sidTmp, nazwa: nazwa || c.plik }
@@ -225,6 +238,7 @@ export async function zapiszBota(sb: Sb, p: Payload, opt: { tryb: 'podglad' | 't
       const s = sesje[c.plik]
       const gora = await g(t, `${s.item}/workbook/tables/${encodeURIComponent(c.tabela)}/rows/itemAt(index=0)/range?$select=values,formulasR1C1`, { headers: { 'workbook-session-id': s.sid } })
       const w = (gora.json.values as unknown[][] | undefined)?.[0], f = (gora.json.formulasR1C1 as unknown[][] | undefined)?.[0]
+      krok(`${c.tabela}:gora`)
       if (!w || !f) throw new Error(`Odczyt pierwszego wiersza ${s.nazwa} / ${c.tabela}: ${blad(gora.json)}`)
       gory.push({ w, f })
     }
@@ -258,7 +272,7 @@ export async function zapiszBota(sb: Sb, p: Payload, opt: { tryb: 'podglad' | 't
     // 3) zapis po kolei (kolejność jak w makrze)
     for (const x of wiersze) {
       const s = sesje[x.cel.plik]
-      const { z, przywroc } = await dopisz(t, s.item, { 'workbook-session-id': s.sid }, x.cel.tabela, x.wartosci, x.formuly, x.nr, x.cel.numer === 'licznik')
+      const { z, przywroc } = await dopisz(t, s.item, { 'workbook-session-id': s.sid }, x.cel.tabela, x.wartosci, x.formuly, x.nr, x.cel.numer === 'licznik', krok)
       przywrocenia.push(przywroc)
       wynik.zapisane!.push({ ...z, plik: s.nazwa, rola: x.cel.rola, arkusz: x.cel.arkusz })
     }
@@ -272,12 +286,14 @@ export async function zapiszBota(sb: Sb, p: Payload, opt: { tryb: 'podglad' | 't
     // ochrona + filtry z powrotem (w kolejności zapisu), zamknięcie sesji, log — w tle albo od razu
     const sprzatanie = async () => {
       for (const f of przywrocenia) await f().catch((e) => console.error('excel-bot przywrócenie:', e))
+      krok("tlo:przywrocenie")
       for (const s of Object.values(sesje)) await g(t, `${s.item}/workbook/closeSession`, { method: 'POST', headers: { 'workbook-session-id': s.sid } }).catch(() => null)
+      krok("tlo:closeSession")
       if (opt.tryb !== 'podglad') {
         const status = wynik.ok ? 'ok' : wynik.zapisane?.length ? 'czesciowo' : 'blad'
         await sb.from('excel_bot_zapisy').insert({
           order_id: opt.orderId ?? null, kategoria, plik: wynik.plik ?? null, tabela: wynik.tabela ?? null, nr: wynik.nr ?? null,
-          tryb: opt.tryb, status, blad: wynik.blad ?? null, wiersz: { wiersze: wynik.wiersz ?? null, zapisane: wynik.zapisane, zrodlo: formularz(p) ? 'formularz' : 'bot', kto: p.kto ?? null }, czas_ms: wynik.czas_ms,
+          tryb: opt.tryb, status, blad: wynik.blad ?? null, wiersz: { wiersze: wynik.wiersz ?? null, zapisane: wynik.zapisane, zrodlo: formularz(p) ? 'formularz' : 'bot', kto: p.kto ?? null, etapy }, czas_ms: wynik.czas_ms,
         }).then(() => null, () => null)
       }
     }
