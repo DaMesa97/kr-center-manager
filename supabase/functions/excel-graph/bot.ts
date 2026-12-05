@@ -12,7 +12,7 @@ const liczba = (v: unknown) => { const n = Number(String(v ?? '').replace(',', '
 const KOLEKCJE: Record<string, string> = { 'A-': 'ALU', 'B-': 'ALU BLACK', 'P-': 'ALU PATINA', 'R-': 'ALU RADIUS', 'N-': 'NOWOCZESNE', 'T-': 'TRADYCYJNE', ST: 'STANDARD', LA: 'LACOBEL', 'L-': 'LACOBEL', LU: 'LUX' }
 
 // Bastion: kolumny tabel zamowienia_center / _bold_center / _center_interior (41 kolumn, numeracja jak .Range(n) w makrze)
-export function wierszBastion(p: Payload, nr: number, dataSerial: number, kto: string): WierszBota {
+export function wierszBastion(p: Payload, nr: number, dataSerial: number, kto: string, typ: 'KR' | 'MR' = 'KR'): WierszBota {
   let system = s(p.system), szer = s(p.szerokosc), osc = s(p.oscieznica), wys = s(p.wysokosc)
   let wiz = s(p.wizjer), okucia = s(p.okucia), uwagi = s(p.uwagi), kp = s(p.kolorProgu)
   const model = s(p.modelDrzwi)
@@ -67,14 +67,30 @@ export function wierszBastion(p: Payload, nr: number, dataSerial: number, kto: s
     } catch { ps = '' }
     if (ps) uwagi = uwagi !== '' ? `${uwagi}, ${ps}` : ps.toUpperCase()
   }
-  const tabela = BOLD ? 'zamowienia_bold_center' : system === 'SILENT' ? 'zamowienia_center_interior' : 'zamowienia_center'
+  // arkusz wg typu (formularz: KR = Center, MR = Profil; bot zawsze KR) i systemu PO zmianach wyżej (STAL + BOLD → BASIC → zwykła tabela, jak w makrze)
+  const czesc = typ === 'MR' ? 'profil' : 'center'
+  const tabela = boldTeraz ? `zamowienia_bold_${czesc}` : system === 'SILENT' ? `zamowienia_${czesc}_interior` : `zamowienia_${czesc}`
   const w: (string | number | null)[] = new Array(41).fill(null)
   const ust = (i: number, v: string | number | null) => { w[i - 1] = v }
   ust(1, nr); ust(2, kolekcja); ust(3, model); ust(4, liczba(szer)); ust(5, `${s(p.kierunek)}, ${s(p.otwieranie)}`); ust(6, ks); ust(7, system)
   ust(8, liczba(p.ilosc)); ust(9, dataSerial); ust(10, s(p.nazwaFirmy)); ust(19, s(p.dzienProdukcji)); ust(21, okucia); ust(22, kp)
-  ust(23, osc); ust(24, liczba(p.regulacjaOscieznicy)); ust(25, ko); ust(26, wys); ust(27, wiz); ust(28, uwagi); ust(33, s(p.uwagi2)); ust(35, '')
+  ust(23, osc); ust(24, liczba(p.regulacjaOscieznicy)); ust(25, ko); ust(26, wys); ust(27, wiz); ust(28, uwagi); ust(33, s(p.uwagi2)); ust(35, s(p.promo))
   ust(37, s(p.numerZamowienia)); ust(38, liczba(p.wartoscKonfigurator)); ust(39, kto.toUpperCase()); ust(41, s(p.recordId))
   return { plik: 'Bastion', tabela, wartosci: w }
+}
+
+// formZamowieniaValidation (formularz i bot): puste pole = odrzucenie; SILENT nie wymaga otwierania ani wizjera (makro podstawia ND / BRAK WIZJERA)
+export function walidujBastion(p: Payload): string | null {
+  const silent = s(p.system) === 'SILENT'
+  const pola: [string, string][] = [['nazwaFirmy', 'nazwe firmy'], ['dzienProdukcji', 'dzien produkcji'], ['modelDrzwi', 'model drzwi'], ['kolorSkrzydlaCalk', 'kolor skrzydla'],
+    ['szerokosc', 'szerokosc'], ['kierunek', 'kierunek'], ['otwieranie', 'otwieranie'], ['okucia', 'okucia'], ['ilosc', 'ilosc'], ['system', 'system'],
+    ['kolorProgu', 'kolor progu'], ['wizjer', 'wizjer'], ['oscieznica', 'oscieznice']]
+  for (const [k, m] of pola) {
+    if (silent && (k === 'otwieranie' || k === 'wizjer')) continue
+    const v = p[k]
+    if (v === undefined || v === null || v === false || String(v).trim() === '') return `Prosze uzupelnic ${m}!`
+  }
+  return null
 }
 
 // Treść webhooka „nowe zamówienie” jak w makrze (wyslijWebhookNoweZamowienie) — scenariusz Make 1119694:

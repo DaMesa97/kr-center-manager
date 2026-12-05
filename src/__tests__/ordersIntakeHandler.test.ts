@@ -299,3 +299,36 @@ describe('orders-intake — DISTING PLUS: błąd partnera', () => {
     expect(upd.extra_fields).toEqual({ needs_review: true, warnings: ['nie powstała para DISTING PLUS (STA): brak uprawnień'] })
   })
 })
+
+describe('orders-intake — przyciski formularza w Excelu (05.12.2026)', () => {
+  const KLUCZ_FORMULARZA = {
+    verify_api_key: { data: [{ is_valid: true, key_id: 9, rate_limit_per_minute: 60, allowed_categories: ['formularz'] }], error: null },
+    check_rate_limit: { data: true, error: null },
+    log_api_request: { data: null, error: null },
+  }
+
+  it('klucz formularza nie zakłada zleceń jak bot → 403, bez create_bot_order', async () => {
+    const { supabase, calls } = makeFakeSupabase([], KLUCZ_FORMULARZA)
+    __setSupabaseClient(supabase)
+    const res = await handler()(post({ category: 'Bastion', recordId: 'rec1' }))
+    expect(res.status).toBe(403)
+    expect(calls.rpc.map(([n]) => n)).not.toContain('create_bot_order')
+  })
+
+  it('zwykły klucz nie może wołać akcji formularz → 403', async () => {
+    const { supabase, calls } = makeFakeSupabase([], RPCS_OK(1, '1'))
+    __setSupabaseClient(supabase)
+    const res = await handler()(post({ akcja: 'formularz', category: 'Bastion' }))
+    expect(res.status).toBe(403)
+    expect(calls.rpc.map(([n]) => n)).not.toContain('create_bot_order')
+  })
+
+  it('kategoria niewłączona (plik nie TEST) → 409 z komunikatem, nic nie zapisuje', async () => {
+    const { supabase, calls } = makeFakeSupabase([{ data: { value: '' }, error: null }], KLUCZ_FORMULARZA)
+    __setSupabaseClient(supabase)
+    const res = await handler()(post({ akcja: 'formularz', category: 'Bastion', plik: 'Zamówienia Bastion.xlsm' }))
+    expect(res.status).toBe(409)
+    expect(((await res.json()) as { blad: string }).blad).toMatch(/nie jest jeszcze włączone/)
+    expect(calls.inserted).toHaveLength(0)
+  })
+})

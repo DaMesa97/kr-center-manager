@@ -1,6 +1,6 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.43.0'
-import { zapiszBota, wlaczoneKategorie, poZapisieLubBledzie, ponowKolejke } from '../excel-graph/zapis.ts'
+import { zapiszBota, wlaczoneKategorie, poZapisieLubBledzie, ponowKolejke, poZapisie, planuj } from '../excel-graph/zapis.ts'
 
 // Helper: bezpieczny JSON parse
 const safeJsonParse = (text: string): unknown => {
@@ -326,6 +326,47 @@ serve(async (req) => {
     if (rateLimitOk === false) {
       statusCode = 429
       responseBody = { error: `Rate limit exceeded (${rateLimit} requests per minute)` }
+      return jsonResponse(responseBody, statusCode)
+    }
+
+    // 2b) 05.12.2026: przyciski formularza w Excelu (moduł VBA „FormularzProgram”) — klucz z allowed_categories 'formularz' służy TYLKO do tego.
+    // Program sprawdza zamówienie, wpisuje wiersz przez Graph i wysyła webhook „nowe zamówienie” jak makro (Make 1119694 →
+    // Wobi, szyby, zlecenie w programie). Nic nie trafia do kolejki: przy błędzie człowiek przy Excelu dostaje komunikat.
+    // klucz formularza = api_keys.allowed_categories zawiera 'formularz' (bez dodatkowego zapytania)
+    const kluczFormularza = Array.isArray(verification.allowed_categories) && verification.allowed_categories.includes('formularz')
+    if (kluczFormularza || body.akcja === 'formularz') {
+      if (!kluczFormularza || body.akcja !== 'formularz') {
+        statusCode = 403; responseBody = { ok: false, blad: 'Ten klucz nie służy do tej operacji' }
+        return jsonResponse(responseBody, statusCode)
+      }
+      const kategoria = String(body.category ?? '')
+      const test = String(body.plik ?? '').startsWith('TEST ')
+      const { data: wl } = await supabase.from('integration_settings').select('value').eq('key', 'excel_formularz').maybeSingle()
+      const wlaczone = String(wl?.value ?? '').split(',').map((x) => x.trim()).filter(Boolean)
+      if (!test && !wlaczone.includes(kategoria)) {
+        statusCode = 409; responseBody = { ok: false, blad: `Dodawanie przez program dla ${kategoria} nie jest jeszcze włączone — użyj starego przycisku` }
+        return jsonResponse(responseBody, statusCode)
+      }
+      const p = { ...body, zrodlo: 'formularz' }
+      // szybkie sprawdzenie przed pytaniami o imię / wartość / PROMO (bez Excela, nic nie zapisuje)
+      if (body.tylkoSprawdz) {
+        try {
+          planuj(kategoria, { ...p, kto: String(p.kto ?? '').trim() || '?' })
+          statusCode = 200; responseBody = { ok: true, blad: null }
+        } catch (e) {
+          statusCode = 422; responseBody = { ok: false, blad: e instanceof Error ? e.message : String(e) }
+        }
+        return jsonResponse(responseBody, statusCode)
+      }
+      const w = await zapiszBota(supabase, p, { tryb: test ? 'test' : 'zapis' })
+      if (w.ok && !test) await poZapisie(supabase, p, undefined, w).catch((e) => console.error('formularz webhook:', e))
+      const walidacja = (w.blad ?? '').startsWith('Walidacja: ')
+      statusCode = w.ok ? 200 : walidacja ? 422 : (w.zapisane?.length ? 207 : 502)
+      responseBody = {
+        ok: w.ok, nr: w.zapisane?.[0]?.nr ?? w.nr ?? null, plik: w.plik ?? null, tabela: w.tabela ?? null, test,
+        zapisane: (w.zapisane ?? []).map((z) => ({ plik: z.plik, tabela: z.tabela, nr: z.nr })),
+        blad: w.blad ? w.blad.replace(/^Walidacja: /, '') : null,
+      }
       return jsonResponse(responseBody, statusCode)
     }
 

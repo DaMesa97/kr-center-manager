@@ -5,7 +5,7 @@
 // awaria (nic nie zapisano) → kolejka excel_bot_kolejka i ponowienie co 15 min; walidacja albo zapis częściowy → Weryfikacja.
 // Stanów magazynowych z makr NIE odtwarzamy (05.12: magazyn przechodzi do programu, pliki magazynowe w Excelu nieużywane).
 import { g, blad, token } from './graph.ts'
-import { wierszBastion, dzisSerial, nastepnyNumer, type Payload } from './bot.ts'
+import { wierszBastion, walidujBastion, trescWebhooka, dzisSerial, nastepnyNumer, type Payload } from './bot.ts'
 import { wierszST, typST, walidujST } from './bot_st.ts'
 import { wierszeDisting, typDisting, walidujDisting } from './bot_disting.ts'
 import { celeSTA, wierszeSTA, typSTA, walidujSTA, trescWebhookaSTA, numerDoWebhooka } from './bot_sta.ts'
@@ -34,9 +34,28 @@ export type WynikZapisu = {
 
 class Walidacja extends Error {}
 
+// zamówienie z przycisku formularza w Excelu (nie z bota): orders-intake akcja 'formularz'
+export const formularz = (p: Payload) => p.zrodlo === 'formularz'
+
 // ── plan zapisu dla kategorii (porty makr: bot.ts, bot_st.ts, bot_sta.ts) ──
 export function planuj(kategoria: string, p: Payload): Plan {
+  if (formularz(p) && kategoria !== 'Bastion') throw new Walidacja(`Dodawanie przez program dla ${kategoria} jeszcze nie jest gotowe — użyj starego przycisku`)
   if (kategoria === 'Bastion') {
+    if (formularz(p)) {
+      // przycisk w Excelu (dodajZamowienieCenterBtn = KR, dodajZamowienieProfilBtn = MR); kto, wartość i PROMO pyta Excel
+      const msg = walidujBastion(p)
+      if (msg) throw new Walidacja(msg)
+      const typ = p.typ === 'MR' ? 'MR' as const : 'KR' as const
+      const kto = String(p.kto ?? '').trim()
+      if (!kto) throw new Walidacja('Prosze uzupelnic imie')
+      const tabela = wierszBastion(p, 0, 0, kto, typ).tabela
+      return {
+        cele: [{ plik: 'Bastion', tabela, numer: 'licznik', rola: 'baza', arkusz: typ === 'MR' ? 'Profil' : 'Center' }],
+        wiersz: (n, d) => wierszBastion(p, n[0], d, kto, typ).wartosci,
+        // makro wysyła „nowe zamówienie” po każdym dodaniu z formularza → Make 1119694 (Wobi, szyby, zlecenie w programie)
+        webhook: (n) => trescWebhooka(p, n[0], typ),
+      }
+    }
     const kto = p.nowyBot === 'TAK' ? 'NOWY BOT' : 'BOT'
     const tabela = wierszBastion(p, 0, 0, kto).tabela
     return {
@@ -240,7 +259,7 @@ export async function zapiszBota(sb: Sb, p: Payload, opt: { tryb: 'podglad' | 't
       const status = wynik.ok ? 'ok' : wynik.zapisane?.length ? 'czesciowo' : 'blad'
       await sb.from('excel_bot_zapisy').insert({
         order_id: opt.orderId ?? null, kategoria, plik: wynik.plik ?? null, tabela: wynik.tabela ?? null, nr: wynik.nr ?? null,
-        tryb: opt.tryb, status, blad: wynik.blad ?? null, wiersz: { wiersze: wynik.wiersz ?? null, zapisane: wynik.zapisane }, czas_ms: wynik.czas_ms,
+        tryb: opt.tryb, status, blad: wynik.blad ?? null, wiersz: { wiersze: wynik.wiersz ?? null, zapisane: wynik.zapisane, zrodlo: formularz(p) ? 'formularz' : 'bot', kto: p.kto ?? null }, czas_ms: wynik.czas_ms,
       }).then(() => null, () => null)
     }
   }
