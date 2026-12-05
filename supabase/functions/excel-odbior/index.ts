@@ -18,11 +18,18 @@ Deno.serve(async (req) => {
   if (!apiKey) return json({ ok: false, blad: 'Brak klucza' }, 401)
   let b: Record<string, unknown>
   try { b = await req.json() } catch { return json({ ok: false, blad: 'Zły JSON' }, 400) }
+  // Make wysyła surowe dane zamówienia (ten sam tekst co do UiPath / orders-intake) z ?akcja=dodaj w adresie
+  const akcjaUrl = new URL(req.url).searchParams.get('akcja')
+  if (akcjaUrl === 'dodaj' && b.akcja === undefined) b = { akcja: 'dodaj', payload: b }
 
   const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
   const { data: v, error: ve } = await sb.rpc('verify_api_key', { p_raw_key: apiKey })
   const k = v?.[0]
-  if (ve || !k?.is_valid || !(Array.isArray(k.allowed_categories) && k.allowed_categories.includes('excel_odbior'))) {
+  // 'dodaj' przyjmuje też klucz Make „Konfigurator KR Center - prod” (api_keys id 2) — ten sam, którym Make woła orders-intake,
+  // żeby nie wpisywać do Make drugiego klucza; odbierz/potwierdz tylko klucz 'excel_odbior'
+  const kluczOdbioru = Array.isArray(k?.allowed_categories) && k.allowed_categories.includes('excel_odbior')
+  const kluczMake = Number(k?.key_id) === 2 && b.akcja === 'dodaj'
+  if (ve || !k?.is_valid || !(kluczOdbioru || kluczMake)) {
     return json({ ok: false, blad: 'Zły klucz' }, 401)
   }
 
@@ -64,14 +71,22 @@ Deno.serve(async (req) => {
       const blad = ok ? null : String(b.blad ?? 'nieznany błąd').slice(0, 1000)
       const { data: r, error } = await sb.from('excel_odbior')
         .update({ status: ok ? 'wpisane' : 'blad', nr: b.nr != null && b.nr !== '' ? String(b.nr) : null, blad, updated_at: new Date().toISOString() })
-        .eq('id', id).select('order_id, test').single()
+        .eq('id', id).select('order_id, test, kategoria, payload').single()
       if (error) throw new Error(error.message)
+      // zlecenie w programie powstaje w Make PO dodaniu do kolejki → dopinamy je teraz po recordId
+      let orderId: number | null = r?.order_id ?? null
+      const rec = String((r?.payload as Record<string, unknown> | null)?.recordId ?? '').trim()
+      if (!orderId && rec && !r?.test) {
+        const { data: o } = await sb.from('orders').select('id').eq('airtable_id', rec).eq('category', r.kategoria).limit(1).maybeSingle()
+        orderId = o?.id ?? null
+        if (orderId) await sb.from('excel_odbior').update({ order_id: orderId }).eq('id', id)
+      }
       // błąd wpisu → zlecenie w programie do Weryfikacji z powodem (jak przy zapisie przez program)
-      if (!ok && r?.order_id && !r.test) {
-        const { data: o } = await sb.from('orders').select('extra_fields').eq('id', r.order_id).single()
+      if (!ok && orderId && !r?.test) {
+        const { data: o } = await sb.from('orders').select('extra_fields').eq('id', orderId).single()
         const ef = (o?.extra_fields && typeof o.extra_fields === 'object') ? o.extra_fields as Record<string, unknown> : {}
         const warnings = Array.isArray(ef.warnings) ? ef.warnings as string[] : []
-        await sb.from('orders').update({ extra_fields: { ...ef, needs_review: true, warnings: [...warnings, `Excel nie wpisał zamówienia: ${blad}`] } }).eq('id', r.order_id)
+        await sb.from('orders').update({ extra_fields: { ...ef, needs_review: true, warnings: [...warnings, `Excel nie wpisał zamówienia: ${blad}`] } }).eq('id', orderId)
       }
       return json({ ok: true })
     }
