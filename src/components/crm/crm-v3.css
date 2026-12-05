@@ -407,3 +407,26 @@
 .crm-tab-wiz-fig img, .crm-tab-wiz-img { height: 120px; max-width: 110px; object-fit: contain; background: var(--crm-line2, #f3f3f3); border-radius: 4px; }
 .crm-tab-wiz-img { display: block; width: 60px; }
 .crm-tab-wiz-off img { opacity: .35; }
+
+/* Ustawienia → Cenniki (05.12.2026) */
+.crm-cenniki-wiersz { cursor: pointer; }
+.crm-cenniki-wiersz:hover td { background: var(--crm-line2, #f6f7f9); }
+.crm-cennik-form { border: 1px dashed var(--crm-line); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+.crm-cennik-form textarea, .crm-view .crm-pf textarea { width: 100%; font: inherit; }
+.crm-cennik-postep { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 10px; }
+.crm-cennik-pasek { height: 8px; border-radius: 4px; background: var(--crm-line2, #eceef1); overflow: hidden; }
+.crm-cennik-pasek > span { display: block; height: 100%; background: var(--crm-accent); transition: width .4s; }
+.crm-cennik-uwagi { margin: 10px 0; font-size: 0.86rem; }
+.crm-cennik-uwagi summary { cursor: pointer; font-weight: 600; }
+.crm-cennik-uwagi ul { margin: 6px 0 0 18px; padding: 0; }
+.crm-cennik-uwagi h5 { margin: 12px 0 6px; }
+.crm-cennik-filtry { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.crm-cennik-filtry input[type='search'] { min-width: 240px; padding: 6px 10px; font: inherit; }
+.crm-cennik-filtry select { padding: 6px 8px; font: inherit; }
+.crm-cennik-wiersze td { font-size: 0.86rem; }
+.crm-cennik-uwaga { max-width: 260px; color: var(--crm-text2); }
+.crm-cennik-akcje { white-space: nowrap; display: flex; gap: 10px; }
+.crm-cennik-edycja td { background: var(--crm-line2, #f6f7f9); }
+.crm-cennik-edycja input[type='text'], .crm-cennik-edycja select { width: 100%; min-width: 70px; margin-bottom: 4px; box-sizing: border-box; }
+.crm-cennik-mur { display: flex; gap: 4px; }
+.crm-cennik-flaga { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }

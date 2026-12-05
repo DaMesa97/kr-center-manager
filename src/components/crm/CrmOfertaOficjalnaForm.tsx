@@ -13,6 +13,7 @@ import { CRM_PRODUCENCI, CRM_RODZAJ_LOKALU, CRM_USLUGI_PODPOWIEDZI, CRM_ZAKRES_P
 import {
   zlecOferteOficjalna,
   zlecOferteTabela,
+  useProducenciCennikow,
   KONFIGURACJA_MAX_PLIKOW,
   KONFIGURACJA_MAX_MB_RAZEM,
   type OfertaOficjalnaForm,
@@ -49,8 +50,7 @@ const empty = (): OfertaOficjalnaForm => ({
 })
 
 const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(1)
-// producenci z cennikiem w crm.cennik_pozycje (KR Center: wewnętrzne, zewnętrzne, Bastion; DRE); Erkado później
-const CENNIKI = ['KR Center', 'DRE']
+// producenci z cennikiem: crm.cennik_zrodla w użyciu (05.12: useProducenciCennikow — też cenniki wgrane w Ustawieniach)
 
 /** 04.12: superadmin dostaje krok 1 nowego liczenia (makieta „Rodzaj i wejście”); stary formularz dalej pod linkiem. */
 export default function CrmOfertaOficjalnaForm(props: Props) {
@@ -65,6 +65,7 @@ function StaryFormularz({ leadId, klient, pushToast, onCreated, onCancel, pozwol
   const [f, setF] = useState<OfertaOficjalnaForm>(empty)
   const [busy, setBusy] = useState(false)
   const [nowe, setNowe] = useState(false)
+  const CENNIKI = useProducenciCennikow()
   // 04.12: rodzaj nowego liczenia — konfiguracja z PDF albo rozpiska wyceniana z cennika producenta
   const [tryb, setTryb] = useState<'pdf' | 'cennik' | 'sklep'>('pdf')
   const cennik = nowe && pozwolNoweLiczenie && tryb === 'cennik'

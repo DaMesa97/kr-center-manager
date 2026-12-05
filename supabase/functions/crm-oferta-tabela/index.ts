@@ -20,12 +20,12 @@ import { claudeJson, naBase64, type Zuzycie, type Dokument } from '../crm-oferta
 import { stylHandlowca, stylDoZapisu } from '../crm-oferta-pdf/styl.ts'
 import { normalizujPozycje, sprawdzSume, fmt, type Pozycja, type Usluga } from '../crm-oferta-pdf/vat.ts'
 import { generujPdf, type DaneOferty, type Czcionki } from '../crm-oferta-pdf/pdf.ts'
-import { wycenaZCennika, producentZCennikiem, type OpcjeCennika } from '../crm-oferta-pdf/cennik.ts'
+import { wycenaZCennika, producentZCennikiem, producenciZCennikiem, type OpcjeCennika } from '../crm-oferta-pdf/cennik.ts'
 import { pozycjeZeSklepu } from '../crm-oferta-pdf/sklep.ts'
 import { SCHEMA_ODCZYT, SCHEMA_MAIL, promptOdczytu, promptMailaOficjalnego, HANDLOWIEC, type Odczyt, type Mail } from '../crm-oferta-pdf/prompty.ts'
 import { bezCeny, doPdf, liczenieZ, opisSum, przeliczPozycje, pytania, zakresZdanie, type Liczenie, type PozycjaT, type UslugaT,
   type Propozycja, type PropozycjaUslugi, type Zmiana, dobierzZdjecia, podpisZdjecia, producenciZdjec, type ZdjecieModelu,
-  grupyCennika, pozycjeZRozpiski, type RodzajDrzwi } from './logika.ts'
+  pozycjeZRozpiski, type RodzajDrzwi } from './logika.ts'
 import { SCHEMA_ROZPISKA, promptRozpiski, type Rozpiska } from './rozpiska.ts'
 // rodzaj „Sklep”: dobór i koszyk liczy osobna funkcja crm-oferta-sklep (silnik ../crm-oferta się tu nie mieścił) — wołana przez sklepFn
 const VAT_SKLEPU = 1.23
@@ -213,9 +213,10 @@ function bezZrodla(opis: string): string {
   }).filter(Boolean).join('; ')
 }
 
-/** Nowe liczenie: wszystkie cenniki producenta (też nieaktywne dla starego przepływu), z DRE, zawężone do grupy drzwi. */
-const opcjeCennika = (producent: string | null, rodzaj: RodzajDrzwi | null): OpcjeCennika =>
-  ({ wszystkieZrodla: true, zDre: true, grupy: grupyCennika(producent, rodzaj) })
+/** Nowe liczenie: cenniki producenta w użyciu (stan 'gotowy', też nieaktywne dla starego przepływu), zawężone do rodzaju drzwi;
+ *  05.12: producenci z bazy (cenniki wgrywane w Ustawieniach), rodzaj po crm.cennik_zrodla.rodzaj_drzwi zamiast nazw grup KR. */
+const opcjeCennika = (rodzaj: RodzajDrzwi | null, producenci: string[]): OpcjeCennika =>
+  ({ wszystkieZrodla: true, zDre: true, rodzaj: rodzaj === 'wewnetrzne' || rodzaj === 'zewnetrzne' ? rodzaj : null, producenci })
 
 // --------------------------------------------------------------------------------------------
 async function odczytaj(db: SupabaseClient, o: Oferta, l0: Liczenie, userId: string | null) {
@@ -325,15 +326,16 @@ async function odczytaj(db: SupabaseClient, o: Oferta, l0: Liczenie, userId: str
     pozycje = pozycje.map((p, i) => ({ ...p, lp: i + 1 }))
 
     // pozycje bez ceny → cennik producenta (zasada 04.12: jest w cenniku = cena z cennika, nie ma = pytanie o cenę)
-    if (!sklepowa && pozycje.some(bezCeny) && producentZCennikiem(producent, true)) {
+    const producenci = await producenciZCennikiem(db)
+    if (!sklepowa && pozycje.some(bezCeny) && producentZCennikiem(producent, true, producenci)) {
       const kontekst = [o.konfiguracja_tekst ?? '', lead?.podsumowanie ? `Notatka / rozmowa z klientem: ${lead.podsumowanie}` : ''].filter(Boolean).join('\n\n')
-      const wc = await wycenaZCennika(db, pozycje as Pozycja[], producent, kontekst, bezCeny, zuzycie, opcjeCennika(producent, rodzajDrzwi))
+      const wc = await wycenaZCennika(db, pozycje as Pozycja[], producent, kontekst, bezCeny, zuzycie, opcjeCennika(rodzajDrzwi, producenci))
       if (wc.wycenione) {
         pozycje = wc.pozycje.map((p) => {
           const zCennika = /(^|;\s*)wg cennika /i.test(p.opis)
           return { ...p, opis: bezZrodla(p.opis), zrodlo: zCennika ? 'cennik' as const : ((p as PozycjaT).zrodlo ?? 'pdf') }
         })
-        if (!producent) producent = producentZCennikiem(producent, true)
+        if (!producent) producent = producentZCennikiem(producent, true, producenci)
       }
       l.uwagi.push(...wc.uwagi.map((x) => x.replace(/,\s*str\.\s*[\d,\s]+(?=\))/g, '')))
     } else if (cennikowa && pozycje.some(bezCeny)) {
@@ -610,10 +612,11 @@ async function policzZmiane(db: SupabaseClient, o: Oferta, l0: Liczenie, tekst: 
       }
     }
     const doCennika = l0.tryb === 'sklep' ? [] : propozycje.filter((p) => p.cena === 'brak' && p.po.length)
-    if (doCennika.length && producentZCennikiem(o.producent, true)) {
+    const producenci = doCennika.length ? await producenciZCennikiem(db) : []
+    if (doCennika.length && producentZCennikiem(o.producent, true, producenci)) {
       const tmp: Pozycja[] = doCennika.map((p, i) => ({ ...p.po[0], lp: i + 1, netto_szt: 0, netto: 0 }))
       const kontekst = [`Zmiana handlowca: ${tekst}`, `Pozostałe pozycje oferty:\n${pozycje.map((p) => `${p.nazwa} — ${p.opis}`).join('\n')}`].join('\n\n')
-      const wc = await wycenaZCennika(db, tmp, o.producent, kontekst, () => true, zuzycie, opcjeCennika(o.producent, null))
+      const wc = await wycenaZCennika(db, tmp, o.producent, kontekst, () => true, zuzycie, opcjeCennika(null, producenci))
       const skad = wc.skad ?? []
       doCennika.forEach((p, i) => {
         const wiersze = wc.pozycje.filter((_, k) => skad[k] === i + 1)

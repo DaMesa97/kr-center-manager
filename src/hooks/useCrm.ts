@@ -6,6 +6,7 @@
 // Frontend TYLKO czyta i zmienia status oferty (wyslana / przelicz); logikę
 // ofert (nowa wersja po poprawce, mail, cena) robi Edge Function drugiej sesji.
 // =====================================================================
+import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import type {
   CrmAlertTest,
@@ -762,6 +763,183 @@ export async function zdjeciaModeli(producenci: string[]): Promise<Result<{ prod
   if (!producenci.length) return { data: [], error: null }
   const { data, error } = await crm().from('zdjecia_modeli').select('producent, model, okleina_kolor, plik').in('producent', producenci).limit(2000)
   return { data: data ?? [], error: crmErrorFrom(error) }
+}
+
+// ---- Cenniki producentów (05.12.2026): Ustawienia → Cenniki, funkcja crm-cennik ----
+// Plik od producenta tniemy tu (PDF po 1 stronie, Excel po ~120 wierszy), części idą do crm-dokumenty/cenniki/…,
+// funkcja czyta je przez AI w tle; źródło: czyta → do_zatwierdzenia → (Zatwierdź) gotowy, poprzednia edycja → archiwum.
+export const CRM_EDGE_CENNIK = 'crm-cennik'
+export type CrmCennikStan = 'czyta' | 'do_zatwierdzenia' | 'blad' | 'gotowy' | 'archiwum'
+export type CrmCennikPostep = { czesci?: number; gotowe?: number; bledy?: number; bledne?: string[]; pozycji?: number; start?: string; koniec?: string }
+export type CrmCennik = {
+  id: number; producent: string; nazwa: string; edycja: string | null; grupa: string | null; rodzaj_drzwi: 'wewnetrzne' | 'zewnetrzne' | null
+  stan: CrmCennikStan; aktywny: boolean; reguly: string | null; plik: string | null; plik_nazwa: string | null; zastepuje_id: number | null
+  postep: CrmCennikPostep; koszt_ai_usd: number; created_at: string; zatwierdzono: string | null; pozycji: number
+}
+export type CrmCennikPozycja = {
+  id: number; zrodlo_id: number; kategoria: string; symbol: string; okleina: string | null; kolor: string | null; dostepnosc: string | null
+  wariant: string | null; szerokosci: string | null; mur_od_mm: number | null; mur_do_mm: number | null; netto: number | null; brutto: number | null
+  strona: number | null; uwaga: string | null; do_sprawdzenia: boolean
+}
+export type CrmCennikCzesc = { id: number; nr: number; opis: string; stan: 'czeka' | 'czyta' | 'gotowe' | 'blad'; proby: number; pozycji: number | null; blad: string | null }
+export type CrmCennikPorownanie = {
+  jest_poprzednia: boolean; nowe?: number; usuniete?: number; wspolne?: number; zmienione?: number; srednia_zmiana_proc?: number | null
+  najwieksze?: { kategoria: string; symbol: string; okleina: string | null; kolor: string | null; wariant: string | null; bylo: number; jest: number; proc: number }[]
+  przyklady_nowych?: { kategoria: string; symbol: string; okleina: string | null; kolor: string | null; wariant: string | null; netto: number | null }[]
+  przyklady_usunietych?: { kategoria: string; symbol: string; okleina: string | null; kolor: string | null; wariant: string | null; netto: number | null }[]
+}
+export type CrmCennikMeta = { producent: string; nazwa: string; edycja: string; rodzaj_drzwi: '' | 'wewnetrzne' | 'zewnetrzne'; reguly: string; zastepuje_id: number | null }
+
+export async function fetchCenniki(): Promise<Result<CrmCennik[]>> {
+  const { data, error } = await crm().from('cennik_zrodla').select('*, cennik_pozycje(count)').order('producent').order('created_at', { ascending: false })
+  const rows = ((data ?? []) as unknown as (Omit<CrmCennik, 'pozycji'> & { cennik_pozycje?: { count: number }[] })[]).map(({ cennik_pozycje, ...z }) => ({
+    ...z, postep: (z.postep ?? {}) as CrmCennikPostep, koszt_ai_usd: Number(z.koszt_ai_usd) || 0, pozycji: cennik_pozycje?.[0]?.count ?? 0,
+  }))
+  return { data: rows, error: crmErrorFrom(error) }
+}
+
+export async function fetchCennikPozycje(zrodloId: number): Promise<Result<CrmCennikPozycja[]>> {
+  const { data, error } = await fetchAllPages<CrmCennikPozycja>(
+    (from, to) => crm().from('cennik_pozycje')
+      .select('id, zrodlo_id, kategoria, symbol, okleina, kolor, dostepnosc, wariant, szerokosci, mur_od_mm, mur_do_mm, netto, brutto, strona, uwaga, do_sprawdzenia')
+      .eq('zrodlo_id', zrodloId).order('strona', { ascending: true, nullsFirst: false }).order('id').range(from, to),
+    { max: 20000 },
+  )
+  const rows = (data ?? []).map((r) => ({ ...r, netto: r.netto == null ? null : Number(r.netto), brutto: r.brutto == null ? null : Number(r.brutto) }))
+  return { data: rows, error: error ? crmErrorFrom(error) : null }
+}
+
+export async function fetchCennikCzesci(zrodloId: number): Promise<Result<CrmCennikCzesc[]>> {
+  const { data, error } = await crm().from('cennik_import_czesci').select('id, nr, opis, stan, proby, pozycji, blad').eq('zrodlo_id', zrodloId).order('nr').limit(1000)
+  return { data: (data ?? []) as CrmCennikCzesc[], error: crmErrorFrom(error) }
+}
+
+export async function cennikPorownanie(zrodloId: number): Promise<Result<CrmCennikPorownanie | null>> {
+  const { data, error } = await crm().rpc('cennik_porownanie', { p_id: zrodloId })
+  return { data: (data as CrmCennikPorownanie | null) ?? null, error: crmErrorFrom(error) }
+}
+
+/** Lista producentów z cennikiem do wyboru w formularzu oferty (domyślnie KR Center i DRE, zanim przyjdzie z bazy). */
+export function useProducenciCennikow(): string[] {
+  const [lista, setLista] = useState<string[]>(['KR Center', 'DRE'])
+  useEffect(() => {
+    let zyje = true
+    void producenciCennikow().then((l) => { if (zyje && l.length) setLista(l) })
+    return () => { zyje = false }
+  }, [])
+  return lista
+}
+
+/** Producenci z cennikiem w użyciu (nowe liczenie ofert, rodzaj „Cennik”). */
+export async function producenciCennikow(): Promise<string[]> {
+  const { data } = await crm().from('cennik_zrodla').select('producent').eq('stan', 'gotowy')
+  return [...new Set(((data ?? []) as { producent: string }[]).map((x) => x.producent))].sort((a, b) => a.localeCompare(b, 'pl'))
+}
+
+/** Akcje funkcji crm-cennik (ponow, zatwierdz, ustaw, pozycja, usun_pozycje, usun). */
+export async function cennikAkcja<T = Record<string, unknown>>(akcja: string, body: Record<string, unknown>): Promise<Result<T | null>> {
+  try {
+    const { data, error } = await supabase.functions.invoke<T & { ok?: boolean; error?: string }>(CRM_EDGE_CENNIK, { body: { akcja, ...body } })
+    if (error) return { data: null, error: { kind: 'other', message: await fnErrorMessage(error, 'Funkcja crm-cennik nie odpowiada') } }
+    if (!data?.ok) return { data: null, error: { kind: 'other', message: data?.error || 'Funkcja crm-cennik nie przyjęła zlecenia' } }
+    return { data, error: null }
+  } catch (e) {
+    return { data: null, error: { kind: 'other', message: e instanceof Error ? e.message : 'Błąd funkcji crm-cennik' } }
+  }
+}
+
+const csvKomorka = (v: unknown): string => {
+  const s = String(v ?? '').replace(/\r?\n/g, ' ').trim()
+  return /[;"]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+}
+
+/** Wgranie cennika: cięcie pliku na części, upload do crm-dokumenty/cenniki/<znacznik>/, start odczytu w crm-cennik. */
+export async function wgrajCennik(file: File, meta: CrmCennikMeta, postep: (tekst: string) => void): Promise<Result<number | null>> {
+  const ext = (file.name.split('.').pop() || '').toLowerCase()
+  const folder = `cenniki/${Date.now()}`
+  const wgrane: string[] = []
+  const blad = async (message: string): Promise<Result<number | null>> => {
+    if (wgrane.length) await supabase.storage.from(CRM_DOKUMENTY_BUCKET).remove(wgrane)
+    return { data: null, error: { kind: 'other', message } }
+  }
+  const wgraj = async (sciezka: string, tresc: Blob, typ: string): Promise<string | null> => {
+    for (let proba = 1; proba <= 3; proba++) {
+      const { error } = await supabase.storage.from(CRM_DOKUMENTY_BUCKET).upload(sciezka, tresc, { contentType: typ, upsert: true })
+      if (!error) { wgrane.push(sciezka); return null }
+      if (proba === 3) return error.message
+      await new Promise((r) => setTimeout(r, 1000 * proba))
+    }
+    return null
+  }
+  const czesci: { opis: string; plik?: string; tekst?: string; strona_od?: number }[] = []
+  try {
+    if (ext === 'pdf') {
+      postep('Dzielę PDF na strony…')
+      const { PDFDocument } = await import('pdf-lib')
+      const src = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true })
+      const n = src.getPageCount()
+      if (!n) return blad('PDF nie ma stron')
+      if (n > 400) return blad(`PDF ma ${n} stron — najwyżej 400. Podziel go na mniejsze pliki.`)
+      let gotowe = 0
+      const strona = async (i: number) => {
+        const d = await PDFDocument.create()
+        const [p] = await d.copyPages(src, [i])
+        d.addPage(p)
+        const sciezka = `${folder}/czesc-${String(i + 1).padStart(3, '0')}.pdf`
+        const e = await wgraj(sciezka, new Blob([(await d.save()) as unknown as BlobPart], { type: 'application/pdf' }), 'application/pdf')
+        if (e) throw new Error(`Nie udało się wgrać strony ${i + 1}: ${e}`)
+        czesci[i] = { opis: `str. ${i + 1}`, plik: sciezka, strona_od: i + 1 }
+        postep(`Wgrywam strony: ${++gotowe} z ${n}`)
+      }
+      for (let i = 0; i < n; i += 4) await Promise.all([i, i + 1, i + 2, i + 3].filter((k) => k < n).map(strona))
+    } else if (['xlsx', 'xlsm', 'xls', 'csv', 'ods'].includes(ext)) {
+      postep('Czytam arkusz…')
+      const XLSX = await import('xlsx')
+      const wb = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array' })
+      for (const nazwa of wb.SheetNames) {
+        const wiersze = (XLSX.utils.sheet_to_json(wb.Sheets[nazwa], { header: 1, blankrows: false, defval: '' }) as unknown[][])
+          .filter((r) => r.some((c) => String(c ?? '').trim()))
+        if (!wiersze.length) continue
+        // pierwsze 3 wiersze (tytuł, nagłówki kolumn) idą do każdej części, żeby AI wiedziało, co jest w kolumnach
+        const naglowek = wiersze.slice(0, Math.min(3, wiersze.length))
+        const dane = wiersze.slice(naglowek.length)
+        const porcje = dane.length ? Math.ceil(dane.length / 120) : 1
+        for (let k = 0; k < porcje; k++) {
+          const kawalek = dane.slice(k * 120, (k + 1) * 120)
+          const od = naglowek.length + k * 120 + 1
+          czesci.push({
+            opis: `${nazwa}, wiersze ${kawalek.length ? `${od}–${od + kawalek.length - 1}` : `1–${naglowek.length}`}`,
+            tekst: [...naglowek, ...kawalek].map((r) => r.map(csvKomorka).join(';')).join('\n'),
+          })
+        }
+      }
+      if (!czesci.length) return blad('Arkusz jest pusty')
+    } else if (['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
+      const typ = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg'
+      const sciezka = `${folder}/czesc-001.${ext === 'jpeg' ? 'jpg' : ext}`
+      const e = await wgraj(sciezka, file, typ)
+      if (e) return blad(`Nie udało się wgrać pliku: ${e}`)
+      czesci.push({ opis: 'zdjęcie', plik: sciezka, strona_od: 1 })
+    } else {
+      return blad('Wgraj PDF, Excel (xlsx, xls, csv) albo zdjęcie cennika')
+    }
+    if (czesci.length > 400) return blad(`Plik ma ${czesci.length} części — najwyżej 400. Podziel go na mniejsze pliki.`)
+    // oryginał do wglądu (limit bucketu 25 MB — większy zostaje tylko w częściach)
+    let plik: string | null = null
+    if (file.size <= 25 * 1024 * 1024) {
+      postep('Wgrywam oryginał…')
+      const sciezka = `${folder}/oryginal.${ext.replace(/[^a-z0-9]/g, '') || 'bin'}`
+      if (!(await wgraj(sciezka, file, file.type || 'application/octet-stream'))) plik = sciezka
+    }
+    postep('Zlecam odczyt…')
+    const r = await cennikAkcja<{ id: number }>('wgraj', {
+      ...meta, rodzaj_drzwi: meta.rodzaj_drzwi || null, plik, plik_nazwa: file.name, czesci,
+    })
+    if (r.error) return blad(r.error.message)
+    return { data: r.data?.id ?? null, error: null }
+  } catch (e) {
+    return blad(e instanceof Error ? e.message : String(e))
+  }
 }
 
 /** Linki do kilku plików z crm-dokumenty naraz (miniatury zdjęć modeli), ważne 10 min. */

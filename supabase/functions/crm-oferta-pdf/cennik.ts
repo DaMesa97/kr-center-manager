@@ -11,8 +11,9 @@ import { zaokr, type Pozycja } from './vat.ts'
 export type WierszCennika = {
   id: number; kategoria: string; symbol: string; okleina: string | null; kolor: string | null; dostepnosc: string | null; wariant: string | null
   szerokosci: string | null; mur_od_mm: number | null; mur_do_mm: number | null; netto: number | null; strona: number | null; uwaga: string | null
+  do_sprawdzenia?: boolean | null
 }
-type Zrodlo = { id: number; producent: string; nazwa: string }
+type Zrodlo = { id: number; producent: string; nazwa: string; grupa?: string | null; rodzaj_drzwi?: string | null; reguly?: string | null }
 
 const SCHEMA_CENNIK = {
   type: 'object',
@@ -58,40 +59,68 @@ function linia(w: WierszCennika): string {
   ].filter(Boolean).join(' | ')
 }
 
-/** Producent oferty → czy mamy jego cennik. Stary przepływ: tylko KR Center; nowe liczenie (04.12) także DRE (`zDre`). */
-export function producentZCennikiem(producent: string | null | undefined, zDre = false): string | null {
+/** 05.12: reguły producenta wpisane przy cenniku w Ustawieniach (crm.cennik_zrodla.reguly) — dopisek do instrukcji dla AI. */
+function regulyProducenta(zrodla: Zrodlo[]): string {
+  const r = [...new Set(zrodla.map((z) => String(z.reguly ?? '').trim()).filter(Boolean))]
+  if (!r.length) return ''
+  return `\n\nREGUŁY PRODUCENTA (z cennika; gdy kłócą się z zasadami wyżej — wygrywają te):\n${r.join('\n').slice(0, 8000)}`
+}
+
+const bezOgonkow = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l')
+
+/** Producent oferty → czy mamy jego cennik. Stary przepływ: tylko KR Center; nowe liczenie (04.12) także DRE (`zDre`).
+ *  05.12: `lista` = producenci z cennikiem w użyciu (crm.cennik_zrodla stan 'gotowy', np. Erkado wgrane z Ustawień) — nowe liczenie. */
+export function producentZCennikiem(producent: string | null | undefined, zDre = false, lista?: string[] | null): string | null {
   const p = String(producent ?? '').trim()
-  if (!p) return 'KR Center'
-  if (/^kr\b|kr[\s-]?center|bastion/i.test(p)) return 'KR Center'
+  const kr = !lista || lista.includes('KR Center') ? 'KR Center' : null
+  if (!p) return kr
+  if (/^kr\b|kr[\s-]?center|bastion/i.test(p)) return kr
+  if (lista) {
+    const m = ` ${bezOgonkow(p).replace(/[^a-z0-9]+/g, ' ')} `
+    return lista.find((x) => bezOgonkow(x) === bezOgonkow(p))
+      ?? lista.find((x) => m.includes(` ${bezOgonkow(x).replace(/[^a-z0-9]+/g, ' ').trim()} `))
+      ?? null
+  }
   if (zDre && /\bdre\b/i.test(p)) return 'DRE'
   return null
 }
 
-/** 04.12 (nowe liczenie): wszystkie źródła producenta, nie tylko aktywne (aktywne = to, co bierze stary crm-oferta-pdf);
- *  `grupy` zawęża źródła (np. KR: wewnetrzne / zewnetrzne-* / bastion), żeby nie wysyłać AI zbędnych wierszy; DRE w nowym liczeniu. */
-export type OpcjeCennika = { wszystkieZrodla?: boolean; grupy?: string[] | null; zDre?: boolean }
+/** 05.12: producenci, których cennik jest w użyciu w nowym liczeniu (stan 'gotowy'). */
+export async function producenciZCennikiem(db: SupabaseClient): Promise<string[]> {
+  const { data } = await db.from('cennik_zrodla').select('producent').eq('stan', 'gotowy')
+  return [...new Set(((data ?? []) as { producent: string }[]).map((x) => x.producent))]
+}
+
+/** 04.12 (nowe liczenie): wszystkie źródła producenta w użyciu — 05.12: stan 'gotowy' (bez wgrywanych i archiwalnych edycji),
+ *  nie tylko `aktywny` (= to, co bierze stary crm-oferta-pdf). `rodzaj` (05.12) zawęża po crm.cennik_zrodla.rodzaj_drzwi
+ *  (null = wszystkie drzwi), `grupy` po nazwie grupy (stare); `producenci` = lista z producenciZCennikiem (Erkado itd.). */
+export type OpcjeCennika = { wszystkieZrodla?: boolean; grupy?: string[] | null; zDre?: boolean; rodzaj?: 'wewnetrzne' | 'zewnetrzne' | null; producenci?: string[] | null }
 
 export async function wycenaZCennika(
   db: SupabaseClient, pozycje: Pozycja[], producent: string | null, kontekst: string, czyBezCeny: (p: Pozycja) => boolean, zuzycie: Zuzycie[],
   opcje: OpcjeCennika = {},
 ): Promise<{ pozycje: Pozycja[]; uwagi: string[]; wycenione: number; skad?: number[] }> {
-  const prod = producentZCennikiem(producent, opcje.zDre)
+  const prod = producentZCennikiem(producent, opcje.zDre, opcje.producenci)
   const doWyceny = pozycje.filter(czyBezCeny)
   if (!prod || !doWyceny.length) return { pozycje, uwagi: [], wycenione: 0 }
-  let zq = db.from('cennik_zrodla').select('id, producent, nazwa, grupa').eq('producent', prod)
-  if (!opcje.wszystkieZrodla) zq = zq.eq('aktywny', true)
-  const { data: zr } = await zq
-  let zrodla = (zr ?? []) as (Zrodlo & { grupa?: string | null })[]
-  if (opcje.grupy?.length) {
+  const nowe = !!opcje.wszystkieZrodla
+  const zq = db.from('cennik_zrodla').select(nowe ? 'id, producent, nazwa, grupa, rodzaj_drzwi, reguly' : 'id, producent, nazwa, grupa').eq('producent', prod)
+  const { data: zr } = await (nowe ? zq.eq('stan', 'gotowy') : zq.eq('aktywny', true))
+  let zrodla = (zr ?? []) as unknown as Zrodlo[]
+  if (opcje.rodzaj) {
+    const w = zrodla.filter((z) => !z.rodzaj_drzwi || z.rodzaj_drzwi === opcje.rodzaj)
+    if (w.length) zrodla = w
+  } else if (opcje.grupy?.length) {
     const w = zrodla.filter((z) => opcje.grupy!.includes(String(z.grupa ?? '')))
     if (w.length) zrodla = w
   }
   if (!zrodla.length) return { pozycje, uwagi: [], wycenione: 0 }
   const { data: wd } = await db.from('cennik_pozycje')
-    .select('id, kategoria, symbol, okleina, kolor, dostepnosc, wariant, szerokosci, mur_od_mm, mur_do_mm, netto, strona, uwaga')
-    .in('zrodlo_id', zrodla.map((z) => z.id)).order('kategoria').order('symbol').limit(3000)
-  // wiersze DRE z nieczytelnym opisem (śmieci z nagłówków PDF przy imporcie) nie idą do dopasowania
-  const wiersze = ((wd ?? []) as WierszCennika[]).filter((w) => !/DO SPRAWDZENIA/i.test(w.uwaga ?? ''))
+    .select(`id, kategoria, symbol, okleina, kolor, dostepnosc, wariant, szerokosci, mur_od_mm, mur_do_mm, netto, strona, uwaga${nowe ? ', do_sprawdzenia' : ''}`)
+    .in('zrodlo_id', zrodla.map((z) => z.id)).order('kategoria').order('symbol').limit(4000)
+  // wiersze z nieczytelnym opisem (śmieci z nagłówków PDF przy imporcie) nie idą do dopasowania; nowe liczenie: flaga
+  // do_sprawdzenia (05.12, zdejmuje się ją w podglądzie cennika), stary przepływ: dopisek w uwadze
+  const wiersze = ((wd ?? []) as unknown as WierszCennika[]).filter((w) => nowe ? !w.do_sprawdzenia : !/DO SPRAWDZENIA/i.test(w.uwaga ?? ''))
     .map((w) => ({ ...w, netto: w.netto == null ? null : Number(w.netto) }))
   if (!wiersze.length) return { pozycje, uwagi: [], wycenione: 0 }
   const poId = new Map(wiersze.map((w) => [w.id, w]))
@@ -106,6 +135,7 @@ export async function wycenaZCennika(
     + '(5) pozycja może składać się z kilku wierszy (np. „zamek WC z podcięciem wentylacyjnym” przy skrzydle = dopłata za podcięcie z opcji, jeśli skrzydło jest osobną pozycją), ilość w jednostce wiersza; '
     + '(6) wiersz z „netto BRAK” (dopłata procentowa) — nie wybieraj, opisz w `brakuje`; '
     + '(7) nie wymyślaj wierszy, których nie ma na liście; lp musi być z listy pozycji do wyceny.'
+    + regulyProducenta(zrodla)
   const user = `POZYCJE OFERTY DO WYCENY (bez ceny):\n${doWyceny.map((p) => `lp ${p.lp}: ${p.nazwa}${p.opis ? ` — ${p.opis}` : ''} | ilość ${p.ilosc} ${p.jm}`).join('\n')}`
     + `\n\nKONTEKST (konfiguracja, poprawka, notatka — np. grubość muru, kolor):\n${kontekst.slice(0, 6000) || '(brak)'}`
     + `\n\nCENNIK (${wiersze.length} wierszy):\n${wiersze.map(linia).join('\n')}`

@@ -6,6 +6,7 @@
 //    (crm-mail-sent akcja test_alertu), stan ostatniego alertu.
 //  • Poprawki (widok crm.poprawki_ostatnie, 30 dni): tylko odczyt — co Magda poprawia,
 //    właściciel zamienia to w zasadę.
+//  • Cenniki (05.12, CrmCennikiSection): wgrywanie cenników producentów (PDF / Excel) → podgląd → zatwierdzenie.
 // =====================================================================
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CurrentUser, ToastVariant } from '../../types'
@@ -37,6 +38,7 @@ import { openExternalUrl } from '../../hooks/useAluOrders'
 import { invalidateDniWolne } from '../../hooks/useDniWolne'
 import { appConfirm } from '../../lib/appDialogs'
 import Spinner from '../Spinner'
+import CrmCennikiSection from './CrmCennikiSection'
 
 type Props = {
   currentUser: CurrentUser | null
@@ -45,7 +47,7 @@ type Props = {
   onOpenLead: (id: string) => void
 }
 
-type Tab = 'zasady' | 'alerty' | 'poprawki' | 'firma' | 'dni_wolne' | 'baselinker'
+type Tab = 'zasady' | 'cenniki' | 'alerty' | 'poprawki' | 'firma' | 'dni_wolne' | 'baselinker'
 
 const fmtDateTime = (iso: string | null | undefined): string => {
   if (!iso) return '—'
@@ -835,6 +837,7 @@ export default function CrmUstawieniaScreen({ currentUser, pushToast, onOpenOfer
   const [tab, setTab] = useState<Tab>('zasady')
   const tabs: Array<{ id: Tab; label: string }> = [
     { id: 'zasady', label: 'Zasady ofert' },
+    { id: 'cenniki', label: 'Cenniki' },
     { id: 'alerty', label: 'Alerty' },
     { id: 'poprawki', label: 'Poprawki' },
     { id: 'firma', label: 'Dane firmy' },
@@ -851,6 +854,7 @@ export default function CrmUstawieniaScreen({ currentUser, pushToast, onOpenOfer
         ))}
       </div>
       {tab === 'zasady' && <ZasadySection currentUser={currentUser} pushToast={pushToast} />}
+      {tab === 'cenniki' && <CrmCennikiSection pushToast={pushToast} />}
       {tab === 'alerty' && <AlertySection pushToast={pushToast} />}
       {tab === 'poprawki' && <PoprawkiSection onOpenOferta={onOpenOferta} onOpenLead={onOpenLead} />}
       {tab === 'firma' && <FirmaSection pushToast={pushToast} />}

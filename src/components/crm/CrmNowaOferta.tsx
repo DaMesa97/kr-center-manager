@@ -13,6 +13,7 @@ import {
   fetchMaileLeada,
   fetchRozmowy,
   zlecOferteTabela,
+  useProducenciCennikow,
   KONFIGURACJA_MAX_PLIKOW,
   KONFIGURACJA_MAX_MB_RAZEM,
   type OfertaOficjalnaForm,
@@ -36,12 +37,11 @@ export const ZMIANA_PO_ODCZYCIE = (ofertaId: string) => `crm-zmiana-po-odczycie:
 
 const ACCEPT = '.pdf,.jpg,.jpeg,.png,.webp,.gif,application/pdf,image/jpeg,image/png,image/webp,image/gif'
 const ACCEPT_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif']
-const CENNIKI = ['KR Center', 'DRE']
 const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(1)
 
 const RODZAJE: { key: Rodzaj; nazwa: string; opis: string; wynik: string }[] = [
   { key: 'sklep', nazwa: 'Sklep', opis: 'Rozpiska (mail klienta albo Twoja wiadomość) → produkty ze sklepu + wysyłka, bez montażu. Niestandard jako „Dopłata”, rabat kodem.', wynik: 'Wynik: link do koszyka + PDF koszyka' },
-  { key: 'cennik', nazwa: 'Cennik', opis: 'Rozpiska (mail klienta, Twoja wiadomość albo skan) → wiersze z cennika KR Center albo DRE. Z montażem lub bez.', wynik: 'Wynik: oferta PDF, z montażem lub bez' },
+  { key: 'cennik', nazwa: 'Cennik', opis: 'Rozpiska (mail klienta, Twoja wiadomość albo skan) → wiersze z cennika producenta (KR Center, DRE i cenniki wgrane w Ustawieniach). Z montażem lub bez.', wynik: 'Wynik: oferta PDF, z montażem lub bez' },
   { key: 'pdf', nazwa: 'Konfiguracja PDF', opis: 'Pozycje przepisane z PDF-a producenta, potem dowolnie zmieniane: rabat, montaż, pozycje.', wynik: 'Wynik: oferta PDF' },
 ]
 
@@ -103,6 +103,7 @@ export default function CrmNowaOferta({ leadId, klient, pushToast, onCreated, on
   const [konfTekst, setKonfTekst] = useState('')
   const [pokazKonfTekst, setPokazKonfTekst] = useState(false)
   const [producent, setProducent] = useState('')
+  const CENNIKI = useProducenciCennikow()
   const [zMontazem, setZMontazem] = useState(true)
   const [historia, setHistoria] = useState<Zrodlo[] | null>(null)
   const [wybrane, setWybrane] = useState<Set<string>>(new Set())
