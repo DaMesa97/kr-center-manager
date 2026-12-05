@@ -358,8 +358,13 @@ serve(async (req) => {
         }
         return jsonResponse(responseBody, statusCode)
       }
-      const w = await zapiszBota(supabase, p, { tryb: test ? 'test' : 'zapis' })
-      if (w.ok && !test) await poZapisie(supabase, p, undefined, w).catch((e) => console.error('formularz webhook:', e))
+      // 05.12: odpowiedź do Excela zaraz po dopisaniu wiersza; ochrona/filtry, zamknięcie sesji, log i webhook — w tle
+      const wTle = (globalThis as { EdgeRuntime?: { waitUntil: (pr: Promise<unknown>) => void } }).EdgeRuntime?.waitUntil?.bind((globalThis as { EdgeRuntime?: unknown }).EdgeRuntime)
+      const w = await zapiszBota(supabase, p, { tryb: test ? 'test' : 'zapis', tlo: wTle })
+      if (w.ok && !test) {
+        const hook = poZapisie(supabase, p, undefined, w).catch((e) => console.error('formularz webhook:', e))
+        if (wTle) wTle(hook); else await hook
+      }
       const walidacja = (w.blad ?? '').startsWith('Walidacja: ')
       statusCode = w.ok ? 200 : walidacja ? 422 : (w.zapisane?.length ? 207 : 502)
       responseBody = {

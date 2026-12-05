@@ -132,21 +132,35 @@ async function aktywneFiltry(t: string, tab: string, h: Record<string, string>):
   }))
 }
 
-// jeden wiersz na górę tabeli: ochrona arkusza (bez hasła) i filtr tabeli zdjęte na czas zapisu, potem przywrócone
-async function dopisz(t: string, item: string, h: Record<string, string>, tabela: string, wartosci: Wartosc[], formuly: (string | null)[], nr: number, licznik: boolean): Promise<Zapisany> {
+// jeden wiersz na górę tabeli: ochrona arkusza (bez hasła) i filtr tabeli zdjęte na czas zapisu, potem przywrócone.
+// 05.12: przywrócenie zwracane osobno (przywroc) — przy przycisku formularza robi się w tle, po odpowiedzi do Excela.
+// Przy błędzie zapisu przywracamy od razu.
+async function dopisz(t: string, item: string, h: Record<string, string>, tabela: string, wartosci: Wartosc[], formuly: (string | null)[], nr: number, licznik: boolean): Promise<{ z: Zapisany; przywroc: () => Promise<void> }> {
   const tab = `${item}/workbook/tables/${encodeURIComponent(tabela)}`
   const z: Zapisany = { plik: '', tabela, nr }
   const ws = await g(t, `${tab}/worksheet?$select=name`, { headers: h })
   const wsPath = `${item}/workbook/worksheets/${encodeURIComponent(String(ws.json.name ?? ''))}/protection`
-  const pr = await g(t, wsPath, { headers: h })
+  // ochrona i filtry odczytane równolegle
+  const [pr, filtryOdczyt] = await Promise.all([g(t, wsPath, { headers: h }), aktywneFiltry(t, tab, h).then((f) => f, (e: unknown) => e as Error)])
+  let filtry: Filtr[] = []
+  const przywroc = async () => {
+    for (const f of filtry) {
+      const a = await g(t, `${tab}/columns/${encodeURIComponent(f.id)}/filter/apply`, { method: 'POST', headers: h, body: JSON.stringify({ criteria: f.kryteria }) })
+      if (a.status >= 300) console.error('excel-bot: nie przywrócono filtra', tabela, f.nazwa, blad(a.json))
+    }
+    if (pr.json.protected) {
+      const p2 = await g(t, `${wsPath}/protect`, { method: 'POST', headers: h, body: JSON.stringify({ options: pr.json.options }) })
+      if (p2.status >= 300) console.error('excel-bot: nie założono ochrony', tabela, blad(p2.json))
+    }
+  }
   if (pr.json.protected) {
     const u = await g(t, `${wsPath}/unprotect`, { method: 'POST', headers: h })
     if (u.status >= 300) throw new Error(`${tabela}: nie zdjęto ochrony arkusza: ${blad(u.json)}`)
   }
   // filtr (np. DZIEŃ TYGODNIA = PIĄTEK) blokuje wstawianie w Excelu online (InsertDeleteConflict)
-  let filtry: Filtr[] = []
   try {
-    filtry = await aktywneFiltry(t, tab, h)
+    if (filtryOdczyt instanceof Error) throw filtryOdczyt
+    filtry = filtryOdczyt
     if (filtry.length) {
       const c = await g(t, `${tab}/clearFilters`, { method: 'POST', headers: h })
       if (c.status >= 300) throw new Error(`${tabela}: nie zdjęto filtra tabeli: ${blad(c.json)}`)
@@ -168,25 +182,22 @@ async function dopisz(t: string, item: string, h: Record<string, string>, tabela
         await g(t, `${tab}/rows/itemAt(index=0)/range/cell(row=0,column=0)`, { method: 'PATCH', headers: h, body: JSON.stringify({ values: [[z.nr]] }) })
       }
     }
-  } finally {
-    for (const f of filtry) {
-      const a = await g(t, `${tab}/columns/${encodeURIComponent(f.id)}/filter/apply`, { method: 'POST', headers: h, body: JSON.stringify({ criteria: f.kryteria }) })
-      if (a.status >= 300) console.error('excel-bot: nie przywrócono filtra', tabela, f.nazwa, blad(a.json))
-    }
-    if (pr.json.protected) {
-      const p2 = await g(t, `${wsPath}/protect`, { method: 'POST', headers: h, body: JSON.stringify({ options: pr.json.options }) })
-      if (p2.status >= 300) console.error('excel-bot: nie założono ochrony', tabela, blad(p2.json))
-    }
+  } catch (e) {
+    await przywroc()
+    throw e
   }
-  return z
+  return { z, przywroc }
 }
 
 // tryb: 'podglad' (nic nie zapisuje), 'test' (zapis do kopii „TEST …”), 'zapis' (oryginały)
-export async function zapiszBota(sb: Sb, p: Payload, opt: { tryb: 'podglad' | 'test' | 'zapis'; orderId?: number }): Promise<WynikZapisu> {
+// opt.tlo (05.12, przycisk formularza): przywrócenie ochrony/filtrów, zamknięcie sesji i wpis do excel_bot_zapisy idą w tle
+// (EdgeRuntime.waitUntil) — Excel dostaje odpowiedź zaraz po dopisaniu wiersza. Bez opt.tlo wszystko czeka jak dawniej.
+export async function zapiszBota(sb: Sb, p: Payload, opt: { tryb: 'podglad' | 'test' | 'zapis'; orderId?: number; tlo?: (pr: Promise<unknown>) => void }): Promise<WynikZapisu> {
   const start = Date.now()
   const kategoria = String(p.category ?? '')
   const wynik: WynikZapisu = { ok: false, tryb: opt.tryb, zapisane: [] }
   const sesje: Record<string, { item: string; sid: string; nazwa: string }> = {}
+  const przywrocenia: (() => Promise<void>)[] = []
   let t = ''
   let wiersze: { cel: Cel; nr: number; wartosci: Wartosc[]; formuly: (string | null)[] }[] = []
   try {
@@ -199,14 +210,17 @@ export async function zapiszBota(sb: Sb, p: Payload, opt: { tryb: 'podglad' | 't
         const def = PLIKI[c.plik]
         if (!def) throw new Error(`Brak skoroszytu ${c.plik} w programie`)
         const item = `/drives/${DRIVE}/items/${opt.tryb === 'test' ? def.test : def.id}`
-        const meta = await g(t, `${item}?$select=name`)
+        // nazwa pliku i sesja równolegle (przed zapisem i tak sprawdzamy nazwę)
+        const [meta, ses] = await Promise.all([
+          g(t, `${item}?$select=name`),
+          g(t, `${item}/workbook/createSession`, { method: 'POST', body: JSON.stringify({ persistChanges: opt.tryb !== 'podglad' }) }),
+        ])
         const nazwa = String(meta.json.name ?? '')
+        const sidTmp = String(ses.json.id ?? '')
+        if (sidTmp) sesje[c.plik] = { item, sid: sidTmp, nazwa: nazwa || c.plik }
         if (!nazwa) throw new Error(`Nie widzę pliku ${c.plik}: ${blad(meta.json)}`)
         if (opt.tryb === 'test' && !nazwa.startsWith('TEST ')) throw new Error(`Tryb test tylko na kopii „TEST …” (to jest „${nazwa}”)`)
-        const ses = await g(t, `${item}/workbook/createSession`, { method: 'POST', body: JSON.stringify({ persistChanges: opt.tryb !== 'podglad' }) })
-        const sid = String(ses.json.id ?? '')
-        if (!sid) throw new Error(`Sesja skoroszytu ${nazwa}: ${blad(ses.json)}`)
-        sesje[c.plik] = { item, sid, nazwa }
+        if (!sidTmp) throw new Error(`Sesja skoroszytu ${nazwa}: ${blad(ses.json)}`)
       }
       const s = sesje[c.plik]
       const gora = await g(t, `${s.item}/workbook/tables/${encodeURIComponent(c.tabela)}/rows/itemAt(index=0)/range?$select=values,formulasR1C1`, { headers: { 'workbook-session-id': s.sid } })
@@ -244,7 +258,8 @@ export async function zapiszBota(sb: Sb, p: Payload, opt: { tryb: 'podglad' | 't
     // 3) zapis po kolei (kolejność jak w makrze)
     for (const x of wiersze) {
       const s = sesje[x.cel.plik]
-      const z = await dopisz(t, s.item, { 'workbook-session-id': s.sid }, x.cel.tabela, x.wartosci, x.formuly, x.nr, x.cel.numer === 'licznik')
+      const { z, przywroc } = await dopisz(t, s.item, { 'workbook-session-id': s.sid }, x.cel.tabela, x.wartosci, x.formuly, x.nr, x.cel.numer === 'licznik')
+      przywrocenia.push(przywroc)
       wynik.zapisane!.push({ ...z, plik: s.nazwa, rola: x.cel.rola, arkusz: x.cel.arkusz })
     }
     wynik.ok = true
@@ -253,15 +268,20 @@ export async function zapiszBota(sb: Sb, p: Payload, opt: { tryb: 'podglad' | 't
     wynik.blad = (e instanceof Walidacja ? 'Walidacja: ' : '') + (e instanceof Error ? e.message : String(e))
     return wynik
   } finally {
-    for (const s of Object.values(sesje)) await g(t, `${s.item}/workbook/closeSession`, { method: 'POST', headers: { 'workbook-session-id': s.sid } }).catch(() => null)
     wynik.czas_ms = Date.now() - start
-    if (opt.tryb !== 'podglad') {
-      const status = wynik.ok ? 'ok' : wynik.zapisane?.length ? 'czesciowo' : 'blad'
-      await sb.from('excel_bot_zapisy').insert({
-        order_id: opt.orderId ?? null, kategoria, plik: wynik.plik ?? null, tabela: wynik.tabela ?? null, nr: wynik.nr ?? null,
-        tryb: opt.tryb, status, blad: wynik.blad ?? null, wiersz: { wiersze: wynik.wiersz ?? null, zapisane: wynik.zapisane, zrodlo: formularz(p) ? 'formularz' : 'bot', kto: p.kto ?? null }, czas_ms: wynik.czas_ms,
-      }).then(() => null, () => null)
+    // ochrona + filtry z powrotem (w kolejności zapisu), zamknięcie sesji, log — w tle albo od razu
+    const sprzatanie = async () => {
+      for (const f of przywrocenia) await f().catch((e) => console.error('excel-bot przywrócenie:', e))
+      for (const s of Object.values(sesje)) await g(t, `${s.item}/workbook/closeSession`, { method: 'POST', headers: { 'workbook-session-id': s.sid } }).catch(() => null)
+      if (opt.tryb !== 'podglad') {
+        const status = wynik.ok ? 'ok' : wynik.zapisane?.length ? 'czesciowo' : 'blad'
+        await sb.from('excel_bot_zapisy').insert({
+          order_id: opt.orderId ?? null, kategoria, plik: wynik.plik ?? null, tabela: wynik.tabela ?? null, nr: wynik.nr ?? null,
+          tryb: opt.tryb, status, blad: wynik.blad ?? null, wiersz: { wiersze: wynik.wiersz ?? null, zapisane: wynik.zapisane, zrodlo: formularz(p) ? 'formularz' : 'bot', kto: p.kto ?? null }, czas_ms: wynik.czas_ms,
+        }).then(() => null, () => null)
+      }
     }
+    if (opt.tlo) opt.tlo(sprzatanie()); else await sprzatanie()
   }
 }
 

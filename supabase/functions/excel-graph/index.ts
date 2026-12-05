@@ -31,6 +31,15 @@ async function testZapisu(t: string, b: { akcja?: string; drive?: string; id?: s
     const r = await fetch(`${G}${item}/copy`, { method: 'POST', headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nowa }) })
     return { kopia: r.status, z: nazwa, nazwa: nowa, monitor: r.headers.get('location') ? 'tak' : 'nie' }
   }
+  if (b.akcja === 'wersje') {
+    // TYLKO ODCZYT (05.12): historia wersji pliku w OneDrive — kto i kiedy zapisał (diagnoza uszkodzonej kopii TEST)
+    const m = await g(t, `${item}?$select=name,size,lastModifiedDateTime,lastModifiedBy`)
+    const v = await g(t, `${item}/versions?$top=30`)
+    return {
+      plik: nazwa, rozmiar: m.json.size, zmieniony: m.json.lastModifiedDateTime, przez: m.json.lastModifiedBy,
+      wersje: (v.json.value as Record<string, unknown>[] | undefined)?.map((x) => ({ id: x.id, kiedy: x.lastModifiedDateTime, rozmiar: x.size, przez: x.lastModifiedBy })) ?? blad(v.json),
+    }
+  }
   if (b.akcja === 'pobierz_link') {
     // TYLKO ODCZYT: krótkotrwały link do pobrania pliku (np. odczyt kodu makr z vbaProject.bin)
     const m = await g(t, item)   // downloadUrl nie przychodzi przy $select
@@ -78,6 +87,11 @@ async function testZapisu(t: string, b: { akcja?: string; drive?: string; id?: s
     return { plik: nazwa, chronione: out }
   }
   if (!nazwa.startsWith('TEST ')) throw new Error(`Zapis tylko do plików „TEST …” (to jest „${nazwa}”)`)
+  if (b.akcja === 'przywroc_wersje') {
+    // TYLKO kopie „TEST …”: przywrócenie wcześniejszej wersji z historii OneDrive (b.nazwa = id wersji)
+    const r = await g(t, `${item}/versions/${encodeURIComponent(String(b.nazwa ?? ''))}/restoreVersion`, { method: 'POST' })
+    return { plik: nazwa, wersja: b.nazwa, status: r.status, blad: blad(r.json) }
+  }
   if (b.akcja === 'komorka_test') {
     const r = await g(t, `${item}/workbook/worksheets/${encodeURIComponent(b.tabela ?? '')}/range(address='A1')`, { method: 'PATCH', body: JSON.stringify({ values: [['test zapisu']] }) })
     return { plik: nazwa, arkusz: b.tabela, status: r.status, blad: blad(r.json) }
@@ -153,7 +167,7 @@ Deno.serve(async (req) => {
   try { rola = JSON.parse(atob((req.headers.get('authorization') ?? '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).role ?? '' } catch { /* zły token */ }
   if (rola !== 'service_role') return odp(401, { error: 'Brak uprawnień' })
   const body = await req.json().catch(() => ({})) as { akcja?: string; region?: string; q?: string; drive?: string; id?: string; nazwa?: string; tabela?: string; wiersz?: unknown[]; haslo?: string; indeks?: number }
-  if (body.akcja === 'kopia' || body.akcja === 'gdzie' || body.akcja === 'lista' || body.akcja === 'nazwa' || body.akcja === 'naglowki' || body.akcja === 'wiersze' || body.akcja === 'formuly' || body.akcja === 'pobierz_link' || body.akcja === 'dodaj_test' || body.akcja === 'ochrona' || body.akcja === 'komorka_test' || body.akcja === 'ochrona_test' || body.akcja === 'usun_test' || body.akcja === 'cykl_ochrony') {
+  if (body.akcja === 'kopia' || body.akcja === 'gdzie' || body.akcja === 'lista' || body.akcja === 'nazwa' || body.akcja === 'naglowki' || body.akcja === 'wiersze' || body.akcja === 'formuly' || body.akcja === 'pobierz_link' || body.akcja === 'dodaj_test' || body.akcja === 'ochrona' || body.akcja === 'komorka_test' || body.akcja === 'ochrona_test' || body.akcja === 'usun_test' || body.akcja === 'cykl_ochrony' || body.akcja === 'wersje' || body.akcja === 'przywroc_wersje') {
     try { return odp(200, await testZapisu(await token(), body)) } catch (e) { return odp(200, { error: e instanceof Error ? e.message : String(e) }) }
   }
   if (body.akcja === 'bot') {
