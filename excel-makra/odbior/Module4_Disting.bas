@@ -3197,6 +3197,7 @@ ActiveSheet.Range("AX20") = ""
         daneReklamacji.Add rodzajSzklenia, "rodzajSzklenia"
 
         problemyPobrania = ""
+        If MAGAZYN_W_EXCELU Then   ' 05.12: reklamacje te¿ bez magazynu
         Call odblokujMagazyn
 
         If coReklamowane = "KOMPLET" Then
@@ -3215,6 +3216,7 @@ ActiveSheet.Range("AX20") = ""
         End If
 
         Call zablokujMagazyn
+        End If
 
         If problemyPobrania <> "" Then
             Call zapiszLog("procesujReklamacje", "BRAKI W POBRANIU", "Nr zlecenia: " & daneReklamacji("numerZlecenia") & " | " & problemyPobrania)

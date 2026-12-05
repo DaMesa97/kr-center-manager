@@ -2031,8 +2031,10 @@ ErrorHandler:
 
         daneReklamacji.Add rodzajSzklenia, "rodzajSzklenia"
 
+        If MAGAZYN_W_EXCELU Then   ' 05.12: reklamacje te¿ bez magazynu
         If otworzMagazynCentralny() Is Nothing Then GoTo Przerwij
         If otworzHistorieZuzycia() Is Nothing Then GoTo Przerwij
+        End If
 
         ' SprawdŸ plik zamówieñ PRZED œci¹ganiem z magazynu (patrz procesujZamowienie)
         Dim wbZam As Workbook
@@ -2042,6 +2044,7 @@ ErrorHandler:
 
         problemyPobrania = ""
 
+        If MAGAZYN_W_EXCELU Then
         Call odblokujMagazyn
 
         If coReklamowane = "KOMPLET" Then
@@ -2060,6 +2063,7 @@ ErrorHandler:
         End If
 
         Call zablokujMagazyn
+        End If
 
         If problemyPobrania <> "" Then
             Call logOstrzezenie("procesujReklamacje", "Nie wszystkie pozycje œci¹gniêto z magazynu", _
