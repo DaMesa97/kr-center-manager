@@ -39,6 +39,8 @@ export type Liczenie = {
   historia?: { kiedy: string; tekst: string; opis: string }[]
   /** Etap 3: zdjęcia do „Wizualizacji” w PDF (ścieżki w crm-dokumenty); brak/null = dobór automatyczny, [] = bez zdjęć */
   zdjecia?: string[] | null
+  /** 06.12: rodzaj „Cennik” — cenniki wybrane przez handlowca (crm.cennik_zrodla.id); brak/null = program dobiera sam */
+  zrodla?: number[] | null
 }
 
 /** Jak ustalono cenę w propozycji zmiany: z wiadomości, z cennika, jak inna pozycja oferty, bez zmian, brak (= pytanie). */

@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CrmOferta } from '../../types/crm'
 import type { ToastVariant } from '../../types'
-import { ofertaTabelaAkcja, signedUrlsDokumentow, zapiszTabeleOferty, zdjeciaModeli } from '../../hooks/useCrm'
+import { ofertaTabelaAkcja, signedUrlsDokumentow, useCennikiDoOfert, zapiszTabeleOferty, zdjeciaModeli } from '../../hooks/useCrm'
 import {
   ZAKRES_OPCJE, bezCeny, doPdf, liczenieZ, policz, przeliczPozycje, pytania as liczPytania, zakresZdanie, etykietaRabatu,
   ETYKIETA_CENY, kluczCeny, zastosujZmiany, dobierzZdjecia, podpisZdjecia, producenciZdjec, type ZdjecieModelu,
@@ -294,9 +294,13 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
     void zapisz({ uslugi: i >= 0 ? uslugi.map((u, j) => (j === i ? { ...u, netto: n } : u)) : [...uslugi, { nazwa: 'Montaż', netto: n, zrodlo: 'recznie' }] })
   }
 
-  const akcja = async (a: 'odczytaj' | 'generuj') => {
+  // 06.12: rodzaj „Cennik” — handlowiec może przeliczyć ofertę z konkretnego cennika producenta (np. Katalog Bastion)
+  const ZRODLA = useCennikiDoOfert()
+  const cennikiProd = l.tryb === 'cennik' ? (ZRODLA ?? []).filter((z) => z.producent === oferta.producent) : []
+
+  const akcja = async (a: 'odczytaj' | 'generuj', extra?: { zrodla: number[] }) => {
     setBusy(true)
-    const err = await ofertaTabelaAkcja(oferta.id, a)
+    const err = await ofertaTabelaAkcja(oferta.id, a, undefined, extra)
     setBusy(false)
     if (err) { pushToast(err.message, 'error'); return }
     pushToast(a === 'odczytaj' ? `System czyta ${sl.b} od nowa` : 'Robię PDF i mail — zwykle do minuty', 'success')
@@ -440,6 +444,21 @@ export default function CrmOfertaTabela({ oferta, klient, pushToast, onBack, onO
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void (async () => {
             if (window.confirm(`Przepisać ${sl.b} od nowa? Zmiany w tabeli przepadną.`)) await akcja('odczytaj')
           })()}>Przepisz od nowa</button>
+          {cennikiProd.length > 1 && (
+            <label className="crm-k2-cennik">
+              <span className="crm-pf-label">Cennik</span>
+              <select value={l.zrodla?.[0] ?? ''} disabled={busy} onChange={(e) => {
+                const id = Number(e.target.value) || null
+                const nazwa = id ? cennikiProd.find((z) => z.id === id)?.nazwa : `wszystkich cenników ${oferta.producent}`
+                if (window.confirm(`Przeliczyć ofertę z „${nazwa}”? System przepisze ${sl.b} od nowa, zmiany w tabeli przepadną.`)) {
+                  void akcja('odczytaj', { zrodla: id ? [id] : [] })
+                }
+              }}>
+                <option value="">Program dobiera</option>
+                {cennikiProd.map((z) => <option key={z.id} value={z.id}>{z.nazwa}</option>)}
+              </select>
+            </label>
+          )}
         </div>
       </section>
       {l.blad && <p className="crm-tab-blad">{l.blad}</p>}

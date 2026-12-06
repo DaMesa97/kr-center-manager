@@ -120,6 +120,8 @@ Deno.serve(async (req: Request) => {
     if (akcja === 'odczytaj') {
       if (zajeta) return odp(409, { error: 'Oferta właśnie się liczy — poczekaj chwilę' })
       if (['wyslana', 'zaakceptowana', 'odrzucona'].includes(oferta.status)) return odp(400, { error: 'Oferta już wysłana — zrób nową wersję' })
+      // 06.12: handlowiec wybrał cennik (przy nowej ofercie albo „Cennik:” w tabeli) — zapamiętany w liczeniu, działa też przy zmianach
+      if ('zrodla' in body) l.zrodla = zrodlaZBody(body.zrodla)
       await db.from('oferty').update({ liczenie_od: new Date().toISOString(), liczenie: { ...l, stan: 'czyta', blad: null } }).eq('id', id)
       wTle(odczytaj(db, oferta, l, userId))
       return odp(202, { ok: true, oferta_id: id, stan: 'czyta' })
@@ -214,9 +216,16 @@ function bezZrodla(opis: string): string {
 }
 
 /** Nowe liczenie: cenniki producenta w użyciu (stan 'gotowy', też nieaktywne dla starego przepływu), zawężone do rodzaju drzwi;
- *  05.12: producenci z bazy (cenniki wgrywane w Ustawieniach), rodzaj po crm.cennik_zrodla.rodzaj_drzwi zamiast nazw grup KR. */
-const opcjeCennika = (rodzaj: RodzajDrzwi | null, producenci: string[]): OpcjeCennika =>
-  ({ wszystkieZrodla: true, zDre: true, rodzaj: rodzaj === 'wewnetrzne' || rodzaj === 'zewnetrzne' ? rodzaj : null, producenci })
+ *  05.12: producenci z bazy (cenniki wgrywane w Ustawieniach), rodzaj po crm.cennik_zrodla.rodzaj_drzwi zamiast nazw grup KR.
+ *  06.12: `zrodla` = cenniki wybrane przez handlowca (liczenie.zrodla) — wygrywają z rodzajem drzwi. */
+const opcjeCennika = (rodzaj: RodzajDrzwi | null, producenci: string[], zrodla?: number[] | null): OpcjeCennika =>
+  ({ wszystkieZrodla: true, zDre: true, rodzaj: rodzaj === 'wewnetrzne' || rodzaj === 'zewnetrzne' ? rodzaj : null, producenci, zrodla: zrodla ?? null })
+
+/** 06.12: wybór cennika z ekranu (body.zrodla) — dodatnie liczby całkowite, max 10; [] = program dobiera sam. */
+const zrodlaZBody = (x: unknown): number[] | null => {
+  const ids = (Array.isArray(x) ? x : []).map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 10)
+  return ids.length ? [...new Set(ids)] : null
+}
 
 // --------------------------------------------------------------------------------------------
 async function odczytaj(db: SupabaseClient, o: Oferta, l0: Liczenie, userId: string | null) {
@@ -329,7 +338,7 @@ async function odczytaj(db: SupabaseClient, o: Oferta, l0: Liczenie, userId: str
     const producenci = await producenciZCennikiem(db)
     if (!sklepowa && pozycje.some(bezCeny) && producentZCennikiem(producent, true, producenci)) {
       const kontekst = [o.konfiguracja_tekst ?? '', lead?.podsumowanie ? `Notatka / rozmowa z klientem: ${lead.podsumowanie}` : ''].filter(Boolean).join('\n\n')
-      const wc = await wycenaZCennika(db, pozycje as Pozycja[], producent, kontekst, bezCeny, zuzycie, opcjeCennika(rodzajDrzwi, producenci))
+      const wc = await wycenaZCennika(db, pozycje as Pozycja[], producent, kontekst, bezCeny, zuzycie, opcjeCennika(rodzajDrzwi, producenci, l.zrodla))
       if (wc.wycenione) {
         pozycje = wc.pozycje.map((p) => {
           const zCennika = /(^|;\s*)wg cennika /i.test(p.opis)
@@ -616,7 +625,7 @@ async function policzZmiane(db: SupabaseClient, o: Oferta, l0: Liczenie, tekst: 
     if (doCennika.length && producentZCennikiem(o.producent, true, producenci)) {
       const tmp: Pozycja[] = doCennika.map((p, i) => ({ ...p.po[0], lp: i + 1, netto_szt: 0, netto: 0 }))
       const kontekst = [`Zmiana handlowca: ${tekst}`, `Pozostałe pozycje oferty:\n${pozycje.map((p) => `${p.nazwa} — ${p.opis}`).join('\n')}`].join('\n\n')
-      const wc = await wycenaZCennika(db, tmp, o.producent, kontekst, () => true, zuzycie, opcjeCennika(null, producenci))
+      const wc = await wycenaZCennika(db, tmp, o.producent, kontekst, () => true, zuzycie, opcjeCennika(null, producenci, l0.zrodla))
       const skad = wc.skad ?? []
       doCennika.forEach((p, i) => {
         const wiersze = wc.pozycje.filter((_, k) => skad[k] === i + 1)

@@ -21,7 +21,7 @@ export const SCHEMA_ROZPISKA = {
   type: 'object',
   properties: {
     producent: { type: 'string', description: 'KR Center, DRE albo inny — gdy wynika z rozpiski (marka, nazwy modeli); pusty gdy nie wiadomo' },
-    rodzaj_drzwi: { type: 'string', enum: ['wewnetrzne', 'zewnetrzne', 'oba'], description: 'Czy rozpiska dotyczy drzwi wewnętrznych, zewnętrznych (wejściowych), czy obu' },
+    rodzaj_drzwi: { type: 'string', enum: ['wewnetrzne', 'zewnetrzne', 'oba'], description: 'Czy rozpiska dotyczy drzwi wewnętrznych, zewnętrznych (wejściowych), czy obu. Drzwi wejściowe do mieszkania z klatki schodowej (wewnątrzklatkowe, antywłamaniowe RC2/RC3, akustyczne dB, np. Bastion) to zewnetrzne, nie wewnętrzne' },
     pozycje: { type: 'array', items: POZ, description: 'Elementy do wyceny, każdy osobno' },
     uslugi: {
       type: 'array',

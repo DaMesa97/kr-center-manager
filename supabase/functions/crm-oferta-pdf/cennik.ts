@@ -93,8 +93,13 @@ export async function producenciZCennikiem(db: SupabaseClient): Promise<string[]
 
 /** 04.12 (nowe liczenie): wszystkie źródła producenta w użyciu — 05.12: stan 'gotowy' (bez wgrywanych i archiwalnych edycji),
  *  nie tylko `aktywny` (= to, co bierze stary crm-oferta-pdf). `rodzaj` (05.12) zawęża po crm.cennik_zrodla.rodzaj_drzwi
- *  (null = wszystkie drzwi), `grupy` po nazwie grupy (stare); `producenci` = lista z producenciZCennikiem (Erkado itd.). */
-export type OpcjeCennika = { wszystkieZrodla?: boolean; grupy?: string[] | null; zDre?: boolean; rodzaj?: 'wewnetrzne' | 'zewnetrzne' | null; producenci?: string[] | null }
+ *  (null = wszystkie drzwi), `grupy` po nazwie grupy (stare); `producenci` = lista z producenciZCennikiem (Erkado itd.).
+ *  06.12: `zrodla` = cenniki wybrane przez handlowca (crm.cennik_zrodla.id) — wygrywają z `rodzaj`; gdy żaden nie jest
+ *  już w użyciu (np. zastąpiony nową edycją), dobór wraca do automatycznego. */
+export type OpcjeCennika = {
+  wszystkieZrodla?: boolean; grupy?: string[] | null; zDre?: boolean; rodzaj?: 'wewnetrzne' | 'zewnetrzne' | null; producenci?: string[] | null
+  zrodla?: number[] | null
+}
 
 export async function wycenaZCennika(
   db: SupabaseClient, pozycje: Pozycja[], producent: string | null, kontekst: string, czyBezCeny: (p: Pozycja) => boolean, zuzycie: Zuzycie[],
@@ -107,7 +112,10 @@ export async function wycenaZCennika(
   const zq = db.from('cennik_zrodla').select(nowe ? 'id, producent, nazwa, grupa, rodzaj_drzwi, reguly' : 'id, producent, nazwa, grupa').eq('producent', prod)
   const { data: zr } = await (nowe ? zq.eq('stan', 'gotowy') : zq.eq('aktywny', true))
   let zrodla = (zr ?? []) as unknown as Zrodlo[]
-  if (opcje.rodzaj) {
+  const wybrane = nowe && opcje.zrodla?.length ? zrodla.filter((z) => opcje.zrodla!.includes(Number(z.id))) : []
+  if (wybrane.length) {
+    zrodla = wybrane
+  } else if (opcje.rodzaj) {
     const w = zrodla.filter((z) => !z.rodzaj_drzwi || z.rodzaj_drzwi === opcje.rodzaj)
     if (w.length) zrodla = w
   } else if (opcje.grupy?.length) {

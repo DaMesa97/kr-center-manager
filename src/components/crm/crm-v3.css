@@ -430,3 +430,7 @@
 .crm-cennik-edycja input[type='text'], .crm-cennik-edycja select { width: 100%; min-width: 70px; margin-bottom: 4px; box-sizing: border-box; }
 .crm-cennik-mur { display: flex; gap: 4px; }
 .crm-cennik-flaga { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
+
+/* 06.12: wybór cennika w tabeli oferty (rodzaj „Cennik”) */
+.crm-k2-cennik { display: flex; align-items: center; gap: 6px; }
+.crm-k2-cennik select { max-width: 260px; }

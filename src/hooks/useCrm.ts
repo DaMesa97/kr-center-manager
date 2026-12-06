@@ -696,7 +696,7 @@ export const CRM_EDGE_TABELA = 'crm-oferta-tabela'
 
 /** Upload plików + rpc zlec_oferte_tabela (status robocza, liczenie.stan = czyta) + start odczytu w tle.
  *  tryb 'cennik': pliki = skan/zdjęcie rozpiski, tekst = rozpiska (mail klienta / wiadomość handlowca), ceny z cennika producenta. */
-export async function zlecOferteTabela(leadId: string, f: OfertaOficjalnaForm, tryb: 'pdf' | 'cennik' | 'sklep' = 'pdf'): Promise<Result<string | null>> {
+export async function zlecOferteTabela(leadId: string, f: OfertaOficjalnaForm, tryb: 'pdf' | 'cennik' | 'sklep' = 'pdf', zrodla?: number[] | null): Promise<Result<string | null>> {
   const pliki = f.konfiguracja_pliki.slice(0, KONFIGURACJA_MAX_PLIKOW)
   const sciezki: string[] = []
   const stamp = Date.now()
@@ -735,15 +735,18 @@ export async function zlecOferteTabela(leadId: string, f: OfertaOficjalnaForm, t
   if (error) return { data: null, error: crmErrorFrom(error) }
   const id = (data as string | null) ?? null
   // odczyt rusza w tle; błąd startu nie kasuje oferty — ekran pokaże „Czytaj ponownie”
-  if (id) await ofertaTabelaAkcja(id, 'odczytaj')
+  // 06.12: rodzaj „Cennik” — wybrane cenniki (crm.cennik_zrodla.id) idą z odczytem i zostają w liczeniu oferty
+  if (id) await ofertaTabelaAkcja(id, 'odczytaj', undefined, zrodla?.length ? { zrodla } : undefined)
   return { data: id, error: null }
 }
 
 /** crm-oferta-tabela: 'odczytaj' (AI → tabela), 'generuj' (tabela → PDF + mail) albo 'zmiana' (wiadomość → propozycje do zatwierdzenia).
  *  Odpowiedź od razu, praca w tle (ekran słucha realtime). */
-export async function ofertaTabelaAkcja(ofertaId: string, akcja: 'odczytaj' | 'generuj' | 'zmiana', tekst?: string): Promise<CrmError | null> {
+export async function ofertaTabelaAkcja(
+  ofertaId: string, akcja: 'odczytaj' | 'generuj' | 'zmiana', tekst?: string, extra?: { zrodla?: number[] },
+): Promise<CrmError | null> {
   try {
-    const { data, error } = await supabase.functions.invoke<{ ok?: boolean; error?: string }>(CRM_EDGE_TABELA, { body: { akcja, oferta_id: ofertaId, ...(tekst ? { tekst } : {}) } })
+    const { data, error } = await supabase.functions.invoke<{ ok?: boolean; error?: string }>(CRM_EDGE_TABELA, { body: { akcja, oferta_id: ofertaId, ...(tekst ? { tekst } : {}), ...(extra ?? {}) } })
     if (error) return { kind: 'other', message: await fnErrorMessage(error, 'Funkcja crm-oferta-tabela nie odpowiada') }
     if (!data?.ok) return { kind: 'other', message: data?.error || 'Funkcja crm-oferta-tabela nie przyjęła zlecenia' }
     return null
@@ -825,6 +828,19 @@ export function useProducenciCennikow(): string[] {
   useEffect(() => {
     let zyje = true
     void producenciCennikow().then((l) => { if (zyje && l.length) setLista(l) })
+    return () => { zyje = false }
+  }, [])
+  return lista
+}
+
+/** 06.12: cenniki w użyciu do wyboru przy ofercie (rodzaj „Cennik”) — handlowiec może wskazać konkretny, np. Katalog Bastion. */
+export type CrmCennikDoOferty = { id: number; producent: string; nazwa: string; edycja: string | null; rodzaj_drzwi: 'wewnetrzne' | 'zewnetrzne' | null }
+export function useCennikiDoOfert(): CrmCennikDoOferty[] | null {
+  const [lista, setLista] = useState<CrmCennikDoOferty[] | null>(null)
+  useEffect(() => {
+    let zyje = true
+    void crm().from('cennik_zrodla').select('id, producent, nazwa, edycja, rodzaj_drzwi').eq('stan', 'gotowy').order('producent').order('nazwa')
+      .then(({ data }) => { if (zyje) setLista((data ?? []) as CrmCennikDoOferty[]) })
     return () => { zyje = false }
   }, [])
   return lista

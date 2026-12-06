@@ -13,6 +13,7 @@ import {
   fetchMaileLeada,
   fetchRozmowy,
   zlecOferteTabela,
+  useCennikiDoOfert,
   useProducenciCennikow,
   KONFIGURACJA_MAX_PLIKOW,
   KONFIGURACJA_MAX_MB_RAZEM,
@@ -104,6 +105,9 @@ export default function CrmNowaOferta({ leadId, klient, pushToast, onCreated, on
   const [pokazKonfTekst, setPokazKonfTekst] = useState(false)
   const [producent, setProducent] = useState('')
   const CENNIKI = useProducenciCennikow()
+  // 06.12: konkretny cennik (np. Katalog Bastion) albo '' = wszystkie cenniki producenta, program dobiera wg rodzaju drzwi
+  const ZRODLA = useCennikiDoOfert()
+  const [zrodloId, setZrodloId] = useState<number | null>(null)
   const [zMontazem, setZMontazem] = useState(true)
   const [historia, setHistoria] = useState<Zrodlo[] | null>(null)
   const [wybrane, setWybrane] = useState<Set<string>>(new Set())
@@ -205,7 +209,7 @@ export default function CrmNowaOferta({ leadId, klient, pushToast, onCreated, on
       powierzchnia_m2: '',
     }
     setBusy(true)
-    const r = await zlecOferteTabela(leadId, f, rodzaj)
+    const r = await zlecOferteTabela(leadId, f, rodzaj, rodzaj === 'cennik' && zrodloId ? [zrodloId] : null)
     setBusy(false)
     if (r.error) { pushToast(`Nie udało się zlecić oferty: ${r.error.message}`, 'error'); return }
     // Konfiguracja PDF: „co zmienić” + zaznaczona historia → krok 2 wyśle to jako zmianę po odczycie
@@ -292,10 +296,24 @@ export default function CrmNowaOferta({ leadId, klient, pushToast, onCreated, on
           <div className="crm-nowa-opcje">
             {rodzaj === 'cennik' && (
               <label className="crm-pf-field crm-pf-field--short">
-                <span className="crm-pf-label">Cennik producenta</span>
-                <select value={producent} onChange={(e) => setProducent(e.target.value)} disabled={busy}>
+                <span className="crm-pf-label">Cennik</span>
+                <select value={zrodloId ? `z:${zrodloId}` : producent ? `p:${producent}` : ''} disabled={busy} onChange={(e) => {
+                  const v = e.target.value
+                  if (v.startsWith('z:')) {
+                    const z = ZRODLA?.find((x) => x.id === Number(v.slice(2)))
+                    setZrodloId(z?.id ?? null); setProducent(z?.producent ?? '')
+                  } else { setZrodloId(null); setProducent(v.slice(2)) }
+                }}>
                   <option value="">— wybierz —</option>
-                  {CENNIKI.map((p) => <option key={p} value={p}>{p}</option>)}
+                  {CENNIKI.map((p) => {
+                    const wl = (ZRODLA ?? []).filter((z) => z.producent === p)
+                    return (
+                      <optgroup key={p} label={p}>
+                        <option value={`p:${p}`}>{wl.length > 1 ? `${p} — program dobierze z ${wl.length} cenników` : `${p} — wszystkie`}</option>
+                        {wl.length > 1 && wl.map((z) => <option key={z.id} value={`z:${z.id}`}>{z.nazwa}{z.edycja && !z.nazwa.includes(z.edycja) ? ` (${z.edycja})` : ''}</option>)}
+                      </optgroup>
+                    )
+                  })}
                 </select>
               </label>
             )}
