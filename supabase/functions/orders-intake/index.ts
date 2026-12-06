@@ -351,7 +351,7 @@ serve(async (req) => {
       // szybkie sprawdzenie przed pytaniami o imię / wartość / PROMO (bez Excela, nic nie zapisuje)
       if (body.tylkoSprawdz) {
         try {
-          planuj(kategoria, { ...p, kto: String(p.kto ?? '').trim() || '?' })
+          planuj(kategoria, { ...p, kto: String(body.kto ?? '').trim() || '?' })
           statusCode = 200; responseBody = { ok: true, blad: null }
         } catch (e) {
           statusCode = 422; responseBody = { ok: false, blad: e instanceof Error ? e.message : String(e) }

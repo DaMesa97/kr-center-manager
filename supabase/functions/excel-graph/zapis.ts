@@ -305,7 +305,7 @@ export async function zapiszBota(sb: Sb, p: Payload, opt: { tryb: 'podglad' | 't
 export const programWpisal = (w: WynikZapisu) => w.ok || (w.zapisane?.length ?? 0) > 0
 
 // Po zapisie do oryginałów: numer arkusza w zleceniach (baza + noga ST Titana) + webhook jak z makra (Make 1119694)
-export async function poZapisie(sb: Sb, p: Payload, orderId: number | undefined, w: WynikZapisu): Promise<void> {
+export async function poZapisie(sb: Sb, _p: Payload, orderId: number | undefined, w: WynikZapisu): Promise<void> {
   if (w.tryb !== 'zapis' || !w.zapisane?.length) return
   const teraz = new Date().toISOString()
   if (orderId) {

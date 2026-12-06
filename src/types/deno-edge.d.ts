@@ -13,7 +13,7 @@ declare module 'https://deno.land/std@0.177.0/http/server.ts' {
 declare module 'https://esm.sh/@supabase/supabase-js@2.43.0' {
   // Minimalny kształt używany przez funkcje (klient jest typowany luźno)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  export function createClient(url: string, key: string): any
+  export function createClient(url: string, key: string, options?: unknown): any
 }
 
 declare module 'https://esm.sh/@supabase/supabase-js@2.49.1' {

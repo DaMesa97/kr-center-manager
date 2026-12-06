@@ -198,8 +198,8 @@ function tloczenie(model: unknown): 'gladkie' | 'T49' | 'W16' {
 function rodzajBlachy(p: Payload): string {
   let model = String(p.modelDrzwi ?? '')
   if (p.panelDekoracyjny === 'CZARNY SZCZOTKOWANY') {
-    if (model.includes('VENTO')) model = model.replaceAll('VENTO', 'LIBERTO')
-    else if (model.includes('TORINO')) model = model.replaceAll('TORINO', 'EZIO')
+    if (model.includes('VENTO')) model = model.replace(/VENTO/g, 'LIBERTO')
+    else if (model.includes('TORINO')) model = model.replace(/TORINO/g, 'EZIO')
   }
   // klucze Collection w VBA są bez rozróżniania wielkości liter
   return BLACHY.find(([, m]) => m.toUpperCase() === model.toUpperCase())?.[0] ?? 'Nieznany model'
