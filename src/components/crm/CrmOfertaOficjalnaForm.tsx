@@ -30,6 +30,9 @@ type Props = {
   onCancel: () => void
   /** 04.12: przełącznik „Nowe liczenie (test)” — na razie tylko superadmin */
   pozwolNoweLiczenie?: boolean
+  /** 08.12: start nowego liczenia z notatki („Licz z cennika”) — rodzaj i tekst rozpiski */
+  startRodzaj?: 'sklep' | 'cennik' | 'pdf'
+  startTekst?: string
 }
 
 // crm-oferta-pdf v9 czyta PDF, PNG, JPG, WEBP, GIF
@@ -56,7 +59,8 @@ const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(1)
 export default function CrmOfertaOficjalnaForm(props: Props) {
   const [stary, setStary] = useState(false)
   if (props.pozwolNoweLiczenie && !stary) {
-    return <CrmNowaOferta leadId={props.leadId} klient={props.klient} pushToast={props.pushToast} onCreated={props.onCreated} onCancel={props.onCancel} onStary={() => setStary(true)} />
+    return <CrmNowaOferta leadId={props.leadId} klient={props.klient} pushToast={props.pushToast} onCreated={props.onCreated} onCancel={props.onCancel} onStary={() => setStary(true)}
+      startRodzaj={props.startRodzaj} startTekst={props.startTekst} />
   }
   return <StaryFormularz {...props} pozwolNoweLiczenie={false} />
 }

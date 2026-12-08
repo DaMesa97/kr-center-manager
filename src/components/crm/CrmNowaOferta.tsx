@@ -31,6 +31,9 @@ type Props = {
   onCancel: () => void
   /** przejście do starego formularza „Oferta z PDF” */
   onStary: () => void
+  /** 08.12: start z karty klienta (notatka „Czego chce” → „Licz z cennika”): rodzaj i tekst rozpiski od razu wypełnione */
+  startRodzaj?: Rodzaj
+  startTekst?: string
 }
 
 /** klucz localStorage: tekst „co zmienić” dla Konfiguracji PDF, wysyłany przez krok 2 po odczycie */
@@ -97,10 +100,10 @@ function zrodlaHistorii(maile: CrmMail[], rozmowy: CrmRozmowa[]): Zrodlo[] {
   return [...m, ...r]
 }
 
-export default function CrmNowaOferta({ leadId, klient, pushToast, onCreated, onCancel, onStary }: Props) {
-  const [rodzaj, setRodzaj] = useState<Rodzaj>('pdf')
+export default function CrmNowaOferta({ leadId, klient, pushToast, onCreated, onCancel, onStary, startRodzaj, startTekst }: Props) {
+  const [rodzaj, setRodzaj] = useState<Rodzaj>(startRodzaj ?? 'pdf')
   const [pliki, setPliki] = useState<File[]>([])
-  const [tekst, setTekst] = useState('')
+  const [tekst, setTekst] = useState(startTekst ?? '')
   const [konfTekst, setKonfTekst] = useState('')
   const [pokazKonfTekst, setPokazKonfTekst] = useState(false)
   const [producent, setProducent] = useState('')

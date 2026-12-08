@@ -1540,6 +1540,12 @@ export async function deletePomoc(slug: string): Promise<CrmError | null> {
  * i ofertę w tle (po ~15 s oferta `przelicz`, po ~30 s `do_sprawdzenia`). Przy ofercie już w `przelicz`
  * nic nie robi; przy `do_sprawdzenia` robi nową wersję. Wyjątek (np. „Brak notatki…”) wraca jako error.
  */
+/** 08.12: sam zapis notatki „Czego chce” (leady.podsumowanie) — gdy ofertę z notatki liczy nowe liczenie (cennik), a nie crm-oferta. */
+export async function zapiszNotatkeLeada(leadId: string, notatka: string): Promise<CrmError | null> {
+  const { error } = await crm().from('leady').update({ podsumowanie: notatka.trim() || null }).eq('id', leadId)
+  return crmErrorFrom(error)
+}
+
 export async function zlecOferteZNotatki(leadId: string, notatka: string | null): Promise<CrmError | null> {
   const n = notatka?.trim() || null
   const { error } = await crm().rpc('zlec_oferte_z_notatki', { p_lead_id: leadId, p_notatka: n })

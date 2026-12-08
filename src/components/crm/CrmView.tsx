@@ -64,6 +64,7 @@ import {
   zlecOferteWstrzymana,
   polaczLeady,
   odpowiedzIPolicz,
+  zapiszNotatkeLeada,
   zlecOferteZNotatki,
   zlecOferteZNagrania,
   zamknijZadanie,
@@ -2331,6 +2332,9 @@ function LeadScreen({
 
   // „Oferta z montażem” (brief pkt 21): formularz pod sekcją „Czego chce”
   const [oficForm, setOficForm] = useState(false)
+  // 08.12: „Z cennika producenta…” z notatki — nowe liczenie (rodzaj Cennik) z treścią notatki jako rozpiską
+  const [oficStart, setOficStart] = useState<{ rodzaj: 'cennik'; tekst: string } | null>(null)
+  const nowyFlow = isSuperadminRole(currentUser?.role)
 
   const handleOpenDokument = async (sciezka: string) => {
     const r = await signedUrlDokument(sciezka)
@@ -2861,12 +2865,15 @@ function LeadScreen({
           pushToast={pushToast}
           onCreated={(ofertaId, nowe) => {
             setOficForm(false)
+            setOficStart(null)
             setZleconoAt(Date.now())
             if (nowe && ofertaId) onOpenOferta(ofertaId)
             else void load(true)
           }}
-          onCancel={() => setOficForm(false)}
-          pozwolNoweLiczenie={isSuperadminRole(currentUser?.role)}
+          onCancel={() => { setOficForm(false); setOficStart(null) }}
+          pozwolNoweLiczenie={nowyFlow}
+          startRodzaj={oficStart?.rodzaj}
+          startTekst={oficStart?.tekst}
         />
       )}
 
@@ -3058,9 +3065,26 @@ function LeadScreen({
                   {liczySie ? (
                     <span className="crm-muted"><Spinner inline size={14} /> system liczy ofertę z notatki…</span>
                   ) : (
-                    <button type="button" className="btn btn-sm btn-primary" disabled={saving || !notatka.trim()} onClick={() => void handleZlecOferte().then(() => setNotatkaEdit(false))} title="System przeanalizuje notatkę, dobierze drzwi, policzy cenę i napisze mail">
-                      {activeOferta ? 'Zleć nową wersję oferty' : 'Zleć ofertę'}
-                    </button>
+                    <>
+                      <button type="button" className="btn btn-sm btn-primary" disabled={saving || !notatka.trim()} onClick={() => void handleZlecOferte().then(() => setNotatkaEdit(false))} title="System przeanalizuje notatkę, dobierze produkty ze sklepu podrzwi.pl, policzy cenę i napisze mail">
+                        {nowyFlow ? (activeOferta ? 'Nowa wersja ze sklepu' : 'Oferta ze sklepu') : activeOferta ? 'Zleć nową wersję oferty' : 'Zleć ofertę'}
+                      </button>
+                      {/* 08.12: wybór, z czego liczyć — sklep (jak dotąd) albo cennik / katalog producenta (nowe liczenie) */}
+                      {nowyFlow && (
+                        <button type="button" className="btn btn-sm btn-secondary" disabled={saving || !notatka.trim() || oficForm} title="Notatka jako rozpiska → wiersze z cennika producenta (wybierzesz producenta i cennik, np. Katalog Bastion)" onClick={() => void (async () => {
+                          if (notatkaDirty && lead) {
+                            const err = await zapiszNotatkeLeada(lead.id, notatka)
+                            if (err) { pushToast(`Nie zapisano notatki: ${err.message}`, 'error'); return }
+                            setNotatkaDirty(false)
+                          }
+                          setOficStart({ rodzaj: 'cennik', tekst: notatka.trim() })
+                          setOficForm(true)
+                          setNotatkaEdit(false)
+                        })()}>
+                          Z cennika / katalogu…
+                        </button>
+                      )}
+                    </>
                   )}
                   {/* brief pkt 18: notatka głosowa → transkrypcja do podsumowania → oferta jak z notatki pisanej */}
                   {!liczySie && <CrmNagrajNotatke onRecorded={handleNagranie} busy={nagrywanieBusy} disabled={saving} />}
@@ -3084,7 +3108,7 @@ function LeadScreen({
                 {nowaOfertaMenu && (
                   <div className="crm-menu-lista" role="menu">
                     <button type="button" role="menuitem" className="crm-menu-item" onClick={() => { setNowaOfertaMenu(false); setNotatkaEdit(true) }}>Z notatki — system dobierze i policzy</button>
-                    <button type="button" role="menuitem" className="crm-menu-item" onClick={() => { setNowaOfertaMenu(false); setOficForm(true) }}>Z PDF — z konfiguracji producenta (z montażem albo bez)</button>
+                    <button type="button" role="menuitem" className="crm-menu-item" onClick={() => { setNowaOfertaMenu(false); setOficStart(null); setOficForm(true) }}>{nowyFlow ? 'Wybierz sposób: sklep, cennik / katalog albo PDF producenta' : 'Z PDF — z konfiguracji producenta (z montażem albo bez)'}</button>
                   </div>
                 )}
               </div>
