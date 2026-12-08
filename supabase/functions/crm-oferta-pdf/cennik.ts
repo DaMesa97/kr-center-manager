@@ -34,14 +34,15 @@ const SCHEMA_CENNIK = {
             },
           },
           brakuje: { type: 'string', description: 'Gdy wiersze puste: czego brakuje do jednoznacznego dopasowania (np. „okleina: TOP Decor czy PRO Line?”); inaczej pusty' },
+          w_cenie_lp: { type: 'integer', description: 'Gdy ta pozycja jest już wliczona w cenę wiersza innej pozycji (np. ościeżnica w komplecie Bastion: skrzydło + ościeżnica + próg) — lp tamtej pozycji, wiersze puste; inaczej 0' },
         },
-        required: ['lp', 'wiersze', 'brakuje'], additionalProperties: false,
+        required: ['lp', 'wiersze', 'brakuje', 'w_cenie_lp'], additionalProperties: false,
       },
     },
   },
   required: ['pozycje'], additionalProperties: false,
 } as const
-type OdpCennik = { pozycje: { lp: number; wiersze: { id: number; ilosc: number }[]; brakuje: string }[] }
+type OdpCennik = { pozycje: { lp: number; wiersze: { id: number; ilosc: number }[]; brakuje: string; w_cenie_lp?: number }[] }
 
 const etykieta = (w: WierszCennika): string =>
   w.kategoria === 'skrzydlo' ? [w.symbol, w.kolor || w.okleina].filter(Boolean).join(', ')
@@ -142,7 +143,8 @@ export async function wycenaZCennika(
     + '(4) osłonki na zawiasy liczone w sztukach: 1 komplet = 6 szt. (5 kpl = 30 szt.); '
     + '(5) pozycja może składać się z kilku wierszy (np. „zamek WC z podcięciem wentylacyjnym” przy skrzydle = dopłata za podcięcie z opcji, jeśli skrzydło jest osobną pozycją), ilość w jednostce wiersza; '
     + '(6) wiersz z „netto BRAK” (dopłata procentowa) — nie wybieraj, opisz w `brakuje`; '
-    + '(7) nie wymyślaj wierszy, których nie ma na liście; lp musi być z listy pozycji do wyceny.'
+    + '(7) nie wymyślaj wierszy, których nie ma na liście; lp musi być z listy pozycji do wyceny; '
+    + '(8) gdy cena wiersza obejmuje element, który w ofercie jest osobną pozycją (np. komplet skrzydło + ościeżnica, a rozpiska ma osobno „Ościeżnica regulowana”) — przy wyborze wiersza dla pozycji głównej uwzględnij dane z tej osobnej pozycji (typ ościeżnicy), a osobnej pozycji daj puste wiersze i w_cenie_lp = lp pozycji głównej; w pozostałych przypadkach w_cenie_lp = 0.'
     + regulyProducenta(zrodla)
   const user = `POZYCJE OFERTY DO WYCENY (bez ceny):\n${doWyceny.map((p) => `lp ${p.lp}: ${p.nazwa}${p.opis ? ` — ${p.opis}` : ''} | ilość ${p.ilosc} ${p.jm}`).join('\n')}`
     + `\n\nKONTEKST (konfiguracja, poprawka, notatka — np. grubość muru, kolor):\n${kontekst.slice(0, 6000) || '(brak)'}`
@@ -159,6 +161,15 @@ export async function wycenaZCennika(
   let wycenione = 0
   for (const p of pozycje) {
     const d = czyBezCeny(p) ? decyzje.get(p.lp) : undefined
+    // 08.12: pozycja wliczona w komplet innej (ościeżnica Bastion) — zostaje za 0 zł z dopiskiem „w cenie”, nie blokuje PDF
+    const glowna = d && !(d.wiersze ?? []).length && Number(d.w_cenie_lp) > 0 && Number(d.w_cenie_lp) !== p.lp
+      ? pozycje.find((x) => x.lp === Number(d.w_cenie_lp) && (decyzje.get(x.lp)?.wiersze ?? []).length) : undefined
+    if (glowna) {
+      wycenione++
+      out.push({ ...p, opis: [p.opis, `w cenie kompletu: ${glowna.nazwa}`].filter(Boolean).join('; '), netto_szt: 0, netto: 0 })
+      skad.push(p.lp)
+      continue
+    }
     const ok = (d?.wiersze ?? []).map((x) => ({ w: poId.get(Number(x.id)), ilosc: Number(x.ilosc) > 0 ? Number(x.ilosc) : p.ilosc })).filter((x) => x.w && x.w.netto != null && x.w.netto > 0) as { w: WierszCennika; ilosc: number }[]
     if (!d || !ok.length) {
       if (d?.brakuje?.trim()) uwagi.push(`Cennik ${prod}: „${p.nazwa}” — ${d.brakuje.trim()}`)

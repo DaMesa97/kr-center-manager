@@ -102,7 +102,7 @@ const ZRODLA = [
   {
     producent: 'KR Center', grupa: 'bastion', nazwa: 'Katalog Bastion 2026 (ed. 2, czerwiec)', edycja: '2026-06', wazny_od: '2026-06-01', aktywny: false,
     pliki: {
-      'kr-center/katalog-bastion-2026/drzwi-drewniane.csv': (r) => pozycja('drzwi_zewnetrzne', r, { symbol: `Bastion ${r.kolekcja}`, wariant: r.system }),
+      'kr-center/katalog-bastion-2026/drzwi-drewniane.csv': (r) => pozycja('drzwi_zewnetrzne', r, { symbol: `Bastion ${r.kolekcja}`, wariant: `${r.system} · ościeżnica ${r.oscieznica}` }),
       'kr-center/katalog-bastion-2026/titan.csv': (r) => pozycja('drzwi_zewnetrzne', r, { symbol: `Bastion Titan ${r.model}`, wariant: r.system }),
       'kr-center/katalog-bastion-2026/modele.csv': (r) => pozycja('model', r, { symbol: r.model, wariant: r.kolekcja }),
       'kr-center/katalog-bastion-2026/okucia.csv': (r) => pozycja('okucie', r, { symbol: r.pozycja, kolor: r.kolor, wariant: r.rozstaw, dostepnosc: r.dostepne_w_systemach }),
