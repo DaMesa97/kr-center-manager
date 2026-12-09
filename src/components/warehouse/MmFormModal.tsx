@@ -5,6 +5,7 @@ import type { MmFormState, MmItem, Warehouse, WarehouseComponent } from '../../t
 import SearchableSelect from '../SearchableSelect'
 import DataTable, { type DataTableColumn } from '../DataTable'
 import { componentOptionLabel } from '../../lib/magazynFormat'
+import { useInventoryLock } from '../../hooks/useInventoryLock'
 
 type MmFormModalProps = {
   open: boolean
@@ -36,6 +37,8 @@ function MmFormModal({
   saving,
 }: MmFormModalProps) {
   const { requestClose } = useUnsavedGuard(formData, onClose, { enabled: !saving, escape: open, resetKey: open })
+  // 09.12: spis z blokadą na źródłowym albo docelowym — ostrzeżenie od razu
+  const lockMessage = useInventoryLock(open ? [formData.warehouse_from_id, formData.warehouse_to_id] : [])
   const componentOptions = useMemo(
     () => components.map((c) => componentOptionLabel(c)),
     [components],
@@ -189,6 +192,7 @@ function MmFormModal({
                 ))}
               </select>
             </label>
+            {lockMessage && <div className="pz-warning-banner">⛔ {lockMessage}</div>}
             <label className="order-field-full">
               <span className="order-field-label-text">Numer dokumentu</span>
               <input

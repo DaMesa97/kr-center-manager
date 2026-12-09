@@ -5,6 +5,7 @@ import { appAlert, appConfirm } from '../../lib/appDialogs'
 import { isInventoryLockError } from '../../lib/inventory'
 import type { PurchaseOrder, PurchaseOrderItem, ToastVariant, Warehouse, WarehouseComponent } from '../../types'
 import DataTable from '../DataTable'
+import { useInventoryLock } from '../../hooks/useInventoryLock'
 
 // ilości ułamkowe (mb, m2) — zaokrąglenie do 0.001, żeby 5.5 − 2.4 nie dawało 3.0999999
 const round3 = (n: number) => Math.round(n * 1000) / 1000
@@ -53,6 +54,41 @@ export default function PurchaseOrderReceiveModal({
   const componentById = useMemo(() => new Map(components.map((c) => [c.id, c])), [components])
 
   const pendingItems = items.filter((i) => i.status_per_item === 'pending' || i.status_per_item === 'partial')
+
+  // 09.12: spis z blokadą na wybranym magazynie — ostrzeżenie od razu, nie po kliknięciu „Zatwierdź”
+  const lockMessage = useInventoryLock([open ? warehouseId : null])
+
+  // 09.12: najczęściej przyjeżdża dokładnie to, co zamówiono — jedno kliknięcie zamiast przepisywania
+  const fillAll = () => setReceivedQty(Object.fromEntries(pendingItems.map((it) => [it.id, leftOf(it)])))
+  const hasEntered = pendingItems.some((it) => Number(receivedQty[it.id] ?? 0) > 0)
+
+  const summary = pendingItems.reduce(
+    (acc, it) => {
+      const left = leftOf(it)
+      const entered = Number(receivedQty[it.id] ?? 0)
+      if (entered === 0) acc.none += 1
+      else if (entered === left) acc.full += 1
+      else if (entered < left) acc.partial += 1
+      else acc.over += 1
+      return acc
+    },
+    { full: 0, partial: 0, none: 0, over: 0 },
+  )
+
+  // tło / X / Anuluj: przy wpisanych ilościach pytamy, zamiast kasować robotę (jak w PZ / MM)
+  const requestClose = async () => {
+    if (saving) return
+    if (hasEntered) {
+      const ok = await appConfirm('Wpisane ilości przepadną.', {
+        title: 'Porzucić przyjęcie?',
+        confirmLabel: 'Porzuć',
+        cancelLabel: 'Wróć do przyjęcia',
+        tone: 'danger',
+      })
+      if (!ok) return
+    }
+    onClose()
+  }
 
   const handleSave = async () => {
     if (!purchaseOrder || saving) return
@@ -120,11 +156,11 @@ export default function PurchaseOrderReceiveModal({
   if (!open || !purchaseOrder) return null
 
   return createPortal(
-    <div className="modal-overlay" role="dialog" aria-modal="true" onClick={onClose}>
-      <div className="order-modal" onClick={(e) => e.stopPropagation()} style={{ width: '90vw', maxWidth: 1180, minWidth: 1100 }}>
+    <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => void requestClose()}>
+      <div className="order-modal" onClick={(e) => e.stopPropagation()} style={{ width: 'min(1180px, 96vw)' }}>
         <div className="order-modal-header">
           <h2>Przyjmij dostawę: {purchaseOrder.zd_number}</h2>
-          <button type="button" className="btn btn-icon btn-ghost" onClick={onClose}>
+          <button type="button" className="btn btn-icon btn-ghost" onClick={() => void requestClose()}>
             X
           </button>
         </div>
@@ -148,11 +184,26 @@ export default function PurchaseOrderReceiveModal({
             <span className="order-field-label-text">Numer dokumentu dostawy</span>
             <input value={referenceDoc} onChange={(e) => setReferenceDoc(e.target.value)} />
           </label>
+          {lockMessage && <div className="pz-warning-banner">⛔ {lockMessage}</div>}
           <label className="order-field-full">
             <span className="order-field-label-text">Notatki</span>
             <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </label>
         </div>
+
+        {pendingItems.length > 0 && (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '8px 0' }}>
+            <button type="button" className="btn btn-sm btn-success" onClick={fillAll} disabled={saving}>
+              Wpisz wszystko jak w zamówieniu
+            </button>
+            {hasEntered && (
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setReceivedQty({})} disabled={saving}>
+                Wyczyść ilości
+              </button>
+            )}
+            <span style={{ fontSize: '0.85rem', opacity: 0.75 }}>potem popraw tylko różnice</span>
+          </div>
+        )}
 
         <DataTable
           rows={pendingItems}
@@ -179,18 +230,28 @@ export default function PurchaseOrderReceiveModal({
             {
               key: 'delivery',
               label: 'Dostawa',
-              thStyle: { width: 100 },
+              thStyle: { width: 170 },
               render: (item) => (
-                <input
-                  type="number"
-                  min={0}
-                  step="any"
-                  className="extension-qty-input"
-                  value={receivedQty[item.id] ?? 0}
-                  onChange={(e) =>
-                    setReceivedQty((prev) => ({ ...prev, [item.id]: Math.max(0, Number(e.target.value) || 0) }))
-                  }
-                />
+                <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    className="extension-qty-input"
+                    value={receivedQty[item.id] ?? 0}
+                    onChange={(e) =>
+                      setReceivedQty((prev) => ({ ...prev, [item.id]: Math.max(0, Number(e.target.value) || 0) }))
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    title={`Wpisz ${leftOf(item)} (tyle zostało do przyjęcia)`}
+                    onClick={() => setReceivedQty((prev) => ({ ...prev, [item.id]: leftOf(item) }))}
+                  >
+                    = zostało
+                  </button>
+                </div>
               ),
             },
             {
@@ -212,11 +273,19 @@ export default function PurchaseOrderReceiveModal({
           ]}
         />
 
+        {pendingItems.length > 0 && (
+          <p style={{ margin: '8px 0 0', fontSize: '0.9rem' }}>
+            <strong>Podsumowanie:</strong> komplet {summary.full}, częściowe {summary.partial}, brak {summary.none}
+            {summary.over > 0 ? `, nadwyżka ${summary.over}` : ''}
+            {summary.none > 0 && summary.none < pendingItems.length ? ' — pozycje „brak” zostaną w ZD jako niedostarczone' : ''}
+          </p>
+        )}
+
         <div className="order-form-actions">
           <button type="button" className="btn btn-primary" onClick={() => void handleSave()} disabled={saving}>
             {saving ? 'Zapisywanie...' : 'Zatwierdź przyjęcie'}
           </button>
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
+          <button type="button" className="btn btn-secondary" onClick={() => void requestClose()}>
             Anuluj
           </button>
         </div>

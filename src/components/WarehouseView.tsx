@@ -120,6 +120,8 @@ type WarehouseViewProps = {
   /** po zmianie „na magazynie” (is_stocked) — odśwież komponenty */
   onComponentsChanged?: () => void | Promise<void>
   onShowPurchaseOrderDetails: (po: PurchaseOrder) => void
+  /** 09.12: „Przyjmij” w wierszu ZD */
+  onReceivePurchaseOrder?: (po: PurchaseOrder) => void
   pushToast: (msg: string, type: ToastVariant) => void
 }
 
@@ -196,6 +198,7 @@ function WarehouseView({
   currentUser,
   onComponentsChanged,
   onShowPurchaseOrderDetails,
+  onReceivePurchaseOrder,
   pushToast,
 }: WarehouseViewProps) {
   // PZ / MM wg permissions.ts (warehouse.movements) — magazynier też, nie tylko kierownik
@@ -381,6 +384,7 @@ function WarehouseView({
           isManager={isManager}
           currentUser={currentUser}
           onShowDetails={onShowPurchaseOrderDetails}
+          onReceive={canMovements ? onReceivePurchaseOrder : undefined}
           pushToast={pushToast}
           incoming={incomingStock}
           incomingLoading={incomingStockLoading}

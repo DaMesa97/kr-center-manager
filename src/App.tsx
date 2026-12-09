@@ -170,6 +170,7 @@ import SupplierFormModal from './components/config/SupplierFormModal'
 import ShoppingListModal from './components/warehouse/ShoppingListModal'
 import PurchaseOrderDetailsModal from './components/warehouse/PurchaseOrderDetailsModal'
 import PurchaseOrderReceiveModal from './components/warehouse/PurchaseOrderReceiveModal'
+import DeliveryStartModal from './components/warehouse/DeliveryStartModal'
 import ContractorModal from './components/ContractorModal'
 import ConfigOptionModal from './components/ConfigOptionModal'
 import UserModal from './components/UserModal'
@@ -594,6 +595,16 @@ function App() {
     setDeleteConfirm,
     setAlertsBadgeCount: (n) => setAlertsBadgeCountRef.current(n),
   })
+
+  // 09.12: jeden „Przyjmij dostawę” (Stany, Przyjęcia) — najpierw wybór: do ZD czy bez ZD
+  const [deliveryStart, setDeliveryStart] = useState<{ open: boolean; warehouseId?: number }>({ open: false })
+  const handleStartDelivery = useCallback(
+    (warehouseId?: number) => {
+      setDeliveryStart({ open: true, warehouseId })
+      void fetchPurchaseOrders()
+    },
+    [fetchPurchaseOrders],
+  )
 
   const {
     auditLog,
@@ -3766,6 +3777,26 @@ function App() {
           pushToast={pushToast}
         />
 
+        <DeliveryStartModal
+          open={deliveryStart.open}
+          loading={purchaseOrdersLoading}
+          warehouseId={deliveryStart.warehouseId}
+          purchaseOrders={purchaseOrders}
+          purchaseOrderItems={purchaseOrderItems}
+          suppliers={suppliers}
+          warehouses={warehouses}
+          components={warehouseComponents}
+          onReceiveZd={(po) => {
+            setDeliveryStart({ open: false })
+            openPoReceive(po)
+          }}
+          onWithoutZd={(whId) => {
+            setDeliveryStart({ open: false })
+            handleOpenPzForm(whId)
+          }}
+          onClose={() => setDeliveryStart({ open: false })}
+        />
+
         <PurchaseOrderReceiveModal
           open={poReceiveModal.open}
           purchaseOrder={poReceiveModal.po}
@@ -4282,9 +4313,9 @@ function App() {
             onRefreshMovements={fetchWarehouseMovements}
             pzGroups={pzGroups}
             pzGroupsLoading={pzGroupsLoading}
-            onPzCreate={handleOpenPzForm}
+            onPzCreate={() => handleStartDelivery()}
             onPzPreview={handlePzPreview}
-            onAddPzFromStock={handleOpenPzForm}
+            onAddPzFromStock={handleStartDelivery}
             mmGroups={mmGroups}
             mmGroupsLoading={mmGroupsLoading}
             onMmCreate={handleOpenMmForm}
@@ -4305,6 +4336,7 @@ function App() {
             companySettings={companySettings}
             currentUser={currentUser}
             onShowPurchaseOrderDetails={openPoDetails}
+            onReceivePurchaseOrder={openPoReceive}
             pushToast={pushToast}
           />
         ) : (

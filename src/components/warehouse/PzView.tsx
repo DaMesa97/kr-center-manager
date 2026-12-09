@@ -87,7 +87,7 @@ function PzView({ pzGroups, loading, isManager, warehouses, onCreate, onPreview 
       <div className="movements-view-filters" style={{ alignItems: 'center' }}>
         {isManager ? (
           <button type="button" className="btn btn-success" onClick={onCreate}>
-            Nowe przyjęcie
+            Przyjmij dostawę
           </button>
         ) : null}
         <label className="movements-view-filter">

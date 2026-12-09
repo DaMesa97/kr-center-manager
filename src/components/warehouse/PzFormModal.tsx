@@ -6,6 +6,7 @@ import SearchableSelect from '../SearchableSelect'
 import DataTable from '../DataTable'
 import { isInternalWarehouseCode } from '../../utils'
 import { componentOptionLabel } from '../../lib/magazynFormat'
+import { useInventoryLock } from '../../hooks/useInventoryLock'
 
 type PzFormModalProps = {
   open: boolean
@@ -53,6 +54,8 @@ function PzFormModal({
   const [componentCategoryFilter, setComponentCategoryFilter] = useState<(typeof COMPONENT_FILTERS)[number]['key']>('all')
   const [supplierFilter, setSupplierFilter] = useState<number | 'all' | 'none'>('all')
   const { requestClose } = useUnsavedGuard(formData, onClose, { enabled: !saving, escape: open, resetKey: open })
+  // 09.12: spis z blokadą — ostrzeżenie przy wyborze magazynu, nie po zapisie
+  const lockMessage = useInventoryLock([open ? formData.warehouse_id : null])
 
   useEffect(() => {
     if (open) {
@@ -237,6 +240,7 @@ function PzFormModal({
                 ))}
               </select>
             </label>
+            {lockMessage && <div className="pz-warning-banner">⛔ {lockMessage}</div>}
             {warehouseWarning && (
               <div className={`pz-warning-banner ${warehouseWarning.kind === 'info' ? 'pz-warning-banner--info' : ''}`}>
                 <span>{warehouseWarning.message}</span>
@@ -446,7 +450,7 @@ function PzFormModal({
               }}
             >
               ⚠️ Te komponenty mają otwarte zamówienia do dostawcy (ZD): {clashes.join(', ')}. Jeśli ta
-              dostawa pochodzi z ZD, przyjmij ją przez <b>Zamawianie → szczegóły ZD → Przyjmij dostawę</b> —
+              dostawa pochodzi z ZD, zamknij to okno i przyjmij ją przez <b>Przyjmij dostawę → Przyjmij z tego ZD</b> (albo „Przyjmij” na liście ZD) —
               ręczne PZ nie zamknie pozycji ZD i towar będzie liczony podwójnie (na półce i „w drodze").
             </div>
           )

@@ -27,13 +27,30 @@ type Props = {
   isManager: boolean
   currentUser: CurrentUser | null
   onShowDetails: (po: PurchaseOrder) => void
+  /** 09.12: „Przyjmij” w wierszu ZD wysłanego / częściowego (magazynier i kierownik) */
+  onReceive?: (po: PurchaseOrder) => void
   pushToast: (msg: string, type: ToastVariant) => void
   incoming?: IncomingStockRow[]
   incomingLoading?: boolean
   onRefreshIncoming?: () => void
 }
 
-type StatusFilter = 'all' | PurchaseOrder['status']
+// 'todo' = do przyjęcia (wysłane + częściowe) — domyślny, zapamiętany na tym komputerze
+type StatusFilter = 'all' | 'todo' | PurchaseOrder['status']
+const STATUS_FILTER_KEY = 'zd.statusFilter'
+const readStatusFilter = (): StatusFilter => {
+  try {
+    const v = localStorage.getItem(STATUS_FILTER_KEY)
+    if (v && ['all', 'todo', 'draft', 'sent', 'partial', 'completed', 'cancelled'].includes(v)) return v as StatusFilter
+  } catch {
+    /* brak localStorage */
+  }
+  return 'todo'
+}
+const todayIso = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 export default function PurchaseOrdersView({
   purchaseOrders,
@@ -44,6 +61,7 @@ export default function PurchaseOrdersView({
   companySettings,
   warehouses,
   onShowDetails,
+  onReceive,
   pushToast,
   incoming = [],
   incomingLoading = false,
@@ -51,8 +69,17 @@ export default function PurchaseOrdersView({
 }: Props) {
   // dwa spojrzenia na dostawy: per dokument ZD i zagregowane per komponent
   const [viewMode, setViewMode] = useState<'lista' | 'w_drodze'>('lista')
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+  const [statusFilter, setStatusFilterState] = useState<StatusFilter>(readStatusFilter)
+  const setStatusFilter = (v: StatusFilter) => {
+    setStatusFilterState(v)
+    try {
+      localStorage.setItem(STATUS_FILTER_KEY, v)
+    } catch {
+      /* brak localStorage */
+    }
+  }
   const [supplierFilter, setSupplierFilter] = useState<number | 'all'>('all')
+  const [search, setSearch] = useState('')
 
   const supplierById = useMemo(() => new Map(suppliers.map((s) => [s.id, s])), [suppliers])
   const componentById = useMemo(() => new Map(components.map((c) => [c.id, c])), [components])
@@ -67,6 +94,7 @@ export default function PurchaseOrdersView({
   const counts = useMemo(() => {
     return {
       all: purchaseOrders.length,
+      todo: purchaseOrders.filter((p) => p.status === 'sent' || p.status === 'partial').length,
       draft: purchaseOrders.filter((p) => p.status === 'draft').length,
       sent: purchaseOrders.filter((p) => p.status === 'sent').length,
       partial: purchaseOrders.filter((p) => p.status === 'partial').length,
@@ -75,15 +103,31 @@ export default function PurchaseOrdersView({
     }
   }, [purchaseOrders])
 
-  const filtered = useMemo(
-    () =>
-      purchaseOrders.filter((po) => {
-        if (statusFilter !== 'all' && po.status !== statusFilter) return false
-        if (supplierFilter !== 'all' && po.supplier_id !== supplierFilter) return false
-        return true
-      }),
-    [purchaseOrders, statusFilter, supplierFilter],
-  )
+  // szukajka: nr ZD, dostawca, kod / nazwa komponentu z pozycji
+  const searchTextByPo = useMemo(() => {
+    const map = new Map<number, string>()
+    for (const item of purchaseOrderItems) {
+      const c = componentById.get(item.component_id)
+      const t = `${c?.code ?? ''} ${c?.name ?? ''}`
+      map.set(item.purchase_order_id, `${map.get(item.purchase_order_id) ?? ''} ${t}`)
+    }
+    return map
+  }, [purchaseOrderItems, componentById])
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return purchaseOrders.filter((po) => {
+      if (statusFilter === 'todo') {
+        if (po.status !== 'sent' && po.status !== 'partial') return false
+      } else if (statusFilter !== 'all' && po.status !== statusFilter) return false
+      if (supplierFilter !== 'all' && po.supplier_id !== supplierFilter) return false
+      if (q) {
+        const hay = `${po.zd_number} ${supplierById.get(po.supplier_id)?.name ?? ''} ${searchTextByPo.get(po.id) ?? ''}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [purchaseOrders, statusFilter, supplierFilter, search, supplierById, searchTextByPo])
 
   const handlePdf = async (po: PurchaseOrder) => {
     const supplier = supplierById.get(po.supplier_id)
@@ -171,7 +215,19 @@ export default function PurchaseOrdersView({
       label: 'Dostawa',
       thStyle: { width: 120 },
       sortValue: (po) => po.expected_delivery_date,
-      render: (po) => po.expected_delivery_date ?? '—',
+      render: (po) => {
+        const late =
+          !!po.expected_delivery_date &&
+          (po.status === 'sent' || po.status === 'partial') &&
+          po.expected_delivery_date < todayIso()
+        return late ? (
+          <span style={{ color: '#b3261e', fontWeight: 600 }} title="Termin dostawy minął">
+            {po.expected_delivery_date}
+          </span>
+        ) : (
+          (po.expected_delivery_date ?? '—')
+        )
+      },
     },
     {
       key: 'items',
@@ -192,9 +248,14 @@ export default function PurchaseOrdersView({
     {
       key: 'actions',
       label: 'Akcje',
-      thStyle: { width: 140 },
+      thStyle: { width: 210 },
       render: (po) => (
         <div className="contractor-actions">
+          {onReceive && (po.status === 'sent' || po.status === 'partial') && (
+            <button type="button" className="btn btn-sm btn-success" onClick={() => onReceive(po)} title="Przyjmij dostawę do tego ZD">
+              Przyjmij
+            </button>
+          )}
           <button type="button" className="btn btn-sm btn-primary" onClick={() => onShowDetails(po)}>
             Szczegóły
           </button>
@@ -243,6 +304,14 @@ export default function PurchaseOrdersView({
       ) : (
       <>
       <div className="alerts-filter-pills">
+        <button
+          type="button"
+          className={`alerts-filter-pill ${statusFilter === 'todo' ? 'alerts-filter-pill--active' : ''}`}
+          onClick={() => setStatusFilter('todo')}
+          title="Wysłane i częściowo przyjęte — czekają na dostawę"
+        >
+          Do przyjęcia <span className="alerts-filter-pill-count">{counts.todo}</span>
+        </button>
         <button type="button" className={`alerts-filter-pill ${statusFilter === 'all' ? 'alerts-filter-pill--active' : ''}`} onClick={() => setStatusFilter('all')}>
           Wszystkie <span className="alerts-filter-pill-count">{counts.all}</span>
         </button>
@@ -259,6 +328,14 @@ export default function PurchaseOrdersView({
       </div>
 
       <div className="orders-filters" style={{ marginTop: 8 }}>
+        <input
+          type="search"
+          className="search-input"
+          style={{ minWidth: 280 }}
+          placeholder="Szukaj: nr ZD, dostawca, komponent…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
         <select
           className="day-filter"
           value={supplierFilter}
@@ -281,7 +358,13 @@ export default function PurchaseOrdersView({
         rowKey={(po) => po.id}
         columns={columns}
         zrodlo="magazyn.zd"
-        emptyText="Brak zamówień. Pierwsze zamówienia pojawią się po wygenerowaniu z listy zakupowej w sekcji Zamawianie."
+        emptyText={
+          purchaseOrders.length === 0
+            ? 'Brak zamówień. Pierwsze zamówienia pojawią się po wygenerowaniu z listy zakupowej w sekcji Zamawianie.'
+            : search.trim() || statusFilter !== 'all' || supplierFilter !== 'all'
+              ? 'Nic nie pasuje do filtrów — zmień status („Wszystkie”) albo wyczyść szukajkę.'
+              : 'Brak zamówień.'
+        }
       />
       </>
       )}
