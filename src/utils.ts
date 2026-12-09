@@ -214,6 +214,7 @@ function baseTabsForUser(
     out.push('Etykiety')
     if (isAdminRole(role)) out.push('Konfiguracja', 'Użytkownicy', 'Integracje')
     else if (can(role, 'users.manageProduction')) out.push('Użytkownicy') // kierownik działu: konta swoich pracowników
+    else if (can(role, 'users.assignStages')) out.push('Użytkownicy') // 09.12: kierownik produkcji — tylko etapy pracowników
     out.push('Zgłoszenia', 'Pomoc')
     return out
   }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { tabsForUserDepartment } from '../utils'
+import { can, canManageUsers } from '../lib/permissions'
 
 // Widoczność zakładek per rola — zgodnie z Pomocą (sekcja Role) i permissions.ts.
 
@@ -27,9 +28,13 @@ describe('tabsForUserDepartment — nowe role', () => {
     for (const t of ['Pulpit', 'STA', 'Wysyłka', 'Statystyki', 'Archiwum', 'Stany', 'Zamawianie']) {
       expect(tabs).toContain(t)
     }
-    for (const t of ['Użytkownicy', 'Konfiguracja', 'Integracje', 'Kontrahenci']) {
+    for (const t of ['Konfiguracja', 'Integracje', 'Kontrahenci']) {
       expect(tabs).not.toContain(t)
     }
+    // 09.12 (decyzja Tymka): Użytkownicy tylko do przypisywania etapów pracownikom (bez kont i haseł)
+    expect(tabs).toContain('Użytkownicy')
+    expect(canManageUsers('kierownik_produkcji')).toBe(false)
+    expect(can('kierownik_produkcji', 'users.assignStages')).toBe(true)
   })
 
   it('kierownik działu — tylko przypisane kategorie zleceń', () => {

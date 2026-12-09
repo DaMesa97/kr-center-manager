@@ -3209,6 +3209,7 @@ function App() {
           isCompaniesTab={isCompaniesTab}
           isConfigTab={isConfigTab}
           isUsersTab={isUsersTab}
+          usersStagesOnly={!canManageUsers(currentUser?.role)}
           isWarehouseTab={isWarehouseTab}
           isStatsTab={isStatsTab}
           isReviewTab={isReviewTab}
@@ -3730,7 +3731,7 @@ function App() {
             onToggleLeadTimeRuleActive={handleToggleLeadTimeRuleActive}
             pushToast={pushToast}
           />
-        ) : isUsersTab && canManageUsers(currentUser?.role) ? (
+        ) : isUsersTab && (canManageUsers(currentUser?.role) || can(currentUser?.role, 'users.assignStages')) ? (
           <UsersView
             profilesLoading={profilesLoading}
             profiles={profilesList}
@@ -3744,6 +3745,7 @@ function App() {
             getDepartmentLabel={profileDepartmentLabel}
             canDelete={isAdminRole(currentUser?.role) || currentUser?.role === 'manager'}
             scopedCategories={usersScopeFor(currentUser?.role, currentUser?.categories)}
+            stagesOnly={!canManageUsers(currentUser?.role)}
             isSuperadmin={isSuperadminRole(currentUser?.role)}
             pushToast={pushToast}
             onCrmAccessChanged={() => void refreshCrmAccess()}

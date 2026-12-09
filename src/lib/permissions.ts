@@ -53,6 +53,7 @@ export type Permission =
   | 'labels.manageTemplates' // D59: szablony etykiet / dokumentów druku — tylko admin (i stary manager)
   | 'admin.panel'          // użytkownicy / konfiguracja / kontrahenci / klucze API
   | 'users.manageProduction' // zakłada/edytuje konta pracowników produkcji w swoich kategoriach, resetuje hasła
+  | 'users.assignStages'     // 09.12 (decyzja Tymka): przypisuje pracownikom etapy produkcji (Użytkownicy → „Etapy produkcji”), bez kont i haseł
   | 'categories.scoped'    // widzi/działa tylko w przypisanych kategoriach (nie wszystkich)
 
 const R = ROLES
@@ -91,6 +92,7 @@ const ROLE_PERMISSIONS: Record<string, Permission[]> = {
     'comments.write', 'shipping.view', 'shipping.routes', 'shipping.invoice', 'prices.view',
     'warehouse.movements', 'warehouse.manage', 'warehouse.ordering',
     'review.handle', 'stats.view', 'audit.view', 'labels.print',
+    'users.assignStages', // 09.12 (sesje ról): KP przypisuje ludziom etapy (baza: worker_stages_insert/delete_manager)
   ],
   [R.KIER_FIRMOWY]: [
     'orders.view', 'orders.create', 'orders.edit', 'orders.release', 'stages.markAny',

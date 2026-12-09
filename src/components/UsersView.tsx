@@ -16,7 +16,7 @@ const ROLE_LEGEND: Array<{ role: string; opis: string }> = [
   { role: 'obsluga_klienta', opis: 'Podgląd wszystkich zleceń + komentarze + druk etykiet. Bez edycji.' },
   { role: 'kierownik_dzialu', opis: 'Pełny kierownik (tworzenie/edycja/wydawanie zleceń, etapy, magazyn, weryfikacja, statystyki) — ale TYLKO w przypisanych kategoriach. Np. brygadzista STA. Sam zakłada konta pracowników produkcji w swoich kategoriach, edytuje je, przypisuje etapy i resetuje hasła (nie usuwa kont, nie zmienia ról).' },
   { role: 'kierownik_magazynu', opis: 'Pełna firma, wszystkie kategorie — bez oznaczania „gotowe do fakturowania".' },
-  { role: 'kierownik_produkcji', opis: 'Pełna firma, wszystkie kategorie, wszystko poza panelem administracyjnym.' },
+  { role: 'kierownik_produkcji', opis: 'Pełna firma, wszystkie kategorie, wszystko poza panelem administracyjnym. W Użytkownikach przypisuje pracownikom etapy produkcji (konta i hasła — kierownik działu lub admin).' },
   { role: 'admin', opis: 'Wszystko + grupa Ustawienia (Konfiguracja, Kontrahenci, Użytkownicy, Integracje). Ceny widzą tylko kierownicy i admin.' },
   // rola 'superadmin' celowo poza legendą (Tymek 14.11: ma nie rzucać się w oczy)
 ]
@@ -37,6 +37,8 @@ type UsersViewProps = {
   canDelete: boolean
   /** null = admin (wszyscy); tablica = kierownik działu widzi tylko pracowników produkcji z tych kategorii */
   scopedCategories: string[] | null
+  /** 09.12: kierownik produkcji — widzi pracowników produkcji (wszystkie kategorie) i tylko „Etapy produkcji” */
+  stagesOnly?: boolean
   /** superadmin: sekcja „Dostęp do CRM Po Drzwi” i przyciski przy kontach innych superadminów */
   isSuperadmin?: boolean
   pushToast?: (message: string, variant: ToastVariant) => void
@@ -57,6 +59,7 @@ export default function UsersView({
   getDepartmentLabel,
   canDelete,
   scopedCategories,
+  stagesOnly = false,
   isSuperadmin = false,
   pushToast,
   onCrmAccessChanged,
@@ -65,6 +68,10 @@ export default function UsersView({
   // (pracownik produkcji, wszystkie kategorie w jego kategoriach) — inaczej
   // klikałby w przyciski, które kończą się błędem uprawnień.
   const visibleProfiles = useMemo(() => {
+    // 09.12: kierownik produkcji — osoby, którym przypisuje się etapy (jak przycisk „Etapy produkcji”)
+    if (stagesOnly) {
+      return profiles.filter((p) => p.role === 'pracownik_produkcji' || p.role === 'worker' || p.role === 'kierownik_dzialu')
+    }
     if (scopedCategories == null) return profiles
     return profiles.filter(
       (p) =>
@@ -72,7 +79,7 @@ export default function UsersView({
         (p.categories ?? []).length > 0 &&
         (p.categories ?? []).every((c) => scopedCategories.includes(c)),
     )
-  }, [profiles, scopedCategories])
+  }, [profiles, scopedCategories, stagesOnly])
 
   // Testy 27.11 (runda 3): status kont z manage-users (list_status) — kto jest
   // zablokowany (ban w auth) i którymi kontami zarządza tylko superadmin
@@ -82,9 +89,9 @@ export default function UsersView({
     setStatus(await fetchAccountStatus())
   }, [])
   useEffect(() => {
-    if (profilesLoading) return
+    if (profilesLoading || stagesOnly) return // manage-users odpowiada 403 kierownikowi produkcji
     void loadStatus()
-  }, [profiles, profilesLoading, loadStatus])
+  }, [profiles, profilesLoading, loadStatus, stagesOnly])
 
   const runDeactivate = useCallback(
     async (row: DbProfileRow, deactivate: boolean) => {
@@ -141,6 +148,15 @@ export default function UsersView({
                 <span className="user-modal-hint" title={`Hasło, rolę, dezaktywację i usunięcie (${what}) obsługuje tylko superadministrator`}>
                   {what}
                 </span>
+              </div>
+            )
+          }
+          if (stagesOnly) {
+            return (
+              <div className="contractor-actions">
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => onManageWorkerStages(row)}>
+                  Etapy produkcji
+                </button>
               </div>
             )
           }
@@ -249,7 +265,7 @@ export default function UsersView({
         },
       },
     ]
-  }, [currentUserId, canDelete, isSuperadmin, status, runDeactivate, onEditUser, onDeleteUser, onResetPassword, onManageWorkerStages, getRoleLabel, getDepartmentLabel, pushToast])
+  }, [currentUserId, canDelete, isSuperadmin, status, runDeactivate, onEditUser, onDeleteUser, onResetPassword, onManageWorkerStages, stagesOnly, getRoleLabel, getDepartmentLabel, pushToast])
 
   const [legendOpen, setLegendOpen] = useState(false)
 
@@ -271,7 +287,13 @@ export default function UsersView({
         )}
       </div>
 
-      {scopedCategories != null && (
+      {stagesOnly && (
+        <p className="user-modal-hint users-scope-hint">
+          Jako kierownik produkcji przypisujesz pracownikom <b>etapy na stanowisku</b> (przycisk „Etapy produkcji”).
+          Konta i hasła zakłada kierownik działu albo administrator.
+        </p>
+      )}
+      {!stagesOnly && scopedCategories != null && (
         <p className="user-modal-hint users-scope-hint">
           Jako kierownik działu widzisz i zakładasz tylko konta <b>pracowników produkcji</b> w kategoriach:{' '}
           <b>{scopedCategories.length > 0 ? scopedCategories.join(', ') : '(brak przypisanych kategorii — poproś administratora)'}</b>.

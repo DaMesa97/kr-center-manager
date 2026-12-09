@@ -197,6 +197,8 @@ type AppHeaderProps = {
   isCompaniesTab: boolean
   isConfigTab: boolean
   isUsersTab: boolean
+  /** 09.12: Użytkownicy tylko do przypisywania etapów (kierownik produkcji) — bez „Dodaj użytkownika” */
+  usersStagesOnly?: boolean
   isWarehouseTab: boolean
   isStatsTab: boolean
   isReviewTab: boolean
@@ -229,6 +231,7 @@ export default function AppHeader({
   isCompaniesTab,
   isConfigTab,
   isUsersTab,
+  usersStagesOnly = false,
   isWarehouseTab,
   isStatsTab,
   isReviewTab,
@@ -283,6 +286,7 @@ export default function AppHeader({
     isMyStationTab ||
     isShippingTab ||
     isApiKeysTab ||
+    (isUsersTab && usersStagesOnly) ||
     activeTab === 'Pulpit' ||
     activeTab === 'ZKP' ||
     activeTab === 'CRM'
