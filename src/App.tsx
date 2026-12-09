@@ -3445,6 +3445,9 @@ function App() {
             openGlassList()
             return
           }
+          // Po „Szkło” (STA/Disting › Naświetla) klik w tę samą kategorię nie zmienia activeTab,
+          // więc efekt resetu podzakładki się nie odpali — wracamy do zamówień ręcznie.
+          if (tab === activeTab && activeSubTab === 'Naświetla') setActiveSubTab('Zamówienia')
           setActiveTab(tab as (typeof TABS)[number])
         }}
         reviewCount={ordersNeedingReview.length + erpErrors.length + excelSync.openCount}

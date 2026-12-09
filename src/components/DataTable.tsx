@@ -370,7 +370,15 @@ export default function DataTable<T>({
         className={rowClassName?.(row, i)}
         style={{ ...rowStyle?.(row, i), ...(onRowClick ? { cursor: 'pointer' } : null) }}
         title={rowTitle?.(row, i)}
-        onClick={onRowClick ? (e) => onRowClick(row, e) : undefined}
+        onClick={
+          onRowClick
+            ? (e) => {
+                // Zaznaczanie tekstu (kopiowanie numeru, klienta) nie otwiera okna zlecenia.
+                if (e.detail > 1 || (window.getSelection()?.toString() ?? '').trim()) return
+                onRowClick(row, e)
+              }
+            : undefined
+        }
       >
         {visible.map(({ col: c, subs }) => {
           const tdCls = typeof c.tdClassName === 'function' ? c.tdClassName(row) : c.tdClassName
