@@ -27,8 +27,9 @@ export function mmReservationPrompt(rows: MmReservationPreview[], nameOf: (compo
   return (
     `Część przesuwanego towaru jest zarezerwowana pod zlecenia na magazynie źródłowym — po przesunięciu zabrakłoby go tam:\n` +
     `${lines.join('\n')}\n\n` +
-    `Przenieść też rezerwacje ${orders} ${orders === 1 ? 'zlecenia' : 'zleceń'} na magazyn docelowy? ` +
-    `(„Anuluj” = przesunięcie bez rezerwacji, jak dotąd — zostaną na magazynie źródłowym.)`
+    `Przenieść też rezerwacje ${orders} ${orders === 1 ? 'zlecenia' : 'zleceń'} na magazyn docelowy?
+` +
+    `„Przesuń bez rezerwacji” = rezerwacje zostaną na magazynie źródłowym. „Przerwij” = nic nie zapisuję.`
   )
 }
 

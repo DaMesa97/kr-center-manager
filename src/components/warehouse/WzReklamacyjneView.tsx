@@ -109,7 +109,7 @@ export default function WzReklamacyjneView({ warehouses, components, canEdit, pu
 
   const anuluj = async (w: Wzr) => {
     // 27.11 (testy agentów): window.prompt nie działa w aplikacji na komputerze (Electron) — „Anuluj” nic nie robiło
-    const powod = await appPrompt(`Anulować ${w.numer}? Towar wróci na ${whName(w.warehouse_id)}.\nPowód (opcjonalnie):`, { title: 'Anulować WZ reklamacyjny?', confirmLabel: 'Anuluj WZ' })
+    const powod = await appPrompt(`Anulować ${w.numer}? Towar wróci na ${whName(w.warehouse_id)}.\nPowód (opcjonalnie):`, { title: 'Anulować WZ reklamacyjny?', confirmLabel: 'Tak, anuluj WZ', cancelLabel: 'Nie, zostaw' })
     if (powod === null) return
     const { error } = await supabase.rpc('cancel_wz_reklamacyjny', { p_id: w.id, p_powod: powod || null })
     if (error) {

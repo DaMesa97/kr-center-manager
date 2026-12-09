@@ -17,10 +17,12 @@ type ConfirmRequest = {
   confirmLabel?: string
   /** 09.12: własny napis zamiast „Anuluj” — gdy „Anuluj” myli się z treścią (np. anulowanie umowy) */
   cancelLabel?: string
+  /** trzeci przycisk (appChoice) */
+  altLabel?: string
   tone: 'danger' | 'success'
   /** klucz okna — kolejne potwierdzenie otwarte zaraz po poprzednim montuje się od nowa (fokus) */
   seq: number
-  resolve: (ok: boolean) => void
+  resolve: (result: 'ok' | 'alt' | 'cancel') => void
 }
 
 type AlertRequest = {
@@ -32,6 +34,7 @@ type PromptRequest = {
   message: string
   title?: string
   confirmLabel?: string
+  cancelLabel?: string
   inputType?: 'text' | 'password'
   resolve: (value: string | null) => void
 }
@@ -60,7 +63,28 @@ export function appConfirm(
       cancelLabel: opts?.cancelLabel,
       tone: opts?.tone ?? inferConfirmTone(message, opts?.title, opts?.confirmLabel),
       seq: ++confirmSeq,
-      resolve,
+      resolve: (r) => resolve(r === 'ok'),
+    }
+    notify?.()
+  })
+}
+
+/** 09.12 (sesje ról, magazyn): wybór z TRZECH jasno nazwanych przycisków — gdy „Anuluj” nie znaczy „przerwij”.
+ *  'ok' = confirmLabel, 'alt' = altLabel, null = cancelLabel / Esc / klik obok (zawsze PRZERWIJ). */
+export function appChoice(
+  message: string,
+  opts: { title?: string; confirmLabel: string; altLabel: string; cancelLabel: string; tone?: 'danger' | 'success' },
+): Promise<'ok' | 'alt' | null> {
+  return new Promise((resolve) => {
+    state.confirm = {
+      message,
+      title: opts.title,
+      confirmLabel: opts.confirmLabel,
+      cancelLabel: opts.cancelLabel,
+      altLabel: opts.altLabel,
+      tone: opts.tone ?? 'success',
+      seq: ++confirmSeq,
+      resolve: (r) => resolve(r === 'cancel' ? null : r),
     }
     notify?.()
   })
@@ -78,13 +102,14 @@ export function appAlert(message: string): Promise<void> {
 /** Pytanie o wartość tekstową — zamiennik window.prompt (null = anulowano). */
 export function appPrompt(
   message: string,
-  opts?: { title?: string; confirmLabel?: string; inputType?: 'text' | 'password' },
+  opts?: { title?: string; confirmLabel?: string; cancelLabel?: string; inputType?: 'text' | 'password' },
 ): Promise<string | null> {
   return new Promise((resolve) => {
     state.prompt = {
       message,
       title: opts?.title,
       confirmLabel: opts?.confirmLabel,
+      cancelLabel: opts?.cancelLabel,
       inputType: opts?.inputType ?? 'text',
       resolve,
     }
@@ -122,7 +147,7 @@ function PromptDialog({ req, onClose }: { req: PromptRequest; onClose: () => voi
         />
         <div className="confirm-dialog-actions">
           <button type="button" className="btn btn-secondary" onClick={() => finish(null)}>
-            Anuluj
+            {req.cancelLabel ?? 'Anuluj'}
           </button>
           <button type="button" className="btn btn-primary" onClick={() => finish(value)}>
             {req.confirmLabel ?? 'OK'}
@@ -182,15 +207,25 @@ export function AppDialogHost() {
           confirmLabel={confirmReq.confirmLabel ?? 'Tak'}
           cancelLabel={confirmReq.cancelLabel ?? 'Anuluj'}
           tone={confirmReq.tone}
+          altLabel={confirmReq.altLabel}
+          onAlt={
+            confirmReq.altLabel
+              ? () => {
+                  state.confirm = null
+                  setTick((t) => t + 1)
+                  confirmReq.resolve('alt')
+                }
+              : undefined
+          }
           onConfirm={() => {
             state.confirm = null
             setTick((t) => t + 1)
-            confirmReq.resolve(true)
+            confirmReq.resolve('ok')
           }}
           onCancel={() => {
             state.confirm = null
             setTick((t) => t + 1)
-            confirmReq.resolve(false)
+            confirmReq.resolve('cancel')
           }}
         />
       )}

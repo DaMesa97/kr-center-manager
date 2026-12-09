@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
-import { appAlert, appConfirm } from '../lib/appDialogs'
+import { appAlert, appChoice, appConfirm } from '../lib/appDialogs'
 import { isInventoryLockError } from '../lib/inventory'
 import { rebuildSummary } from '../lib/recipeRebuild'
 import { mmReservationPrompt, movedReservationsBy, parseMmReservationPreview } from '../lib/mmReservations'
@@ -1755,10 +1755,13 @@ export function useWarehouse({
     const rezRows = rezErr ? [] : parseMmReservationPreview(rezData)
     if (rezErr && rezErr.code !== 'PGRST202') console.error('podglad_rezerwacji_mm', rezErr)
     if (rezRows.length > 0) {
-      moveReservations = await appConfirm(
+      // 09.12 (sesje ról, magazyn): „Anuluj” NIE przerywało — zapisywało MM bez rezerwacji. Teraz trzy przyciski.
+      const wybor = await appChoice(
         mmReservationPrompt(rezRows, (id) => warehouseComponents.find((c) => c.id === id)?.name ?? `#${id}`),
-        { title: 'Rezerwacje przy przesunięciu', confirmLabel: 'Przenieś z rezerwacjami' },
+        { title: 'Rezerwacje przy przesunięciu', confirmLabel: 'Przesuń z rezerwacjami', altLabel: 'Przesuń bez rezerwacji', cancelLabel: 'Przerwij' },
       )
+      if (wybor === null) return
+      moveReservations = wybor === 'ok'
       if (moveReservations) movedBy = movedReservationsBy(rezRows)
     }
 

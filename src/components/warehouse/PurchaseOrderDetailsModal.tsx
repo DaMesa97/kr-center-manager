@@ -239,7 +239,7 @@ export default function PurchaseOrderDetailsModal({
 
   const cancelOrder = async () => {
     if (!purchaseOrder) return
-    if (!(await appConfirm('Anulować zamówienie?'))) return
+    if (!(await appConfirm(`Anulować zamówienie do dostawcy${purchaseOrder.zd_number ? ` ${purchaseOrder.zd_number}` : ''}?`, { title: 'Anulowanie zamówienia', confirmLabel: 'Tak, anuluj zamówienie', cancelLabel: 'Nie, zostaw', tone: 'danger' }))) return
     const { error } = await supabase.rpc('cancel_purchase_order', { p_po_id: purchaseOrder.id })
     if (error) {
       pushToast(`Błąd: ${error.message}`, 'error')
