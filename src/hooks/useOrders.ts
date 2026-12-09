@@ -2670,7 +2670,9 @@ export function useOrders({
       const problem = reason && reason.trim()
         ? { reason: reason.trim(), at: new Date().toISOString(), by: (currentUser?.initials ?? '').trim() || (currentUser?.full_name ?? '') }
         : null
-      const { data: zBazy, error } = await supabase.rpc('merge_order_extra_fields', { p_order_id: id, p_patch: { problem } })
+      // 09.12: set_station_problem (security definer) — hala nie ma prawa UPDATE na orders,
+      // więc merge_order_extra_fields kończył się błędem uprawnień; funkcja zmienia tylko klucz problem
+      const { data: zBazy, error } = await supabase.rpc('set_station_problem', { p_target: 'order', p_id: id, p_problem: problem })
       if (error) {
         pushToast(`Nie zapisano flagi problemu: ${error.message}`, 'error')
         return

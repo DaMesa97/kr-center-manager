@@ -10,7 +10,7 @@ import { aluDoneSeen, aluMarkErrorText, appPinPrompt, rpcMarkAluStageSigned, rpc
 import { ALU_CATEGORY } from '../constants'
 import { releaseErrorText, releaseFailureMessage } from '../lib/stockReleaseFailure'
 import { reportStockReleaseFailure } from '../lib/stockReleaseFailureRpc'
-import { parseProductionStages } from '../utils'
+import { extraFieldsPoZapisie, parseProductionStages } from '../utils'
 import type { AluPosition, AluPositionStages, Complaint, CurrentUser, Order, Profile, WorkerStage } from '../types'
 import type { ToastVariant } from '../types'
 import {
@@ -327,6 +327,44 @@ export function useMyStation({ pushToast, currentUser }: UseMyStationParams) {
     [pushToast, currentUser?.initials],
   )
 
+  // 09.12 (sesje ról): „⚠ Problem” z Mojego stanowiska. Przy zadaniu z reklamacji flaga
+  // trafia na REKLAMACJĘ (wcześniej szła do orders z id reklamacji = inne zlecenie).
+  // set_station_problem: security definer, zmienia tylko klucz problem — hala nie ma UPDATE na orders.
+  const handleStationProblem = useCallback(
+    async (task: MyTask, reason: string | null): Promise<void> => {
+      const isComplaint = !!task.isComplaint && task.complaintId != null
+      const id = isComplaint ? task.complaintId : task.order.id
+      if (id == null) {
+        pushToast('Brak identyfikatora pozycji', 'error')
+        return
+      }
+      const label = isComplaint ? `reklamacji ${task.complaintNumber ?? ''}`.trim() : `zlecenia ${task.order.order_number}`
+      const problem = reason && reason.trim()
+        ? { reason: reason.trim(), at: new Date().toISOString(), by: (currentUser?.initials ?? '').trim() || (currentUser?.full_name ?? '') }
+        : null
+      const { data: zBazy, error } = await supabase.rpc('set_station_problem', {
+        p_target: isComplaint ? 'complaint' : 'order',
+        p_id: id,
+        p_problem: problem,
+      })
+      if (error) {
+        pushToast(`Nie zapisano flagi problemu: ${error.message}`, 'error')
+        return
+      }
+      if (isComplaint) {
+        setMyStationComplaints((prev) =>
+          prev.map((c) => (c.id !== id ? c : { ...c, extra_fields: extraFieldsPoZapisie((c as { extra_fields?: unknown }).extra_fields as Order['extra_fields'], zBazy, { problem }) as Complaint['extra_fields'] })),
+        )
+      } else {
+        setMyStationOrders((prev) =>
+          prev.map((o) => (o.id !== id ? o : { ...o, extra_fields: extraFieldsPoZapisie(o.extra_fields, zBazy, { problem }) as Order['extra_fields'] })),
+        )
+      }
+      pushToast(problem ? `Zgłoszono problem ${label} — kierownik zobaczy go z powodem` : `Zdjęto flagę problemu z ${label}`, 'success')
+    },
+    [pushToast, currentUser?.initials, currentUser?.full_name],
+  )
+
   // „Cofnij” tuż po pomyłce na stanowisku — wspólna logika z mobile (lib/stationUndo)
   // ── Aluminium: jedno kliknięcie = jedna sztuka (RPC pilnuje przepływu sztukowego) ──
   const applyAluPositionEvent = useCallback(
@@ -417,6 +455,7 @@ export function useMyStation({ pushToast, currentUser }: UseMyStationParams) {
     myStationComplaints,
     setMyStationComplaints,
     handleComplaintStageComplete,
+    handleStationProblem,
     allWorkerStages,
     stationProfiles,
     myStationLoading,

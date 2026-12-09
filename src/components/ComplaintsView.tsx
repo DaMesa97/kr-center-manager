@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, type MutableRefObject
 import { ST_MIXED_STAGE_DEFS, ST_STAGE_DEFS, ST_TITAN_STAGE_DEFS } from '../constants'
 import ProductionStageCell from './ProductionStageCell'
 import DataTable, { type DataTableColumn } from './DataTable'
-import type { Complaint, StageDef, StStageLayoutMode, WhatComplained } from '../types'
+import type { Complaint, Order, StageDef, StStageLayoutMode, WhatComplained } from '../types'
 import {
   distingPlusMirrorTitle,
   getComplaintBlockedStages,
@@ -15,6 +15,7 @@ import {
   stStageCellKind,
 } from '../utils'
 import { appConfirm } from '../lib/appDialogs'
+import { getOrderProblem, orderProblemText } from '../lib/orderProblem'
 import { modelSystemCol } from './orderTableColumns'
 
 type ComplaintsViewProps = {
@@ -149,6 +150,15 @@ export default function ComplaintsView({
             <div className="orders-table-row-cancelled-badge">ANULOWANO W DISTING</div>
           )}
           <span className="order-num-value">{c.complaint_number}</span>
+          {(() => {
+            // 09.12: problem zgłoszony z hali przy zadaniu z reklamacji (extra_fields.problem reklamacji)
+            const p = getOrderProblem(c as Pick<Order, 'extra_fields'>)
+            return p ? (
+              <span className="problem-badge" title={orderProblemText(p)} aria-label="Reklamacja z problemem">
+                ⚠
+              </span>
+            ) : null
+          })()}
         </>
       ),
     },

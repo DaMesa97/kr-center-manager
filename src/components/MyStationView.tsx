@@ -53,7 +53,7 @@ type Props = {
   /** „Cofnij” tuż po oznaczeniu (pomyłka) — etap + zwrot wydanego towaru */
   onStageUndo: (task: MyTask) => Promise<boolean>
   /** #87 (Mariusz): hala zgłasza problem ze zleceniem (brak materiału…); reason null = zdejmij */
-  onProblemToggle?: (order: Order, reason: string | null) => void | Promise<void>
+  onProblemToggle?: (task: MyTask, reason: string | null) => void | Promise<void>
   loading: boolean
   pushToast: (msg: string, variant: ToastVariant) => void
   /** zgłaszanie zniszczeń tylko dla kierownika (wyprowadza towar ze stanu) */
@@ -384,8 +384,8 @@ export default function MyStationView({
                     onClick={(e) => {
                       e.stopPropagation()
                       void (async () => {
-                        if (await appConfirm(`Zdjąć flagę problemu ze zlecenia ${task.order.order_number}?\n„${p.reason}"`)) {
-                          await onProblemToggle(task.order, null)
+                        if (await appConfirm(`Zdjąć flagę problemu z ${task.isComplaint ? `reklamacji ${task.complaintNumber ?? ''}` : `zlecenia ${task.order.order_number}`}?\n„${p.reason}"`)) {
+                          await onProblemToggle(task, null)
                         }
                       })()
                     }}
@@ -404,10 +404,10 @@ export default function MyStationView({
                       e.stopPropagation()
                       void (async () => {
                         const reason = await appPrompt('Co jest nie tak z tym zleceniem? (np. brak szyby, uszkodzony profil)', {
-                          title: `Problem — zlecenie ${task.order.order_number}`,
+                          title: task.isComplaint ? `Problem — reklamacja ${task.complaintNumber ?? ''}` : `Problem — zlecenie ${task.order.order_number}`,
                           confirmLabel: 'Zgłoś',
                         })
-                        if (reason && reason.trim()) await onProblemToggle(task.order, reason)
+                        if (reason && reason.trim()) await onProblemToggle(task, reason)
                       })()
                     }}
                   >

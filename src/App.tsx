@@ -633,6 +633,7 @@ function App() {
     applyStationOrderEvent,
     handleStageComplete,
     handleComplaintStageComplete,
+    handleStationProblem,
     handleStageUndo,
     aluPositionsByOrder: stationAluPositions,
     applyAluPositionEvent,
@@ -3808,7 +3809,7 @@ function App() {
             onStageUndo={handleStageUndo}
             aluPositionsByOrder={stationAluPositions}
             onAluStageClick={handleAluStageClick}
-            onProblemToggle={handleProblemToggle}
+            onProblemToggle={handleStationProblem}
             loading={myStationLoading}
             pushToast={pushToast}
             isManager={isManager}
