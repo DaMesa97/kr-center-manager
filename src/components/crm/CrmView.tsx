@@ -2246,6 +2246,22 @@ function LeadScreen({
     await load(true)
   }
 
+  // 09.12 (sesje ról, handlowiec): sama notatka z rozmowy — bez zlecania oferty
+  const handleZapiszNotatke = async () => {
+    if (!lead) return
+    setSaving(true)
+    const err = await zapiszNotatkeLeada(lead.id, notatka)
+    setSaving(false)
+    if (err) {
+      pushToast(`Nie zapisano notatki: ${err.message}`, 'error')
+      return
+    }
+    setNotatkaDirty(false)
+    setNotatkaEdit(false)
+    pushToast('Notatka zapisana', 'success')
+    await load(true)
+  }
+
   const handleZlecOferte = async () => {
     if (!lead) return
     const tekst = notatka.trim()
@@ -3043,7 +3059,7 @@ function LeadScreen({
             <div className="crm-karta-head">
               <h3>Czego chce</h3>
               {!notatkaOtwarta && !liczySie && (
-                <button type="button" className="crm-link" onClick={() => setNotatkaEdit(true)} title="Popraw notatkę i zleć z niej ofertę (system dobierze drzwi i policzy cenę)">Popraw / zleć ofertę</button>
+                <button type="button" className="crm-link" onClick={() => setNotatkaEdit(true)} title="Dopisz notatkę z rozmowy, zapisz ją albo zleć z niej ofertę">Edytuj notatkę</button>
               )}
             </div>
             {notatkaOtwarta ? (
@@ -3066,7 +3082,10 @@ function LeadScreen({
                     <span className="crm-muted"><Spinner inline size={14} /> system liczy ofertę z notatki…</span>
                   ) : (
                     <>
-                      <button type="button" className="btn btn-sm btn-primary" disabled={saving || !notatka.trim()} onClick={() => void handleZlecOferte().then(() => setNotatkaEdit(false))} title="System przeanalizuje notatkę, dobierze produkty ze sklepu podrzwi.pl, policzy cenę i napisze mail">
+                      <button type="button" className="btn btn-sm btn-primary" disabled={saving || !notatkaDirty} onClick={() => void handleZapiszNotatke()} title="Zapisz notatkę z rozmowy — bez liczenia oferty">
+                        Zapisz notatkę
+                      </button>
+                      <button type="button" className="btn btn-sm btn-secondary" disabled={saving || !notatka.trim()} onClick={() => void handleZlecOferte().then(() => setNotatkaEdit(false))} title="System przeanalizuje notatkę, dobierze produkty ze sklepu podrzwi.pl, policzy cenę i napisze mail">
                         {nowyFlow ? (activeOferta ? 'Nowa wersja ze sklepu' : 'Oferta ze sklepu') : activeOferta ? 'Zleć nową wersję oferty' : 'Zleć ofertę'}
                       </button>
                       {/* 08.12: wybór, z czego liczyć — sklep (jak dotąd) albo cennik / katalog producenta (nowe liczenie) */}
@@ -3090,7 +3109,7 @@ function LeadScreen({
                   {!liczySie && <CrmNagrajNotatke onRecorded={handleNagranie} busy={nagrywanieBusy} disabled={saving} />}
                   {notatkaEdit && <button type="button" className="crm-link" onClick={() => { setNotatkaEdit(false); setNotatka(lead.podsumowanie ?? ''); setNotatkaDirty(false) }}>Anuluj</button>}
                 </div>
-                {notatkaDirty && <span className="crm-muted">notatka zapisze się przy zleceniu oferty</span>}
+                {notatkaDirty && <span className="crm-muted">niezapisane zmiany — „Zapisz notatkę” albo zlecenie oferty zapisze je</span>}
               </div>
             ) : (
               <p className="crm-k3-czego">{lead.podsumowanie || <span className="crm-muted">Brak podsumowania — uzupełni się samo z rozmów i maili.</span>}</p>
