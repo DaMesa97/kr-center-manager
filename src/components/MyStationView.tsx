@@ -55,6 +55,8 @@ type Props = {
   onStageUndo: (task: MyTask) => Promise<boolean>
   /** #87 (Mariusz): hala zgłasza problem ze zleceniem (brak materiału…); reason null = zdejmij */
   onProblemToggle?: (task: MyTask, reason: string | null) => void | Promise<void>
+  /** 09.12 (sesje ról, hala): druk etykiety / DoP zlecenia prosto ze stanowiska */
+  onPrintOrder?: (order: Order) => void
   loading: boolean
   pushToast: (msg: string, variant: ToastVariant) => void
   /** zgłaszanie zniszczeń tylko dla kierownika (wyprowadza towar ze stanu) */
@@ -78,6 +80,7 @@ export default function MyStationView({
   onAluStageClick,
   onStageUndo,
   onProblemToggle,
+  onPrintOrder,
   loading,
   pushToast,
   isManager,
@@ -368,6 +371,23 @@ export default function MyStationView({
                   }}
                 >
                   ⚠️
+                </button>
+              </>
+            )}
+            {onPrintOrder && !task.isComplaint && !task.alu && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  title="Drukuj etykietę / deklarację DoP tego zlecenia"
+                  aria-label={`Drukuj etykietę zlecenia ${task.order.order_number}`}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onPrintOrder(task.order)
+                  }}
+                >
+                  🖨️ Etykieta
                 </button>
               </>
             )}

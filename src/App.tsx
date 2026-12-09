@@ -3810,6 +3810,7 @@ function App() {
             aluPositionsByOrder={stationAluPositions}
             onAluStageClick={handleAluStageClick}
             onProblemToggle={handleStationProblem}
+            onPrintOrder={can(currentUser?.role, 'labels.print') ? setPrintComboOrder : undefined}
             loading={myStationLoading}
             pushToast={pushToast}
             isManager={isManager}
