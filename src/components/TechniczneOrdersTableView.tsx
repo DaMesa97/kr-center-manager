@@ -82,7 +82,7 @@ function TechniczneOrdersTableView({
       tableWrapperRef={tableWrapperRef}
       emptyText="Brak zamówień spełniających kryteria wyszukiwania."
       rowClassName={(order) => orderRowClassName(order, isManager)}
-      onRowClick={isManager ? (order) => onOpenEditOrderModal(order) : undefined}
+      onRowClick={(order) => onOpenEditOrderModal(order)}
     />
   )
 }

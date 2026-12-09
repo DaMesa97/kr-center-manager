@@ -438,7 +438,7 @@ function StaDistingOrdersTableView({
           extra: [partner && 'orders-table-row--partner-cancelled', partner && 'orders-table-row--cancelled'],
         })
       }}
-      onRowClick={isManager ? (order) => onOpenEditOrderModal(order) : undefined}
+      onRowClick={(order) => onOpenEditOrderModal(order)}
     />
   )
 }

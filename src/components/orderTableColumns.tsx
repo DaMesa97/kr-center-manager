@@ -509,13 +509,14 @@ export function useStickyCol1Width(tableWrapperRef: MutableRefObject<HTMLDivElem
 /** Klasy wiersza wspólne dla tabel zamówień (+ dodatkowe z widoku). */
 export function orderRowClassName(
   order: Order,
-  isManager: boolean,
+  _isManager: boolean,
   opts: { releasedHighlight?: boolean; extra?: (string | false | null | undefined)[] } = {},
 ) {
   const released = opts.releasedHighlight ?? !isReleaseDateEmpty(order.release_date)
   return join(
     'orders-table-row',
-    isManager && 'orders-table-row--clickable',
+    // 09.12: każdy otwiera zlecenie (podgląd dla nie-kierowników) — wiersz zawsze klikalny
+    'orders-table-row--clickable',
     isRushOrderSequence(order.sequence) && 'orders-table-row--priority',
     String(order.notes ?? '').trim() !== '' && 'orders-table-row--has-notes',
     hasOrderProblem(order) && 'orders-table-row--problem',

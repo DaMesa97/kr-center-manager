@@ -3083,8 +3083,9 @@ export function useOrders({
     [],
   )
 
+  // 09.12 (decyzja Tymka): zlecenie OTWIERA każdy (biuro, hala) — do podglądu; edycja i zapis tylko kierownik
+  // (OrderFormModal: readOnlyView = !isManager → pola zablokowane, bez „Zapisz”)
   const openEditOrderModal = useCallback((order: Order) => {
-    if (!isManager) return
     if (order.id === undefined) {
       pushToast('Brak identyfikatora zamówienia — nie można edytować', 'error')
       return

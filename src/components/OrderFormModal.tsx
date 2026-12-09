@@ -136,6 +136,8 @@ function OrderFormModal(props: OrderFormModalProps) {
 
   // Zgłoszenie zniszczenia z poziomu szczegółów zamówienia (tylko kierownik)
   const [damageOpen, setDamageOpen] = useState(false)
+  // 09.12 (decyzja Tymka): biuro / hala otwierają zlecenie do podglądu — bez edycji i zapisu
+  const readOnlyView = editingOrderId !== null && !isManager
 
   // testy 27.11 (runda 3): anulowane zlecenie — tylko podgląd, zapis zablokowany
   // (hook i tak sprawdza świeży stan w bazie przed zapisem)
@@ -294,7 +296,7 @@ function OrderFormModal(props: OrderFormModalProps) {
               <div className="order-modal-header">
                 <h2>
                   {editingOrderId !== null
-                    ? `Edytuj zamówienie ${editingOrderBaseline?.order_number ?? ''}`
+                    ? `${readOnlyView ? 'Zamówienie' : 'Edytuj zamówienie'} ${editingOrderBaseline?.order_number ?? ''}`
                     : usesStructuredOrderForm
                       ? `Nowe zamówienie (${activeTab})${newOrderFormNumber ? ` - nr ${newOrderFormNumber}` : ''}`
                       : newOrderFormNumber
@@ -337,6 +339,13 @@ function OrderFormModal(props: OrderFormModalProps) {
                   </button>
                 </div>
               </div>
+              {readOnlyView && (
+                <div className="order-form-readonly-note" role="note" style={{ margin: '10px 24px 0', padding: '8px 12px', borderRadius: 8, background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e3a8a', fontSize: 13 }}>
+                  Podgląd zlecenia — zmiany wprowadza kierownik. Etykietę i DoP wydrukujesz przyciskami u góry.
+                </div>
+              )}
+              {/* 09.12: podgląd dla biura / hali — wszystkie pola zablokowane jednym fieldsetem */}
+              <fieldset disabled={readOnlyView} className="order-form-fieldset" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
               {editingCancelled && (
                 <div
                   role="alert"
@@ -1982,8 +1991,15 @@ function OrderFormModal(props: OrderFormModalProps) {
                 </div>
               )}
 
+              </fieldset>
+
               <div className="order-form-actions">
-                {editingOrderId !== null && typeof onDuplicate === 'function' && (
+                {readOnlyView && (
+                  <button type="button" className="btn btn-secondary" onClick={onRequestClose}>
+                    Zamknij
+                  </button>
+                )}
+                {!readOnlyView && editingOrderId !== null && typeof onDuplicate === 'function' && (
                   <button
                     type="button"
                     className="btn btn-secondary"
@@ -1994,6 +2010,7 @@ function OrderFormModal(props: OrderFormModalProps) {
                     📋 Duplikuj
                   </button>
                 )}
+                {!readOnlyView && (
                 <button
                   className="btn btn-primary"
                   onClick={handleSaveOrder}
@@ -2010,6 +2027,7 @@ function OrderFormModal(props: OrderFormModalProps) {
                         ? 'Dodaj'
                         : 'Zapisz zamówienie'}
                 </button>
+                )}
               </div>
             </div>
           </div>
