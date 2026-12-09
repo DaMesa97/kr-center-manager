@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { TAB_GROUPS } from '../components/Sidebar'
+import { MENU_SHORTCUTS, TAB_GROUPS } from '../components/Sidebar'
 import { TABS, WAREHOUSE_SUB_TABS, WAREHOUSE_TABS, WAREHOUSE_TAB_SUBTABS } from '../constants'
 import { tabsForUserDepartment } from '../utils'
 
@@ -24,6 +24,7 @@ describe('menu boczne — układ', () => {
 
   it('Sidebar nie zna zakładek spoza TABS (np. starego „Magazyn" / „Klucze API")', () => {
     for (const t of menuTabs()) {
+      if (MENU_SHORTCUTS.includes(t)) continue // skrót (np. Szkło → STA › Naświetla), nie zakładka
       expect(TABS as readonly string[], `pozycja menu ${t}`).toContain(t)
     }
   })
@@ -33,7 +34,7 @@ describe('menu boczne — układ', () => {
       TAB_GROUPS.filter((g) => g.type === 'group').map((g) => [g.type === 'group' ? g.id : '', g.type === 'group' ? [...g.tabs] : []]),
     )
     expect(byId.orders).toEqual(['STA', 'Disting', 'ST', 'Techniczne', 'Bastion', 'DrzwiWewnetrzne', 'Aluminium', 'Weryfikacja', 'Archiwum'])
-    expect(byId.production).toEqual(['Wysyłka', 'Wysyłki', 'Etykiety', 'ZKP'])
+    expect(byId.production).toEqual(['Wysyłka', 'Wysyłki', 'Etykiety', 'Szkło', 'ZKP'])
     expect(byId.warehouse).toEqual([...WAREHOUSE_TABS])
     expect(byId.analytics).toEqual(['Statystyki', 'Audyt'])
     expect(byId.settings).toEqual(['Konfiguracja', 'Kontrahenci', 'Użytkownicy', 'Integracje'])

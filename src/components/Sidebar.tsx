@@ -28,6 +28,9 @@ type TabGroupDef =
  *  - plakietka tylko tam, gdzie ktoś ma zadziałać, i liczy wyłącznie to, co wymaga decyzji.
  * Widoczność pozycji per rola decyduje tabsForUserDepartment (utils.ts) — tu tylko układ.
  */
+/** Pozycje menu, które nie są zakładkami TABS, tylko skrótami (App przekierowuje — np. Szkło → STA/Disting › Naświetla) */
+export const MENU_SHORTCUTS: readonly string[] = ['Szkło']
+
 export const TAB_GROUPS: TabGroupDef[] = [
   { type: 'standalone', tab: 'Pulpit', Icon: LayoutDashboard, label: 'Pulpit' },
   { type: 'standalone', tab: 'Moje stanowisko', Icon: User, label: 'Moje stanowisko' },
@@ -43,7 +46,8 @@ export const TAB_GROUPS: TabGroupDef[] = [
     id: 'production',
     label: 'Produkcja',
     Icon: Factory,
-    tabs: ['Wysyłka', 'Wysyłki', 'Etykiety', 'ZKP'],
+    // 09.12 (sesje ról, magazyn): „Szkło” — skrót do listy szyb (STA/Disting → Naświetla), wcześniej tylko jako podzakładka
+    tabs: ['Wysyłka', 'Wysyłki', 'Etykiety', 'Szkło', 'ZKP'],
   },
   {
     type: 'group',

@@ -265,6 +265,8 @@ function LoginScreen({
 function App() {
   const [activeTab, setActiveTab] = useState<(typeof TABS)[number]>('STA')
   const [activeSubTab, setActiveSubTab] = useState<SubTab>('Zamówienia')
+  // 09.12: podzakładka do ustawienia po zmianie kategorii (menu „Szkło” → STA/Disting + Naświetla)
+  const pendingSubTabRef = useRef<SubTab | null>(null)
   // Bastion: przełącznik „Tylko TITAN" (#117) — nogi Bastion trójek Titan (modele G-)
   const [bastionTitanOnly, setBastionTitanOnly] = useState(false)
   const [activeWarehouseSubTab, setActiveWarehouseSubTab] = useState<WarehouseSubTab>('Stany')
@@ -1250,7 +1252,9 @@ function App() {
 
   useEffect(() => {
     if (!authSession) return
-    setActiveSubTab('Zamówienia') // reset podzakładki przy zmianie kategorii
+    // reset podzakładki przy zmianie kategorii — chyba że wejście z menu „Szkło” (pendingSubTabRef)
+    setActiveSubTab(pendingSubTabRef.current ?? 'Zamówienia')
+    pendingSubTabRef.current = null
     setActiveConfigSubTab('Słowniki')
     if (activeTab === 'Kontrahenci') {
       setOrders([])
@@ -2380,6 +2384,20 @@ function App() {
     if (!currentUser) return [] as (typeof TABS)[number][]
     return tabsForUserDepartment(currentUser.department, isManager, currentUser.role, currentUser.categories, currentUser.zkp_roles, hasCrm)
   }, [currentUser, isManager, hasCrm])
+  // 09.12 (sesje ról, magazyn): „Szkło” w menu (Produkcja) — skrót do podzakładki Naświetla w STA / Disting
+  const sidebarTabs = useMemo<string[]>(
+    () => (visibleTabs.includes('STA') || visibleTabs.includes('Disting') ? [...visibleTabs, 'Szkło'] : visibleTabs),
+    [visibleTabs],
+  )
+  const openGlassList = () => {
+    const cel: (typeof TABS)[number] = activeTab === 'Disting' || !visibleTabs.includes('STA') ? 'Disting' : 'STA'
+    if (cel === activeTab) {
+      setActiveSubTab('Naświetla')
+    } else {
+      pendingSubTabRef.current = 'Naświetla'
+      setActiveTab(cel)
+    }
+  }
 
   useEffect(() => {
     if (!currentUser) return
@@ -3172,9 +3190,15 @@ function App() {
       )}
     <div className={`app-layout${isProductionWorker ? ' app--large' : ''}`}>
       <Sidebar
-        visibleTabs={visibleTabs}
-        activeTab={activeTab}
-        onChange={(tab) => setActiveTab(tab as (typeof TABS)[number])}
+        visibleTabs={sidebarTabs}
+        activeTab={activeSubTab === 'Naświetla' && (activeTab === 'STA' || activeTab === 'Disting') ? 'Szkło' : activeTab}
+        onChange={(tab) => {
+          if (tab === 'Szkło') {
+            openGlassList()
+            return
+          }
+          setActiveTab(tab as (typeof TABS)[number])
+        }}
         reviewCount={ordersNeedingReview.length + erpErrors.length + excelSync.openCount}
         warehouseAlertsCount={alertsBadgeCount}
         overdueCount={overdueCount + warningCount}
@@ -4056,7 +4080,7 @@ function App() {
                         className={`btn btn-sm ${activeSubTab === 'Naświetla' ? 'btn-primary' : 'btn-secondary'}`}
                         onClick={() => setActiveSubTab('Naświetla')}
                       >
-                        Naświetla
+                        Szkło (naświetla)
                       </button>
                     )}
                     {activeTab === 'Bastion' && (
