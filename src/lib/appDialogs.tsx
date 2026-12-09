@@ -15,6 +15,8 @@ type ConfirmRequest = {
   message: string
   title?: string
   confirmLabel?: string
+  /** 09.12: własny napis zamiast „Anuluj” — gdy „Anuluj” myli się z treścią (np. anulowanie umowy) */
+  cancelLabel?: string
   tone: 'danger' | 'success'
   /** klucz okna — kolejne potwierdzenie otwarte zaraz po poprzednim montuje się od nowa (fokus) */
   seq: number
@@ -48,13 +50,14 @@ let confirmSeq = 0
  *  tone domyślnie z treści: pozytywne okna potwierdza Enter, niebezpieczne nie (lib/confirmTone). */
 export function appConfirm(
   message: string,
-  opts?: { title?: string; confirmLabel?: string; tone?: 'danger' | 'success' },
+  opts?: { title?: string; confirmLabel?: string; cancelLabel?: string; tone?: 'danger' | 'success' },
 ): Promise<boolean> {
   return new Promise((resolve) => {
     state.confirm = {
       message,
       title: opts?.title,
       confirmLabel: opts?.confirmLabel,
+      cancelLabel: opts?.cancelLabel,
       tone: opts?.tone ?? inferConfirmTone(message, opts?.title, opts?.confirmLabel),
       seq: ++confirmSeq,
       resolve,
@@ -177,7 +180,7 @@ export function AppDialogHost() {
           title={confirmReq.title ?? 'Potwierdzenie'}
           message={confirmReq.message}
           confirmLabel={confirmReq.confirmLabel ?? 'Tak'}
-          cancelLabel="Anuluj"
+          cancelLabel={confirmReq.cancelLabel ?? 'Anuluj'}
           tone={confirmReq.tone}
           onConfirm={() => {
             state.confirm = null

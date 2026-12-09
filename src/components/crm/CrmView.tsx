@@ -2378,8 +2378,15 @@ function LeadScreen({
       pushToast('Tej zmiany statusu nie da się zrobić (podpisanej ani anulowanej umowy nie cofamy — przygotuj nową)', 'error')
       return
     }
+    const nr = d.numer ? ` nr ${d.numer}` : ''
     if (d.status === 'podpisana' && status === 'anulowana') {
       if (!(await appConfirm('Anulować PODPISANY dokument? Tego nie da się cofnąć.', { title: 'Anulowanie podpisanego', confirmLabel: 'Anuluj dokument', tone: 'danger' }))) return
+    } else if (d.rodzaj === 'umowa' && status === 'anulowana') {
+      // 09.12 (sesje ról, handlowiec): Projekt/Wysłana → Anulowana szło jednym wyborem z listy, bez odwrotu
+      if (!(await appConfirm(`Umowa${nr} dostanie status „Anulowana”. Tego nie da się cofnąć — numer nie wróci do użycia, trzeba będzie przygotować nową umowę.`, { title: 'Anulowanie umowy', confirmLabel: 'Tak, anuluj umowę', cancelLabel: 'Nie, zostaw', tone: 'danger' }))) return
+    } else if (d.rodzaj === 'umowa' && status === 'podpisana') {
+      // 09.12: „Podpisana” blokuje dalsze zmiany statusu — pytamy, zanim się zamknie
+      if (!(await appConfirm(`Oznaczyć umowę${nr} jako PODPISANĄ? Potem statusu nie da się już zmienić z listy (zostaje tylko odstąpienie od umowy).`, { title: 'Umowa podpisana', confirmLabel: 'Tak, podpisana', cancelLabel: 'Nie, zostaw' }))) return
     } else if (d.status === 'wyslana' && status === 'projekt') {
       if (!(await appConfirm('Klient dostał już tę umowę do podpisu (Autenti). Cofnąć na „Projekt”? Nowy PDF będzie się różnił od wysłanego.', { title: 'Cofnięcie wysłanej umowy', confirmLabel: 'Cofnij na projekt', tone: 'danger' }))) return
     }
