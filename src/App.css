@@ -9724,6 +9724,9 @@ html.hl-off-problem .actions-menu-btn--problem { border-color: var(--color-borde
 /* #124: pasek podzakładek — oddech nad linią i pod nią (tabela / filtry nie kleją się);
    aktywna zakładka dalej nakłada podkreślenie na linię (margin-bottom -2px) */
 .subtab-bar { padding: 10px 12px 0; margin-bottom: 10px; }
+/* 09.12 (sesje ról, szef): na laptopie 1366 px ostatnie zakładki ZKP i Statystyk były ucinane
+   (flex bez zawijania + .app-main overflow-x:hidden) — zawijamy do kolejnego wiersza */
+.subtab-bar { flex-wrap: wrap; row-gap: 6px; min-width: 0; max-width: 100%; }
 
 /* CRM → Pomoc (crm.pomoc, markdown): spis stron z lewej, treść z prawej; superadmin ma edytor z podglądem */
 .crm-pomoc { max-width: 1200px; }

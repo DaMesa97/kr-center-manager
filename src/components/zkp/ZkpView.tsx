@@ -33,10 +33,12 @@ export default function ZkpView({ currentUser, isManager, pushToast }: Props) {
   const canDecide = zkpCanDecide(roles)
   const quarantine = zkp.lots.filter((l) => l.decision === 'kwarantanna').length
 
-  const tab = (key: Sub, label: string) => (
+  // 09.12 (sesje ról): krótkie nazwy mieszczą się na laptopie; pełna nazwa z numerem normy w podpowiedzi
+  const tab = (key: Sub, label: string, full?: string) => (
     <button
       type="button"
       role="tab"
+      title={full}
       aria-selected={sub === key}
       className={`btn btn-sm ${sub === key ? 'btn-primary' : 'btn-secondary'}`}
       onClick={() => setSub(key)}
@@ -49,13 +51,13 @@ export default function ZkpView({ currentUser, isManager, pushToast }: Props) {
     <div className="zkp-view">
       <div className="zkp-view-head">
         <div className="subtab-bar" role="tablist" aria-label="ZKP — sekcje">
-          {tab('tabliczka', 'Szukaj po tabliczce')}
-          {tab('wyroby', 'Wyroby i karty (6.33 / 6.25)')}
-          {tab('deklaracje', 'Deklaracje (6.9)')}
-          {tab('przyjecia', `Przyjęcia i partie (6.24)${quarantine ? ` · kwarantanna ${quarantine}` : ''}`)}
-          {tab('dostawcy', 'Dostawcy kwalifikowani (6.31)')}
-          {tab('komponenty', 'Komponenty krytyczne (6.10.5)')}
-          {tab('kompetencje', 'Matryca kompetencji (6.27)')}
+          {tab('tabliczka', 'Tabliczka', 'Szukaj po tabliczce')}
+          {tab('wyroby', 'Wyroby', 'Wyroby i karty (6.33 / 6.25)')}
+          {tab('deklaracje', 'Deklaracje', 'Deklaracje (6.9)')}
+          {tab('przyjecia', `Przyjęcia${quarantine ? ` · kwarantanna ${quarantine}` : ''}`, 'Przyjęcia i partie (6.24)')}
+          {tab('dostawcy', 'Dostawcy', 'Dostawcy kwalifikowani (6.31)')}
+          {tab('komponenty', 'Komponenty', 'Komponenty krytyczne (6.10.5)')}
+          {tab('kompetencje', 'Kompetencje', 'Matryca kompetencji (6.27)')}
         </div>
         <span className="zkp-roles" title="Role ZKP nadaje admin w Użytkownikach">
           Twoje role ZKP:{' '}
