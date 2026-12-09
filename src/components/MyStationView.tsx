@@ -7,6 +7,7 @@ import { ALU_STAGE_DEFS } from '../constants'
 import {
   buildComplaintTasks,
   buildTasks,
+  complaintFixFields,
   fieldsForStage,
   isTaskShownByDefault,
   missingPrereqs,
@@ -592,7 +593,7 @@ export default function MyStationView({
           if (expandedKey !== taskKey(task)) return null
           const details = task.alu
             ? aluDetailFields(task.alu.position, task.order, task.stageKey)
-            : fieldsForStage(task.order, task.category, task.actualStageKey)
+            : [...(task.isComplaint ? complaintFixFields(task.order) : []), ...fieldsForStage(task.order, task.category, task.actualStageKey)]
           return (
             <tr className="my-station-details-row">
               <td colSpan={rowColumns.length}>
@@ -659,6 +660,10 @@ export default function MyStationView({
                         .join(' · '),
                     },
                   ],
+                  // 09.12: przy reklamacji w oknie też widać, co było do poprawy
+                  ...(confirmTask.isComplaint
+                    ? [complaintFixFields(confirmTask.order).slice(0, 2).map((f) => ({ label: f.label, value: f.value }))].filter((r) => r.length > 0)
+                    : []),
                 ]
           }
           workers={workersForTask(confirmTask, allWorkerStages, stationProfiles)}

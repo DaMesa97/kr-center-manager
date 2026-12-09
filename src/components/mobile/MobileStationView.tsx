@@ -7,6 +7,7 @@ import { isRushOrderSequence, orderRouteMark, parseProductionStages } from '../.
 import {
   buildComplaintTasks,
   buildTasks,
+  complaintFixFields,
   fieldsForStage,
   isTaskShownByDefault,
   mergeStationOrderEvent,
@@ -699,7 +700,7 @@ export default function MobileStationView({ userId }: Props) {
               ? []
               : task.alu
                 ? aluDetailFields(task.alu.position, task.order, task.stageKey)
-                : fieldsForStage(task.order, task.category, task.actualStageKey)
+                : [...(task.isComplaint ? complaintFixFields(task.order) : []), ...fieldsForStage(task.order, task.category, task.actualStageKey)]
             return (
               <div key={key} className={`mstation-card ${task.readyToWork ? '' : 'mstation-card--waiting'}`}>
                 <button
@@ -799,6 +800,12 @@ export default function MobileStationView({ userId }: Props) {
                 )}
                 <br />
                 {confirmTask.stageHeader} — {confirmTask.stageTitle}
+                {confirmTask.isComplaint &&
+                  complaintFixFields(confirmTask.order).map((f) => (
+                    <div key={f.label}>
+                      <b>{f.label}:</b> {f.value}
+                    </div>
+                  ))}
               </div>
               {workers.length > 0 && (
                 <>

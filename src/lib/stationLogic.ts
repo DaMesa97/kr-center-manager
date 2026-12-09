@@ -347,6 +347,21 @@ export function buildComplaintTasks(complaints: Complaint[], workerStages: Worke
  * Dobiera istotne pola zamówienia w zależności od etapu (stanowiska).
  * Uwagi zawsze na górze — zwykle dotyczą całych drzwi. Puste pola są odfiltrowane.
  */
+/**
+ * 09.12 (sesje ról, hala): zadanie z reklamacji musi mówić, CO poprawić — co reklamowane,
+ * powód i wady z danych reklamacji (fieldsForStage pokazuje tylko pola zamówienia).
+ * `order` to obiekt reklamacji rzutowany na Order (patrz buildComplaintTasks).
+ */
+export function complaintFixFields(order: Order): DetailField[] {
+  const o = order as unknown as Record<string, unknown>
+  const str = (v: unknown) => (v == null ? '' : String(v)).trim()
+  return [
+    { label: 'Reklamowane', value: str(o.what_complained) },
+    { label: 'Powód reklamacji', value: str(o.reason) },
+    { label: 'Wady do poprawy', value: str(o.defects) },
+  ].filter((f) => f.value)
+}
+
 export function fieldsForStage(order: Order, category: string, actualKey: string): DetailField[] {
   const o = order as Record<string, unknown>
   const str = (v: unknown) => (v == null ? '' : String(v)).trim()
