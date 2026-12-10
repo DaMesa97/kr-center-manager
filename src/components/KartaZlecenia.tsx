@@ -1,0 +1,499 @@
+// Karta zlecenia w panelu bocznym (audyt UX etap 2a, #1): klik w wiersz listy
+// otwiera kartę z prawej, lista zostaje obok i dalej działa (klik w inny
+// wiersz podmienia kartę). Tylko odczyt — edycja, komentarze, druk i pełna
+// historia otwierają dotychczasowe okna.
+import { useEffect, useMemo, useState } from 'react'
+import { supabase } from '../supabaseClient'
+import type { LeadTimeRule, Order, OrderCategory } from '../types'
+import { CATEGORY_LABELS } from '../constants'
+import { countCompletedStages, getDaysElapsed, getOrderAgeStatus, isReleaseDateEmpty, isRushOrderSequence, parseProductionStages } from '../utils'
+import { isOrderCancelled } from '../lib/orderCancelled'
+import { getOrderProblem } from '../lib/orderProblem'
+import { isStageHold, isStageNA, stageHoldReason, stageInitials } from '../lib/stageSpecial'
+import { erpStatusLabel, hasErpInfo, isErpError, isErpOk } from '../lib/erpStatus'
+import {
+  fmtData,
+  fmtKiedy,
+  kiedyEtap,
+  krokiSprawy,
+  specyfikacja,
+  zdarzeniaEtapow,
+  type WpisAudytuEtapow,
+  type ZdarzenieEtapu,
+} from '../lib/kartaZlecenia'
+
+type Zakladka = 'przeglad' | 'spec' | 'magazyn' | 'historia'
+
+type Rezerwacja = {
+  id: number
+  quantity_reserved: number
+  quantity_released: number
+  status: string
+  stage_key: string | null
+  warehouse_components: { code: string | null; name: string | null; unit: string | null } | null
+  warehouses: { code: string | null } | null
+}
+
+type Props = {
+  order: Order
+  leadTimeRules: LeadTimeRule[]
+  canEdit: boolean
+  canSeePrices: boolean
+  commentsCount?: number
+  onClose: () => void
+  onOpenForm: (order: Order) => void
+  onComments: (order: Order) => void
+  onHistory: (order: Order) => void
+  onPrint?: (order: Order) => void
+}
+
+const STATUS_REZERWACJI: Record<string, string> = {
+  reserved: 'zarezerwowane',
+  partially_released: 'częściowo wydane',
+  released: 'wydane',
+  cancelled: 'anulowane',
+}
+
+export default function KartaZlecenia({
+  order,
+  leadTimeRules,
+  canEdit,
+  canSeePrices,
+  commentsCount = 0,
+  onClose,
+  onOpenForm,
+  onComments,
+  onHistory,
+  onPrint,
+}: Props) {
+  const [zakladka, setZakladka] = useState<Zakladka>('przeglad')
+  const [wpisy, setWpisy] = useState<WpisAudytuEtapow[] | null>(null)
+  const [bladAudytu, setBladAudytu] = useState<string | null>(null)
+  const [rezerwacje, setRezerwacje] = useState<Rezerwacja[] | null>(null)
+  const [bladRezerwacji, setBladRezerwacji] = useState<string | null>(null)
+  const [odswiez, setOdswiez] = useState(0)
+  const id = order.id
+  // zmiana etapów (realtime) → pobierz kto/kiedy jeszcze raz
+  const etapyKlucz = JSON.stringify(order.production_stages ?? null)
+
+  // Karta zaczyna się pod paskiem narzędzi (dzwonek, konto zostają widoczne);
+  // lista robi miejsce (klasa na body → padding w .app-main)
+  const [gora, setGora] = useState(0)
+  useEffect(() => {
+    const zmierz = () => {
+      const pasek = document.querySelector('.app-toolbar')
+      setGora(pasek ? Math.max(0, Math.round(pasek.getBoundingClientRect().bottom)) : 0)
+    }
+    zmierz()
+    window.addEventListener('resize', zmierz)
+    document.body.classList.add('karta-zl-otwarta')
+    return () => {
+      window.removeEventListener('resize', zmierz)
+      document.body.classList.remove('karta-zl-otwarta')
+    }
+  }, [])
+
+  // Esc zamyka kartę — chyba że jest otwarte okno (modal) nad nią
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (document.querySelector('.modal-overlay, .order-comments-overlay')) return
+      onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  useEffect(() => {
+    if (id == null) return
+    let anulowano = false
+    setBladAudytu(null)
+    void (async () => {
+      const { data, error } = await supabase
+        .from('audit_log')
+        .select('created_at, user_email, stare:old_data->production_stages, nowe:new_data->production_stages')
+        .eq('table_name', 'orders')
+        .eq('record_id', String(id))
+        .contains('changed_fields', ['production_stages'])
+        .order('created_at', { ascending: true })
+        .limit(500)
+      if (anulowano) return
+      if (error) {
+        setBladAudytu(error.message)
+        setWpisy([])
+      } else {
+        setWpisy((data ?? []) as unknown as WpisAudytuEtapow[])
+      }
+    })()
+    return () => {
+      anulowano = true
+    }
+  }, [id, etapyKlucz, odswiez])
+
+  useEffect(() => {
+    if (id == null || zakladka !== 'magazyn') return
+    let anulowano = false
+    setBladRezerwacji(null)
+    void (async () => {
+      const { data, error } = await supabase
+        .from('stock_reservations')
+        .select('id, quantity_reserved, quantity_released, status, stage_key, warehouse_components(code, name, unit), warehouses(code)')
+        .eq('order_id', id)
+        .order('id', { ascending: true })
+      if (anulowano) return
+      if (error) {
+        setBladRezerwacji(error.message)
+        setRezerwacje([])
+      } else {
+        setRezerwacje((data ?? []) as unknown as Rezerwacja[])
+      }
+    })()
+    return () => {
+      anulowano = true
+    }
+  }, [id, zakladka, odswiez])
+
+  // nowa karta → od Przeglądu
+  useEffect(() => {
+    setZakladka('przeglad')
+    setWpisy(null)
+    setRezerwacje(null)
+  }, [id])
+
+  const kategoria = String(order.category ?? '')
+  const anulowane = isOrderCancelled(order)
+  const problem = getOrderProblem(order)
+  const pilne = isRushOrderSequence(order.sequence)
+  const postep = useMemo(() => countCompletedStages(order), [order])
+  const wartosci = useMemo(() => parseProductionStages(order.production_stages, kategoria), [order.production_stages, kategoria])
+  const zdarzenia = useMemo<ZdarzenieEtapu[]>(() => zdarzeniaEtapow(wpisy ?? []), [wpisy])
+  const kroki = useMemo(() => krokiSprawy(order, postep, anulowane), [order, postep, anulowane])
+  const spec = useMemo(() => specyfikacja(order), [order])
+  const etykietaEtapu = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const s of postep.stages) m.set(s.key, nazwaEtapu(s))
+    return m
+  }, [postep.stages])
+
+  const wydane = !isReleaseDateEmpty(order.release_date)
+  const dni = getDaysElapsed(order)
+  const termin = getOrderAgeStatus(order, leadTimeRules)
+  const terminTekst = anulowane
+    ? 'anulowane'
+    : wydane
+      ? `wydane ${fmtData(order.release_date)}`
+      : `${dni} ${dni === 1 ? 'dzień roboczy' : 'dni roboczych'} od zamówienia`
+  const terminKlasa = !anulowane && !wydane && termin === 'overdue' ? 'karta-zl-zle' : !anulowane && !wydane && termin === 'warning' ? 'karta-zl-uwaga' : ''
+
+  const etykietaKategorii = CATEGORY_LABELS[kategoria as OrderCategory] ?? kategoria
+  const podtytul = [
+    order.company,
+    order.client_order_number ? `nr kl. ${order.client_order_number}` : '',
+    order.order_date ? `zam. ${fmtData(order.order_date)}` : '',
+    order.production_day ? `dzień prod. ${order.production_day}` : '',
+  ].filter(Boolean).join(' · ')
+
+  const wartosc = String(order.configurator_value ?? '').trim()
+
+  const zakladki: Array<[Zakladka, string]> = [
+    ['przeglad', 'Przegląd'],
+    ['spec', 'Specyfikacja'],
+    ['magazyn', 'Magazyn'],
+    ['historia', 'Historia etapów'],
+  ]
+
+  const wierszEtapu = (s: { key: string; header: string; title: string; done: boolean }) => {
+    const raw = String(wartosci[s.key] ?? '').trim()
+    const lustro = !raw ? String(wartosci[`dist_${s.key}`] ?? wartosci[`sta_${s.key}`] ?? '').trim() : ''
+    const v = raw || lustro
+    let stan: 'ok' | 'stop' | 'na' | 'czeka' = 'czeka'
+    let opis = 'do zrobienia'
+    if (isStageHold(v)) {
+      stan = 'stop'
+      const r = stageHoldReason(v)
+      opis = r ? `wstrzymane: ${r}` : 'wstrzymane'
+    } else if (isStageNA(v)) {
+      stan = 'na'
+      opis = 'nie dotyczy'
+    } else if (s.done) {
+      stan = 'ok'
+      const ini = stageInitials(v)
+      const kiedy = raw ? kiedyEtap(zdarzenia, s.key, raw) : null
+      opis = ['zrobione', ini, kiedy ? fmtKiedy(kiedy.at) : '', lustro ? '(u partnera)' : ''].filter(Boolean).join(' · ')
+      if (!v) opis = 'nie dotyczy (brak dostawki i naświetla)'
+    }
+    return (
+      <li key={s.key} className={`karta-zl-etap karta-zl-etap--${stan}`}>
+        <span className="karta-zl-kropka" aria-hidden="true" />
+        <b title={s.title || undefined}>{nazwaEtapu(s)}</b>
+        <span>{opis}</span>
+      </li>
+    )
+  }
+
+  return (
+    <aside className="karta-zl" style={{ top: gora }} role="complementary" aria-label={`Karta zlecenia ${order.order_number}`}>
+      <div className="karta-zl-gora">
+        <div className="karta-zl-tytul">
+          <div className="karta-zl-tytul-tekst">
+            <div className="karta-zl-plakietki">
+              <h2>{order.order_number || '—'}</h2>
+              <span className="karta-zl-chip">{etykietaKategorii}</span>
+              {pilne && <span className="karta-zl-chip karta-zl-chip--pilne">PILNE</span>}
+              {anulowane && <span className="karta-zl-chip karta-zl-chip--anul">ANULOWANE</span>}
+              {problem && <span className="karta-zl-chip karta-zl-chip--problem">PROBLEM Z HALI</span>}
+            </div>
+            {podtytul && <span className="karta-zl-podtytul">{podtytul}</span>}
+          </div>
+          <button type="button" className="karta-zl-zamknij" aria-label="Zamknij kartę (Esc)" title="Zamknij (Esc)" onClick={onClose}>
+            ✕
+          </button>
+        </div>
+        <div className="karta-zl-akcje">
+          <button type="button" className="btn-primary" onClick={() => onOpenForm(order)}>
+            {canEdit ? 'Edytuj' : 'Pełne dane zlecenia'}
+          </button>
+          <button type="button" className="btn-secondary" onClick={() => onComments(order)}>
+            Komentarze{commentsCount > 0 ? ` (${commentsCount})` : ''}
+          </button>
+          {onPrint && (
+            <button type="button" className="btn-secondary" onClick={() => onPrint(order)}>
+              Drukuj etykietę
+            </button>
+          )}
+          <button type="button" className="btn-secondary" onClick={() => onHistory(order)}>
+            Historia zmian
+          </button>
+        </div>
+        <ol className="karta-zl-kroki" aria-label="Gdzie jest zlecenie">
+          {kroki.map((k) => (
+            <li key={k.nazwa} className={`karta-zl-krok karta-zl-krok--${k.stan}`}>
+              <b>{k.nazwa}</b>
+              <span>{k.opis}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <div className="karta-zl-zakladki" role="tablist" aria-label="Sekcje karty">
+        {zakladki.map(([z, etykieta]) => (
+          <button
+            key={z}
+            type="button"
+            role="tab"
+            aria-selected={zakladka === z}
+            className={zakladka === z ? 'is-active' : undefined}
+            onClick={() => setZakladka(z)}
+          >
+            {etykieta}
+          </button>
+        ))}
+      </div>
+
+      <div className="karta-zl-tresc">
+        {zakladka === 'przeglad' && (
+          <>
+            {problem && (
+              <div className="karta-zl-problem">
+                <b>Problem z hali: {problem.reason}</b>
+                <span>{[problem.by && `zgłosił ${problem.by}`, problem.at && fmtKiedy(problem.at)].filter(Boolean).join(' · ')}</span>
+              </div>
+            )}
+            <div className="karta-zl-kafle">
+              <div className="karta-zl-kafel">
+                <span>Termin</span>
+                <b className={terminKlasa}>
+                  {terminTekst}
+                  {terminKlasa === 'karta-zl-zle' ? ' · po terminie' : terminKlasa === 'karta-zl-uwaga' ? ' · zbliża się termin' : ''}
+                </b>
+              </div>
+              <div className="karta-zl-kafel">
+                <span>Wydanie</span>
+                <b>
+                  {wydane ? `Wydane ${fmtData(order.release_date)}` : 'Nie wydane'}
+                  {order.shipped_at ? ` · w trasie ${fmtData(order.shipped_at)}${order.shipped_route ? ` (${order.shipped_route})` : ''}` : ''}
+                </b>
+              </div>
+              {hasErpInfo(order) && (
+                <div className="karta-zl-kafel">
+                  <span>Optima</span>
+                  <b className={isErpError(order) ? 'karta-zl-zle' : isErpOk(order) ? 'karta-zl-ok' : ''} title={String(order.erp_error ?? '') || undefined}>
+                    {String(order.erp_ro_number ?? '').trim() ? `RO ${order.erp_ro_number}` : erpStatusLabel(order)}
+                    {isErpOk(order) ? ' ✓' : isErpError(order) ? ' · błąd' : ''}
+                  </b>
+                </div>
+              )}
+              {canSeePrices && wartosc && (
+                <div className="karta-zl-kafel">
+                  <span>Wartość z konfiguratora</span>
+                  <b>{wartosc}</b>
+                </div>
+              )}
+              {order.stock_status && order.stock_status !== 'ok' && (
+                <div className="karta-zl-kafel">
+                  <span>Magazyn</span>
+                  <b className="karta-zl-uwaga">
+                    {order.stock_status === 'insufficient' ? 'Braki materiału' : 'Brak receptury'} ·{' '}
+                    <button type="button" className="karta-zl-link" onClick={() => setZakladka('magazyn')}>
+                      szczegóły
+                    </button>
+                  </b>
+                </div>
+              )}
+            </div>
+            {postep.stages.length > 0 ? (
+              <section className="karta-zl-sekcja">
+                <h3>
+                  Etapy <span className="muted">({postep.completed}/{postep.total})</span>
+                </h3>
+                {bladAudytu && (
+                  <p className="muted">
+                    Nie udało się wczytać, kiedy odhaczono etapy.{' '}
+                    <button type="button" className="karta-zl-link" onClick={() => setOdswiez((n) => n + 1)}>
+                      Spróbuj ponownie
+                    </button>
+                  </p>
+                )}
+                <ul className="karta-zl-etapy">{postep.stages.map(wierszEtapu)}</ul>
+              </section>
+            ) : kategoria === 'Aluminium' && postep.total > 0 ? (
+              <p className="muted">
+                Etapy aluminium liczone per sztuka: {postep.completed}/{postep.total} ({postep.percent}%). Szczegóły w „Pełne dane zlecenia”.
+              </p>
+            ) : null}
+            {String(order.notes ?? '').trim() && (
+              <section className="karta-zl-sekcja">
+                <h3>Uwagi</h3>
+                <p className="karta-zl-uwagi">{String(order.notes).trim()}</p>
+              </section>
+            )}
+          </>
+        )}
+
+        {zakladka === 'spec' && (
+          spec.length === 0 ? (
+            <p className="muted">Brak wypełnionych pól specyfikacji.</p>
+          ) : (
+            <dl className="karta-zl-spec">
+              {spec.map((p) => (
+                <div key={p.etykieta}>
+                  <dt>{p.etykieta}</dt>
+                  <dd>{p.wartosc}</dd>
+                </div>
+              ))}
+            </dl>
+          )
+        )}
+
+        {zakladka === 'magazyn' && (
+          <>
+            {order.stock_issues && order.stock_issues.length > 0 && (
+              <section className="karta-zl-sekcja">
+                <h3>Do sprawdzenia</h3>
+                <ul className="karta-zl-lista">
+                  {order.stock_issues.map((i, n) => (
+                    <li key={n}>
+                      {i.message ||
+                        [i.component_name || i.component_code, i.shortage ? `brakuje ${i.shortage}` : '', i.warehouse, i.part]
+                          .filter(Boolean)
+                          .join(' · ')}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            <section className="karta-zl-sekcja">
+              <h3>Rezerwacje i wydania</h3>
+              {rezerwacje === null ? (
+                <p className="muted">Wczytywanie…</p>
+              ) : bladRezerwacji ? (
+                <p className="muted">
+                  Nie udało się wczytać rezerwacji — to nie znaczy, że ich nie ma.{' '}
+                  <button type="button" className="karta-zl-link" onClick={() => setOdswiez((n) => n + 1)}>
+                    Spróbuj ponownie
+                  </button>
+                </p>
+              ) : rezerwacje.length === 0 ? (
+                <p className="muted">Zlecenie nie ma rezerwacji magazynowych.</p>
+              ) : (
+                <table className="karta-zl-tabela">
+                  <thead>
+                    <tr>
+                      <th>Komponent</th>
+                      <th>Mag.</th>
+                      <th className="num">Zarezerw.</th>
+                      <th className="num">Wydano</th>
+                      <th>Stan</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rezerwacje.map((r) => (
+                      <tr key={r.id} className={r.status === 'cancelled' ? 'muted' : undefined}>
+                        <td>
+                          {r.warehouse_components?.name || r.warehouse_components?.code || '—'}
+                          {r.stage_key ? <span className="muted"> · {etykietaEtapu.get(r.stage_key) ?? r.stage_key}</span> : null}
+                        </td>
+                        <td>{r.warehouses?.code ?? ''}</td>
+                        <td className="num">
+                          {r.quantity_reserved} {r.warehouse_components?.unit ?? ''}
+                        </td>
+                        <td className="num">{r.quantity_released}</td>
+                        <td>{STATUS_REZERWACJI[r.status] ?? r.status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          </>
+        )}
+
+        {zakladka === 'historia' && (
+          <section className="karta-zl-sekcja">
+            {wpisy === null ? (
+              <p className="muted">Wczytywanie…</p>
+            ) : bladAudytu ? (
+              <p className="muted">
+                Nie udało się wczytać historii etapów.{' '}
+                <button type="button" className="karta-zl-link" onClick={() => setOdswiez((n) => n + 1)}>
+                  Spróbuj ponownie
+                </button>
+              </p>
+            ) : zdarzenia.length === 0 ? (
+              <p className="muted">Brak zapisanych zmian etapów.</p>
+            ) : (
+              <ul className="karta-zl-lista karta-zl-historia">
+                {[...zdarzenia].reverse().map((z, n) => (
+                  <li key={n}>
+                    <span className="muted">{fmtKiedy(z.at)}</span>{' '}
+                    <b>{etykietaEtapu.get(z.klucz) ?? z.klucz}</b>:{' '}
+                    {z.jest ? (z.bylo ? `${opisWartosci(z.bylo)} → ${opisWartosci(z.jest)}` : opisWartosci(z.jest)) : `cofnięte (było ${opisWartosci(z.bylo)})`}
+                    {z.kto ? <span className="muted"> · {z.kto}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button type="button" className="karta-zl-link" onClick={() => onHistory(order)}>
+              Pełna historia zmian zlecenia →
+            </button>
+          </section>
+        )}
+      </div>
+    </aside>
+  )
+}
+
+function opisWartosci(v: string): string {
+  if (isStageNA(v)) return 'nie dotyczy'
+  if (isStageHold(v)) {
+    const r = stageHoldReason(v)
+    return r ? `wstrzymane (${r})` : 'wstrzymane'
+  }
+  return v
+}
+
+/** „E1 · cięcie i frezowanie ościeżnicy” — bez powtórzonego „ETAP 1 -” z definicji. */
+function nazwaEtapu(s: { header: string; title: string }): string {
+  const opis = s.title.replace(/^\s*etap\s*[\d.]+\s*[-–—:]\s*/i, '').trim()
+  return opis && opis.toUpperCase() !== s.header.trim().toUpperCase() ? `${s.header} · ${opis}` : s.header
+}

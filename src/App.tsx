@@ -117,6 +117,7 @@ import ComponentHistoryModal from './components/warehouse/ComponentHistoryModal'
 import SessionWarningModal from './components/SessionWarningModal'
 import AuditLogView from './components/AuditLogView'
 import OrderHistoryModal from './components/OrderHistoryModal'
+import KartaZlecenia from './components/KartaZlecenia'
 import ArchiveView from './components/ArchiveView'
 import ShippingView from './components/ShippingView'
 import LogisticsDeskView from './components/LogisticsDeskView'
@@ -1993,6 +1994,29 @@ function App() {
   // tabeli — bez otwierania modala edycji (Tura Druku; wcześniej druk
   // pojedynczego zlecenia był możliwy tylko dla kierownika przez edycję)
   const [printComboOrder, setPrintComboOrder] = useState<Order | null>(null)
+  // Karta zlecenia (audyt UX etap 2a): klik w wiersz listy → panel z prawej, lista zostaje obok.
+  // Drugi klik w ten sam wiersz (dwuklik) → formularz zlecenia jak dotąd (kierownik edytuje, reszta podgląd).
+  const [kartaZlecenia, setKartaZlecenia] = useState<Order | null>(null)
+  const kartaKlik = useRef<{ id: number | undefined; t: number }>({ id: undefined, t: 0 })
+  const otworzKarteZlecenia = useCallback((order: Order) => {
+    const teraz = Date.now()
+    const dwuklik = kartaKlik.current.id === order.id && teraz - kartaKlik.current.t < 450
+    kartaKlik.current = { id: order.id, t: teraz }
+    if (dwuklik) {
+      openEditOrderModal(order)
+      return
+    }
+    setKartaZlecenia(order)
+  }, [openEditOrderModal])
+  const zamknijKarteZlecenia = useCallback(() => setKartaZlecenia(null), [])
+  // świeże dane z listy (realtime, zapis w formularzu) — karta nie pokazuje starego stanu
+  const kartaAktualna = useMemo(
+    () => (kartaZlecenia ? (orders.find((o) => o.id === kartaZlecenia.id) ?? kartaZlecenia) : null),
+    [kartaZlecenia, orders],
+  )
+  useEffect(() => {
+    setKartaZlecenia(null)
+  }, [activeTab])
   const toggleLabelSelect = useCallback((order: Order) => {
     const id = order.id
     if (id === undefined) return
@@ -3037,6 +3061,20 @@ function App() {
         onClose={() => setGlobalSearchOpen(false)}
         onNavigate={handleGlobalSearchNavigate}
       />
+      {kartaAktualna && (
+        <KartaZlecenia
+          order={kartaAktualna}
+          leadTimeRules={leadTimeRules}
+          canEdit={isManager}
+          canSeePrices={canSeePrices}
+          commentsCount={kartaAktualna.id != null ? orderCommentsCounts.get(kartaAktualna.id)?.total ?? 0 : 0}
+          onClose={zamknijKarteZlecenia}
+          onOpenForm={openEditOrderModal}
+          onComments={handleOpenCommentsPanel}
+          onHistory={handleShowOrderHistory}
+          onPrint={can(currentUser?.role, 'labels.print') ? setPrintComboOrder : undefined}
+        />
+      )}
       <OrderHistoryModal
         open={historyModal.open}
         orderId={historyModal.orderId}
@@ -4163,7 +4201,7 @@ function App() {
                     glassAllowances={glassAllowances}
                     orderCommentsCounts={orderCommentsCounts}
                     onOpenCommentsPanel={handleOpenCommentsPanel}
-                    onOpenEditOrderModal={openEditOrderModal}
+                    onOpenEditOrderModal={otworzKarteZlecenia}
                     onHandleRushToggle={handleRushToggle}
                     onHandleProblemToggle={handleProblemToggle}
                     onMarkProductionStageWithProfileInitials={guardedMarkProductionStage}
@@ -4198,7 +4236,7 @@ function App() {
                     orderCommentsCounts={orderCommentsCounts}
                     onOpenCommentsPanel={handleOpenCommentsPanel}
                     tableWrapperRef={ordersTableWrapperRef}
-                    onOpenEditOrderModal={openEditOrderModal}
+                    onOpenEditOrderModal={otworzKarteZlecenia}
                     onHandleRushToggle={handleRushToggle}
                     onHandleProblemToggle={handleProblemToggle}
                     onMarkProductionStageWithProfileInitials={guardedMarkProductionStage}
@@ -4235,7 +4273,7 @@ function App() {
                     glassAllowances={glassAllowances}
                     orderCommentsCounts={orderCommentsCounts}
                     onOpenCommentsPanel={handleOpenCommentsPanel}
-                    onOpenEditOrderModal={openEditOrderModal}
+                    onOpenEditOrderModal={otworzKarteZlecenia}
                     onHandleRushToggle={handleRushToggle}
                     onHandleProblemToggle={handleProblemToggle}
                     onMarkProductionStageWithProfileInitials={guardedMarkProductionStage}
@@ -4264,7 +4302,7 @@ function App() {
                     glassAllowances={glassAllowances}
                     orderCommentsCounts={orderCommentsCounts}
                     onOpenCommentsPanel={handleOpenCommentsPanel}
-                    onOpenEditOrderModal={openEditOrderModal}
+                    onOpenEditOrderModal={otworzKarteZlecenia}
                     onHandleRushToggle={handleRushToggle}
                     onHandleProblemToggle={handleProblemToggle}
                     onApplyReleaseDateUpdate={applyReleaseDateUpdate}
@@ -4413,7 +4451,7 @@ function App() {
                       orderCommentsCounts={orderCommentsCounts}
                       onOpenCommentsPanel={handleOpenCommentsPanel}
                       tableWrapperRef={ordersTableWrapperRef}
-                      onOpenEditOrderModal={openEditOrderModal}
+                      onOpenEditOrderModal={otworzKarteZlecenia}
                       onHandleRushToggle={handleRushToggle}
                     onHandleProblemToggle={handleProblemToggle}
                       onMarkProductionStageWithProfileInitials={guardedMarkProductionStage}

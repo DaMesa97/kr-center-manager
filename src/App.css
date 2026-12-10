@@ -10863,3 +10863,67 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
 .crm-nowa-podp { margin: 0; }
 .crm-nowa-akcje { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 .crm-nowa-akcje-prawo { display: flex; gap: 8px; }
+
+/* ── Karta zlecenia w panelu bocznym (audyt UX etap 2a) ─────────────── */
+.karta-zl { position: fixed; top: 0; right: 0; bottom: 0; width: min(620px, 100vw); z-index: 900; background: #fff; border-left: 1px solid #e3e6eb; box-shadow: -12px 0 32px rgba(17, 24, 39, 0.10); display: flex; flex-direction: column; color: #111827; animation: karta-zl-wjazd 0.16s ease-out; }
+@keyframes karta-zl-wjazd { from { transform: translateX(24px); opacity: 0.4; } to { transform: none; opacity: 1; } }
+.karta-zl .muted { color: #6b7280; }
+.karta-zl-gora { padding: 16px 20px 12px; border-bottom: 1px solid #e3e6eb; display: flex; flex-direction: column; gap: 10px; }
+.karta-zl-tytul { display: flex; align-items: flex-start; gap: 12px; }
+.karta-zl-tytul-tekst { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.karta-zl-plakietki { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.karta-zl-plakietki h2 { margin: 0; font-size: 24px; font-weight: 700; }
+.karta-zl-chip { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: #eef2ff; color: #1e3a8a; }
+.karta-zl-chip--pilne { background: #fee2e2; color: #991b1b; }
+.karta-zl-chip--anul { background: #e5e7eb; color: #374151; }
+.karta-zl-chip--problem { background: #ffedd5; color: #9a3412; }
+.karta-zl-podtytul { font-size: 14px; color: #374151; }
+.karta-zl-zamknij { width: 36px; height: 36px; flex-shrink: 0; border-radius: 8px; border: 1px solid #e3e6eb; background: #fff; font-size: 16px; cursor: pointer; }
+.karta-zl-zamknij:hover { background: #f3f4f6; }
+.karta-zl-akcje { display: flex; flex-wrap: wrap; gap: 8px; }
+.karta-zl-akcje button { height: 34px; padding: 0 14px; font-size: 13px; border-radius: 8px; }
+.karta-zl-kroki { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.karta-zl-krok { display: flex; flex-direction: column; gap: 2px; padding: 7px 10px; border-radius: 10px; background: #f3f4f6; color: #374151; font-size: 12px; }
+.karta-zl-krok span { font-size: 11px; }
+.karta-zl-krok--zrobione { background: #ecfdf5; color: #065f46; }
+.karta-zl-krok--teraz { background: #111827; color: #fff; }
+.karta-zl-zakladki { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 0 20px; border-bottom: 1px solid #e3e6eb; }
+.karta-zl-zakladki button { height: 40px; border: 0; background: none; padding: 0; font: inherit; font-size: 14px; color: #374151; cursor: pointer; }
+.karta-zl-zakladki button.is-active { color: #1e3a8a; font-weight: 600; box-shadow: inset 0 -2px 0 #1e3a8a; }
+.karta-zl-tresc { flex: 1; overflow-y: auto; padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 14px; }
+.karta-zl-problem { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: #7c2d12; }
+.karta-zl-problem b { font-size: 14px; color: #9a3412; }
+.karta-zl-kafle { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.karta-zl-kafel { border: 1px solid #e3e6eb; border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.karta-zl-kafel > span { font-size: 12px; color: #4b5563; }
+.karta-zl-kafel > b { font-size: 14px; }
+.karta-zl-zle { color: #b91c1c; }
+.karta-zl-uwaga { color: #b45309; }
+.karta-zl-ok { color: #047857; }
+.karta-zl-sekcja { display: flex; flex-direction: column; gap: 6px; }
+.karta-zl-sekcja h3 { margin: 0; font-size: 12px; font-weight: 700; color: #4b5563; letter-spacing: 0.04em; text-transform: uppercase; }
+.karta-zl-etapy { list-style: none; margin: 0; padding: 0; border: 1px solid #e3e6eb; border-radius: 12px; overflow: hidden; }
+.karta-zl-etap { display: flex; align-items: center; gap: 12px; padding: 9px 14px; font-size: 13px; }
+.karta-zl-etap + .karta-zl-etap { border-top: 1px solid #eef0f3; }
+.karta-zl-etap b { width: 230px; flex-shrink: 0; font-weight: 600; }
+.karta-zl-etap span:last-child { flex: 1; color: #374151; }
+.karta-zl-kropka { width: 11px; height: 11px; border-radius: 999px; flex-shrink: 0; background: #d1d5db; }
+.karta-zl-etap--ok .karta-zl-kropka { background: #047857; }
+.karta-zl-etap--stop .karta-zl-kropka { background: #c2410c; }
+.karta-zl-etap--stop span:last-child { color: #9a3412; font-weight: 600; }
+.karta-zl-etap--na .karta-zl-kropka { background: #fff; border: 2px solid #9ca3af; }
+.karta-zl-uwagi { margin: 0; white-space: pre-wrap; font-size: 14px; line-height: 1.45; }
+.karta-zl-spec { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 16px; }
+.karta-zl-spec > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid #eef0f3; font-size: 13px; }
+.karta-zl-spec dt { color: #4b5563; }
+.karta-zl-spec dd { margin: 0; font-weight: 600; text-align: right; white-space: pre-wrap; }
+.karta-zl-lista { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.karta-zl-historia { list-style: none; padding-left: 0; }
+.karta-zl-tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
+.karta-zl-tabela th { text-align: left; font-size: 12px; color: #4b5563; font-weight: 600; padding: 6px 8px; border-bottom: 1px solid #e3e6eb; }
+.karta-zl-tabela td { padding: 6px 8px; border-bottom: 1px solid #eef0f3; }
+.karta-zl-tabela .num { text-align: right; white-space: nowrap; }
+.karta-zl-link { border: 0; background: none; padding: 0; font: inherit; color: #1e3a8a; font-weight: 600; cursor: pointer; text-decoration: underline; }
+.karta-zl-link:hover { color: #111827; }
+body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-right: min(620px, 100vw); }
+@media (max-width: 1100px) { body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-right: 0; } }
