@@ -10927,3 +10927,8 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
 .karta-zl-link:hover { color: #111827; }
 body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-right: min(620px, 100vw); }
 @media (max-width: 1100px) { body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-right: 0; } }
+.app-toolbar-szukaj { display: inline-flex; align-items: center; gap: 8px; height: 32px; min-width: 0; flex: 0 1 380px; margin: 0 12px; padding: 0 10px; border: 1px solid #d1d5db; border-radius: 8px; background: #f9fafb; color: #6b7280; font: inherit; font-size: 13px; cursor: text; text-align: left; }
+.app-toolbar-szukaj:hover { border-color: #9ca3af; background: #fff; }
+.app-toolbar-szukaj-tekst { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-toolbar-szukaj kbd { font: inherit; font-size: 11px; padding: 1px 6px; border: 1px solid #d1d5db; border-radius: 4px; background: #fff; color: #4b5563; }
+@media (max-width: 900px) { .app-toolbar-szukaj-tekst, .app-toolbar-szukaj kbd { display: none; } .app-toolbar-szukaj { flex: 0 0 auto; } }

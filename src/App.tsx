@@ -1181,6 +1181,8 @@ function App() {
       setHideCompletedOrders(true)
     }
   }, [activeTab, setHideCompletedOrders])
+  // Wynik szukania (Ctrl+K / pole „Szukaj zlecenia”, CRM) otwiera też kartę zlecenia, gdy lista się wczyta
+  const [kartaCzeka, setKartaCzeka] = useState<number | null>(null)
   const handleGlobalSearchNavigate = useCallback((order: SearchResult) => {
     if (order.archived) {
       // Wynik z orders_archive — prowadzi do zakładki Archiwum z prefiltrem
@@ -1192,6 +1194,7 @@ function App() {
     if ((TABS as readonly string[]).includes(cat)) {
       setActiveTab(cat as (typeof TABS)[number])
       setActiveSubTab('Zamówienia')
+      if (Number.isFinite(order.id) && ['STA', 'Disting', 'ST', 'Bastion', 'Techniczne'].includes(cat)) setKartaCzeka(order.id)
       setSearchTerm(order.order_number)
       setShowCancelledOrders(true)
       // 27.11 (testy): „Ukryj wydane” wyłączamy tylko dla wydanego zlecenia (inaczej go nie widać) i tylko
@@ -2017,6 +2020,18 @@ function App() {
   useEffect(() => {
     setKartaZlecenia(null)
   }, [activeTab])
+  useEffect(() => {
+    if (kartaCzeka == null) return
+    const o = orders.find((x) => x.id === kartaCzeka)
+    if (o) {
+      setKartaZlecenia(o)
+      setKartaCzeka(null)
+      return
+    }
+    // nie ma na liście (np. odfiltrowane) — nie otwieraj „z zaskoczenia” po kilku minutach
+    const t = window.setTimeout(() => setKartaCzeka(null), 15000)
+    return () => window.clearTimeout(t)
+  }, [kartaCzeka, orders])
   const toggleLabelSelect = useCallback((order: Order) => {
     const id = order.id
     if (id === undefined) return
@@ -3261,6 +3276,7 @@ function App() {
           onNavigateTab={(tab) => setActiveTab(tab as (typeof TABS)[number])}
           onAddContractor={openAddContractorModal}
           onAddUser={openAddUserModal}
+          onOpenSearch={authSession ? () => setGlobalSearchOpen(true) : undefined}
           onNewOrder={
             activeTab === 'Aluminium'
               ? () => { setAluReimportNumber(null); setAluImportOpen(true) }

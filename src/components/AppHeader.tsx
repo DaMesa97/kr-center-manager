@@ -213,6 +213,8 @@ type AppHeaderProps = {
   onAddContractor: () => void
   onAddUser: () => void
   onNewOrder: () => void
+  /** widoczne pole „Szukaj zlecenia” (to samo okno co Ctrl+K) */
+  onOpenSearch?: () => void
   /** inny napis przycisku (np. „Wgraj listę produkcyjną” dla aluminium) */
   newOrderLabel?: string
   /** „+ Nowe zamówienie” tylko dla kierowników (pracownik hali / magazynier nie zakłada zleceń) */
@@ -246,6 +248,7 @@ export default function AppHeader({
   onAddContractor,
   onAddUser,
   onNewOrder,
+  onOpenSearch,
   newOrderLabel,
   canCreateOrder,
   onSignOut,
@@ -324,6 +327,18 @@ export default function AppHeader({
     <>
       <header className="app-toolbar">
         <h2 className="app-toolbar-title">{sectionTitle[activeTab] ?? activeTab}</h2>
+        {onOpenSearch && (
+          <button
+            type="button"
+            className="app-toolbar-szukaj"
+            onClick={onOpenSearch}
+            title="Szukaj zlecenia we wszystkich kategoriach i w archiwum (Ctrl+K)"
+          >
+            <span aria-hidden="true">🔍</span>
+            <span className="app-toolbar-szukaj-tekst">Szukaj zlecenia: numer, firma, nr klienta…</span>
+            <kbd>Ctrl+K</kbd>
+          </button>
+        )}
 
         <div className="app-toolbar-right">
           {isCompaniesTab ? (
