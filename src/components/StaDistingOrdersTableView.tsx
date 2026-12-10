@@ -430,6 +430,7 @@ function StaDistingOrdersTableView({
       columns={columns}
       wrapperClassName="orders-table-wrapper"
       tableWrapperRef={tableWrapperRef}
+      zrodlo="zlecenia"
       emptyText="Brak zamówień spełniających kryteria wyszukiwania."
       rowClassName={(order) => {
         const partner = partnerCancelLabel(order) !== null

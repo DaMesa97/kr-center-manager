@@ -80,6 +80,7 @@ function TechniczneOrdersTableView({
       columns={columns}
       wrapperClassName="orders-table-wrapper"
       tableWrapperRef={tableWrapperRef}
+      zrodlo="zlecenia"
       emptyText="Brak zamówień spełniających kryteria wyszukiwania."
       rowClassName={(order) => orderRowClassName(order, isManager)}
       onRowClick={(order) => onOpenEditOrderModal(order)}

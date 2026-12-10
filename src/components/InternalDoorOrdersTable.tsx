@@ -186,6 +186,7 @@ function InternalDoorOrdersTable({ orders, items, picks, onShowDetails, tableWra
       columns={columns}
       wrapperClassName="orders-table-wrapper"
       tableWrapperRef={tableWrapperRef}
+      zrodlo="zlecenia"
       emptyText="Brak zamówień drzwi wewnętrznych"
       rowClassName={(o) => `orders-table-row orders-table-row--clickable${isOrderCancelled(o) ? ' int-door-row--cancelled' : ''}`}
       rowTitle={(o) => (isOrderCancelled(o) ? cancelledReason(o) || 'Anulowane' : undefined)}

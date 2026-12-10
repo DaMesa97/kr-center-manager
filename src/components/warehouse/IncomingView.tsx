@@ -83,6 +83,7 @@ function IncomingView({ incoming, components, loading, onRefresh }: Props) {
           rows={rows}
           rowKey={(r) => r.component_id}
           columns={incomingColumns}
+          zrodlo="magazyn.zd"
           emptyText="Nic nie jest w drodze — brak niedostarczonych pozycji w wysłanych zamówieniach do dostawców."
         />
       )}

@@ -166,6 +166,7 @@ function MmView({ mmGroups, loading, isManager, warehouses, onCreate, onPreview 
           rows={sorted}
           rowKey={(row) => `${row.reference_doc}-${row.warehouse_from_id}-${row.warehouse_to_id}`}
           columns={columns}
+          zrodlo="magazyn.mm"
           emptyText="Brak przesunięć do wyświetlenia."
         />
       )}

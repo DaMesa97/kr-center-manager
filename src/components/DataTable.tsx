@@ -20,6 +20,7 @@ import { TopScrollTableWrapper } from './TopScrollTableWrapper'
 import { sortRows, toggleSort, type SortState } from '../lib/tableSort'
 import { applySavedColumnWidths, attachColumnResize } from '../lib/columnResize'
 import { krokPietrowania, type StanPietrowania } from '../lib/pietrowanieKolumn'
+import { useBladPobrania } from '../lib/bledyPobrania'
 
 export type DataTableColumn<T> = {
   /** Unikalny klucz kolumny (też klucz sortowania). */
@@ -72,6 +73,12 @@ type Props<T> = {
   /** Opcjonalny <colgroup> (szerokości kolumn podpięte pod CSS col.*). */
   colgroup?: ReactNode
   emptyText?: ReactNode
+  /**
+   * Źródło danych w rejestrze błędów pobierania (lib/bledyPobrania), np. 'zlecenia', 'magazyn.ruchy'.
+   * Gdy ostatnie wczytanie się nie udało: pusta tabela pokazuje błąd i „Spróbuj ponownie” zamiast emptyText,
+   * a tabela z wierszami — pasek „lista może być nieaktualna” (audyt UX #9).
+   */
+  zrodlo?: string | readonly string[]
   /** Treść zamiast wierszy, gdy loading = true. */
   loading?: boolean
   loadingText?: ReactNode
@@ -111,6 +118,7 @@ export default function DataTable<T>({
   wrapped = true,
   colgroup,
   emptyText = 'Brak danych.',
+  zrodlo,
   loading,
   loadingText = 'Ładowanie…',
   rowClassName,
@@ -126,6 +134,7 @@ export default function DataTable<T>({
   sort: sortProp,
   onSortChange,
 }: Props<T>) {
+  const bladPobrania = useBladPobrania(zrodlo)
   const tableRef = useRef<HTMLTableElement>(null)
   // resize kolumn: przeciąganie krawędzi nagłówka; szerokości per KLUCZ kolumny,
   // tabela rozpoznawana po kluczach WSZYSTKICH kolumn (stałe mimo piętrowania)
@@ -332,6 +341,20 @@ export default function DataTable<T>({
         </td>
       </tr>
     )
+  } else if (sortedRows.length === 0 && bladPobrania) {
+    body = (
+      <tr>
+        <td colSpan={visible.length} className="data-table-empty data-table-blad" role="alert">
+          <b>Nie udało się wczytać listy</b> — to nie znaczy, że jest pusta.
+          <span className="data-table-blad-szczegol">{bladPobrania.komunikat}</span>
+          {bladPobrania.ponow && (
+            <button type="button" className="btn btn-sm" onClick={bladPobrania.ponow}>
+              Spróbuj ponownie
+            </button>
+          )}
+        </td>
+      </tr>
+    )
   } else if (sortedRows.length === 0) {
     body = (
       <tr>
@@ -397,6 +420,19 @@ export default function DataTable<T>({
       {colgroup}
       {header}
       <tbody>
+        {bladPobrania && !loading && sortedRows.length > 0 && (
+          <tr>
+            <td colSpan={visible.length} className="data-table-blad data-table-blad--pasek" role="alert">
+              Ostatnie odświeżenie się nie udało — lista może być nieaktualna.
+              <span className="data-table-blad-szczegol">{bladPobrania.komunikat}</span>
+              {bladPobrania.ponow && (
+                <button type="button" className="btn btn-sm" onClick={bladPobrania.ponow}>
+                  Spróbuj ponownie
+                </button>
+              )}
+            </td>
+          </tr>
+        )}
         {body}
         {sentinel}
       </tbody>

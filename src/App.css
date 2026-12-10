@@ -3825,6 +3825,29 @@ html.hl-off-priority:not(.hl-off-notes) .orders-table tbody tr.orders-table-row-
   background: #ffe4e6;
   color: #9f1239;
 }
+.movement-type-badge--kor {
+  background: #ffedd5;
+  color: #9a3412;
+}
+
+/* ── Korekta PZ / MM w podglądzie dokumentu (audyt UX, etap 1) ───── */
+.doc-korekta { margin: 0.75rem 1rem 0; display: flex; flex-direction: column; gap: 10px; }
+.doc-korekta-info { margin: 0; font-size: 0.88rem; line-height: 1.5; color: #475569; }
+.doc-korekta-tabela { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.doc-korekta-tabela th, .doc-korekta-tabela td { padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+.doc-korekta-tabela th:nth-child(n+2), .doc-korekta-tabela td:nth-child(n+2) { text-align: right; }
+.doc-korekta-tabela input { width: 96px; text-align: right; }
+.doc-korekta-zmiana { color: #9a3412; font-weight: 600; }
+.doc-korekta-powod { display: flex; flex-direction: column; gap: 4px; font-size: 0.88rem; font-weight: 600; }
+.doc-korekta-powod input { font-weight: 400; }
+
+/* ── Błąd wczytania listy zamiast „Brak …” (audyt UX #9) ──────────── */
+.orders-table td.data-table-blad { color: #7f1d1d; background: #fef2f2; }
+.data-table-blad { display: table-cell; }
+.data-table-blad .btn { margin-left: 12px; vertical-align: middle; }
+.data-table-blad-szczegol { display: block; margin-top: 4px; font-size: 0.82rem; color: #991b1b; opacity: 0.85; }
+.orders-table td.data-table-blad--pasek { padding: 8px 12px; text-align: left; font-size: 0.88rem; }
+.data-table-blad--pasek .data-table-blad-szczegol { display: inline; margin: 0 0 0 8px; }
 
 /* ── Modal zgłoszenia zniszczenia (drugi gatunek) ─────────────────── */
 .damage-modal {

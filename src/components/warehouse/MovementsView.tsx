@@ -62,6 +62,7 @@ const MOVEMENT_TYPE_DESCRIPTIONS: Record<string, string> = {
   ZWR: 'ZWR — Zwrot (np. z anulowanego zamówienia)',
   INW: 'INW — Korekta inwentaryzacyjna (spis z natury)',
   ZN: 'ZN — Zniszczenie / drugi gatunek',
+  KOR: 'KOR — Korekta PZ lub MM (ilość na dokumencie zmniejszona, z powodem)',
 }
 
 function formatQuantityDisplay(m: WarehouseMovementRow): string {
@@ -78,6 +79,9 @@ function formatQuantityDisplay(m: WarehouseMovementRow): string {
     case 'INW':
       // kierunek korekty po magazynie: do = nadwyżka, z = niedobór
       return m.warehouse_to_id != null ? `+${abs}` : `-${abs}`
+    case 'KOR':
+      // korekta PZ zdejmuje ze stanu; korekta MM przesuwa z powrotem (z → do)
+      return m.warehouse_to_id != null ? String(abs) : `-${abs}`
     default:
       return String(m.quantity)
   }
@@ -301,6 +305,7 @@ function MovementsView({ movements, loading, truncated, onLoadMore, warehouses, 
             <option value="ZWR">ZWR</option>
             <option value="INW">INW (korekty spisu)</option>
             <option value="ZN">ZN (zniszczenia)</option>
+            <option value="KOR">KOR (korekty PZ / MM)</option>
           </select>
         </label>
         <label className="movements-view-filter">
@@ -385,6 +390,7 @@ function MovementsView({ movements, loading, truncated, onLoadMore, warehouses, 
           columns={columns}
           rowKey={(r) => (r.kind === 'doc' ? r.g.key : r.key)}
           className="movements-view-table"
+          zrodlo="magazyn.ruchy"
           emptyText="Brak ruchów do wyświetlenia."
           renderRow={(r) => {
             if (r.kind !== 'doc') return undefined

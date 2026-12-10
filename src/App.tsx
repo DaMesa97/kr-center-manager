@@ -3553,6 +3553,15 @@ function App() {
             referenceDoc={docDetailsModal.referenceDoc}
             movementType={docDetailsModal.movementType}
             onClose={handleCloseDocDetails}
+            canCorrect={isManager}
+            pushToast={pushToast}
+            onCorrected={() => {
+              void fetchWarehouseStock()
+              void fetchWarehouseMovements()
+              void fetchPzGroups()
+              void fetchMmGroups()
+              void fetchPurchaseOrders()
+            }}
           />
         )}
 

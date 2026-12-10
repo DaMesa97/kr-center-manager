@@ -673,6 +673,7 @@ function ComponentsView({
             rows={filtered}
             rowKey={(row) => row.id}
             columns={componentColumns}
+            zrodlo={['magazyn.komponenty', 'magazyn.stany']}
             emptyText="Brak komponentów spełniających kryteria."
           />
         </div>

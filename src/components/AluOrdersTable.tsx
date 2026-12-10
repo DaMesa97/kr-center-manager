@@ -301,6 +301,7 @@ export default function AluOrdersTable({
       wrapperClassName="orders-table-wrapper"
       tableWrapperRef={tableWrapperRef}
       loading={loading && orders.length === 0}
+      zrodlo="zlecenia"
       emptyText="Brak zleceń stolarki aluminiowej — wgraj listę produkcyjną (PDF z AluronCAD)."
       rowClassName={(o) => `orders-table-row orders-table-row--clickable ${orderStatus(o) === 'cancelled' ? 'orders-table-row--cancelled-own' : ''}`}
       onRowClick={(o) => onShowDetails(o)}

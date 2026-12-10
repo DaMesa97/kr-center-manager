@@ -135,6 +135,7 @@ function PzView({ pzGroups, loading, isManager, warehouses, onCreate, onPreview 
           rows={sorted}
           rowKey={(row) => `${row.reference_doc}-${row.warehouse_id}`}
           columns={columns}
+          zrodlo="magazyn.pz"
           emptyText="Brak przyjęć do wyświetlenia."
         />
       )}

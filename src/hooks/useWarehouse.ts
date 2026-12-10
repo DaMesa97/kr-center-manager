@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { appAlert, appChoice, appConfirm } from '../lib/appDialogs'
+import { oznaczPobranie } from '../lib/bledyPobrania'
 import { isInventoryLockError } from '../lib/inventory'
 import { rebuildSummary } from '../lib/recipeRebuild'
 import { mmReservationPrompt, movedReservationsBy, parseMmReservationPreview } from '../lib/mmReservations'
@@ -90,6 +91,8 @@ export function useWarehouse({
     open: boolean
     component: WarehouseComponent | null
   }>({ open: false, component: null })
+  /** audyt UX #9: „Spróbuj ponownie” w tabelach magazynu → najnowsze funkcje pobierania (przypisane niżej) */
+  const ponowMagazyn = useRef<Record<string, () => void>>({})
   const [docDetailsModal, setDocDetailsModal] = useState<{
     open: boolean
     referenceDoc: string | null
@@ -162,6 +165,7 @@ export function useWarehouse({
       from += PAGE
     }
     setWarehouseComponentsLoading(false)
+    oznaczPobranie('magazyn.komponenty', fetchError, () => ponowMagazyn.current.komponenty?.())
     if (fetchError) {
       pushToast(`Błąd: ${fetchError.message}`, 'error')
       return
@@ -239,6 +243,7 @@ export function useWarehouse({
       from += PAGE
     }
     setWarehouseStockLoading(false)
+    oznaczPobranie('magazyn.stany', fetchError, () => ponowMagazyn.current.stany?.())
     if (fetchError) {
       pushToast(`Błąd: ${fetchError.message}`, 'error')
       return
@@ -358,6 +363,7 @@ export function useWarehouse({
       { max: limit },
     )
     setWarehouseMovementsLoading(false)
+    oznaczPobranie('magazyn.ruchy', error, () => ponowMagazyn.current.ruchy?.())
     if (error) {
       pushToast(`Błąd: ${error.message}`, 'error')
       return
@@ -421,6 +427,7 @@ export function useWarehouse({
       .order('created_at', { ascending: false })
       .limit(1000)
     setPzGroupsLoading(false)
+    oznaczPobranie('magazyn.pz', error, () => ponowMagazyn.current.pz?.())
     if (error) {
       pushToast(`Błąd: ${error.message}`, 'error')
       return
@@ -470,6 +477,7 @@ export function useWarehouse({
       .order('created_at', { ascending: false })
       .limit(1000)
     setMmGroupsLoading(false)
+    oznaczPobranie('magazyn.mm', error, () => ponowMagazyn.current.mm?.())
     if (error) {
       pushToast(`Błąd: ${error.message}`, 'error')
       return
@@ -602,6 +610,7 @@ export function useWarehouse({
       ),
     ])
     setPurchaseOrdersLoading(false)
+    oznaczPobranie('magazyn.zd', poRes.error ?? itemsRes.error, () => ponowMagazyn.current.zd?.())
     if (poRes.error) {
       pushToast(`Błąd: ${poRes.error.message}`, 'error')
       return
@@ -2105,6 +2114,15 @@ export function useWarehouse({
     fetchMmGroups,
     fetchPurchaseOrders,
   ])
+
+  ponowMagazyn.current = {
+    komponenty: () => void fetchWarehouseComponents(),
+    stany: () => void fetchWarehouseStock(),
+    ruchy: () => void fetchWarehouseMovements(),
+    pz: () => void fetchPzGroups(),
+    mm: () => void fetchMmGroups(),
+    zd: () => void fetchPurchaseOrders(),
+  }
 
   // ---------------------------------------------------------------------------
   // Return

@@ -85,6 +85,7 @@ import { stanSwiezegoOdczytu } from '../lib/orderCancelled'
 import { releaseErrorText, releaseFailureMessage } from '../lib/stockReleaseFailure'
 import { reportStockReleaseFailure } from '../lib/stockReleaseFailureRpc'
 import { ORDER_LIST_COLUMNS, brakKolumnyWLiscie, orderSelect } from '../lib/orderColumns'
+import { oznaczPobranie } from '../lib/bledyPobrania'
 
 /** Dialog braków przy wydaniu z tabeli zamówień / oznaczeniu wydania */
 export type StageReleaseShortageState = {
@@ -225,6 +226,8 @@ export function useOrders({
   const [orders, setOrders] = useState<Order[]>([])
   // Najnowsza żądana kategoria — chroni fetchOrders przed race przy przełączaniu zakładek
   const latestFetchTabRef = useRef(activeTab)
+  /** „Spróbuj ponownie” w tabeli (rejestr błędów pobierania) — zawsze najnowsze fetchOrders */
+  const fetchOrdersRef = useRef<(() => Promise<void>) | null>(null)
   // Guard przeciw podwójnemu zapisowi zamówienia (double-click zanim isSaving zadziała)
   const isSavingRef = useRef(false)
   const [internalDoorItems, setInternalDoorItems] = useState<InternalDoorItem[]>([])
@@ -706,9 +709,13 @@ export function useOrders({
     if (latestFetchTabRef.current !== fetchTab) return
     const error = fetchError
     const ordersData = allOrders
+    // audyt UX #9: błąd widać w tabeli (DataTable zrodlo="zlecenia") z „Spróbuj ponownie”, nie tylko w toaście
+    oznaczPobranie('zlecenia', error, () => { void fetchOrdersRef.current?.() })
     if (error) {
       console.error(error)
       pushToast(`Nie udało się wczytać zamówień: ${error.message}`, 'error')
+      // lista z poprzedniej kategorii nie może udawać tej, której nie wczytano
+      if (allOrders.length === 0) setOrders((prev) => (prev.length > 0 && prev[0].category !== fetchTab ? [] : prev))
       setLoading(false)
     } else {
       const loaded = sortOrders(ordersData as Order[])
@@ -769,6 +776,7 @@ export function useOrders({
     }
     setLoading(false)
   }, [activeTab, fetchInternalDoorItemsForVisibleOrders, touchSession, pushToast])
+  fetchOrdersRef.current = fetchOrders
 
   // Odznaczenie „Ukryj wydane” przy liście załadowanej tylko z otwartych — dociągnij całość.
   // Zaznaczenie z powrotem niczego nie ładuje (filtr w przeglądarce chowa wydane jak dotąd).

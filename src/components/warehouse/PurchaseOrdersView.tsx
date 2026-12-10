@@ -280,6 +280,7 @@ export default function PurchaseOrdersView({
         rows={filtered}
         rowKey={(po) => po.id}
         columns={columns}
+        zrodlo="magazyn.zd"
         emptyText="Brak zamówień. Pierwsze zamówienia pojawią się po wygenerowaniu z listy zakupowej w sekcji Zamawianie."
       />
       </>

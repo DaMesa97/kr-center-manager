@@ -222,6 +222,7 @@ function StOrdersTableView({
       className="orders-table--st-stages"
       wrapperClassName="orders-table-wrapper"
       tableWrapperRef={tableWrapperRef}
+      zrodlo="zlecenia"
       emptyText="Brak zamówień spełniających kryteria wyszukiwania."
       rowClassName={(order) => {
         const partner = partnerCancelled(order)

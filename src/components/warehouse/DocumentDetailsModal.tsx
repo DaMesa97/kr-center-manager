@@ -3,16 +3,25 @@ import { createPortal } from 'react-dom'
 import { supabase } from '../../supabaseClient'
 import Spinner from '../Spinner'
 import DataTable, { type DataTableColumn } from '../DataTable'
+import { appConfirm } from '../../lib/appDialogs'
+import { pozycjeDoKorekty, sprawdzKorekte, type RuchKorekty } from '../../lib/korektaDokumentu'
+import type { ToastVariant } from '../../types'
 
 export type DocumentDetailsModalProps = {
   open: boolean
   referenceDoc: string | null
   movementType: 'PZ' | 'MM' | null
   onClose: () => void
+  /** kierownik: „Korekta dokumentu” (correct_warehouse_document — tylko w dół, z powodem, ruch KOR) */
+  canCorrect?: boolean
+  pushToast?: (msg: string, variant: ToastVariant) => void
+  /** po korekcie — odśwież stany, ruchy i listy PZ/MM */
+  onCorrected?: () => void
 }
 
 type DetailRow = {
   id: number
+  component_id: number
   quantity: number
   notes: string | null
   component_code: string | null
@@ -61,14 +70,24 @@ export default function DocumentDetailsModal({
   referenceDoc,
   movementType,
   onClose,
+  canCorrect,
+  pushToast,
+  onCorrected,
 }: DocumentDetailsModalProps) {
   const [rows, setRows] = useState<DetailRow[]>([])
+  const [korekty, setKorekty] = useState<RuchKorekty[]>([])
   const [loading, setLoading] = useState(false)
   const [fetchError, setFetchError] = useState<string | null>(null)
+  const [odswiez, setOdswiez] = useState(0)
+  /** null = podgląd; obiekt = tryb korekty (wpisane nowe ilości po component_id) */
+  const [wpisane, setWpisane] = useState<Record<number, string> | null>(null)
+  const [powod, setPowod] = useState('')
+  const [zapis, setZapis] = useState(false)
 
   useEffect(() => {
     if (!open || !referenceDoc || !movementType) {
       setRows([])
+      setKorekty([])
       setFetchError(null)
       setLoading(false)
       return
@@ -80,6 +99,10 @@ export default function DocumentDetailsModal({
     setRows([])
 
     const run = async () => {
+      if (referenceDoc !== '(bez dokumentu)') {
+        const kor = await supabase.from('warehouse_movements').select('component_id, quantity').eq('movement_type', 'KOR').eq('reference_doc', referenceDoc)
+        if (!cancelled) setKorekty(kor.error ? [] : ((kor.data ?? []) as RuchKorekty[]))
+      }
       const selectWithProfiles = `
           *,
           warehouse_from:warehouses!warehouse_from_id(code),
@@ -147,6 +170,7 @@ export default function DocumentDetailsModal({
           const fromJoin = prof?.full_name?.trim() ? prof.full_name : null
           return {
             id: r.id as number,
+            component_id: Number(r.component_id),
             quantity: Number(r.quantity),
             notes: (r.notes as string | null) ?? null,
             component_code: wc?.code ?? null,
@@ -186,7 +210,61 @@ export default function DocumentDetailsModal({
     return () => {
       cancelled = true
     }
-  }, [open, referenceDoc, movementType])
+  }, [open, referenceDoc, movementType, odswiez])
+
+  const pozycjeKorekty = useMemo(
+    () =>
+      pozycjeDoKorekty(
+        rows.map((r) => ({
+          component_id: r.component_id,
+          quantity: r.quantity,
+          etykieta: [r.component_code, r.component_name].filter(Boolean).join(' — ') || `#${r.component_id}`,
+          jednostka: r.component_unit,
+        })),
+        korekty,
+      ),
+    [rows, korekty],
+  )
+  const bylyKorekty = korekty.length > 0
+  const moznaKorygowac = !!canCorrect && !!movementType && !!referenceDoc && referenceDoc !== '(bez dokumentu)' && rows.length > 0
+
+  const zapiszKorekte = async () => {
+    if (!wpisane || !movementType || !referenceDoc || zapis) return
+    const w = sprawdzKorekte(pozycjeKorekty, wpisane)
+    if (w.bledy.length) { pushToast?.(w.bledy.join('\n'), 'error'); return }
+    if (!w.pozycje.length) { pushToast?.('Nic nie zmieniono — wpisz mniejszą ilość przy pozycji, którą korygujesz', 'error'); return }
+    if (powod.trim().length < 3) { pushToast?.('Wpisz powód korekty (co najmniej 3 znaki)', 'error'); return }
+    const ok = await appConfirm(
+      `Korekta ${movementType} ${referenceDoc}:\n${w.opis.join('\n')}\n\nPowód: ${powod.trim()}\n\n${
+        movementType === 'PZ' ? 'Różnica zejdzie ze stanu magazynu' : 'Różnica wróci na magazyn, z którego przesunięto'
+      }${movementType === 'PZ' ? ', a przyjęta ilość na zamówieniu ZD (jeśli PZ było z ZD) się zmniejszy' : ''}. W historii zostanie ruch KOR z powodem. Brakujący towar przyjmuje się nowym PZ.`,
+      { title: `Korekta ${movementType} ${referenceDoc}`, confirmLabel: `Tak, koryguj ${referenceDoc}`, cancelLabel: 'Nie, wróć' },
+    )
+    if (!ok) return
+    setZapis(true)
+    const wyslij = (force: boolean) =>
+      supabase.rpc('correct_warehouse_document', { p_kind: movementType, p_ref: referenceDoc, p_items: w.pozycje, p_powod: powod.trim(), p_force: force })
+    let { error } = await wyslij(false)
+    if (error?.code === 'P0402') {
+      const mimo = await appConfirm(`${error.message}\n\nSkorygować mimo to? Stan na magazynie będzie ujemny, aż ktoś go wyrówna spisem z natury.`, {
+        title: 'Stan zejdzie poniżej zera',
+        confirmLabel: 'Tak, koryguj mimo to',
+        cancelLabel: 'Nie, wróć',
+      })
+      if (!mimo) { setZapis(false); return }
+      ({ error } = await wyslij(true))
+    }
+    setZapis(false)
+    if (error) {
+      pushToast?.(error.code === 'PGRST202' ? 'Korekta niedostępna — brak funkcji w bazie (migracja korekta_pz_mm)' : `Korekta nie zapisana: ${error.message}`, 'error')
+      return
+    }
+    pushToast?.(`Skorygowano ${referenceDoc} (${w.pozycje.length} poz.) — ruch KOR w historii`, 'success')
+    setWpisane(null)
+    setPowod('')
+    setOdswiez((n) => n + 1)
+    onCorrected?.()
+  }
 
   const meta = useMemo(() => {
     if (rows.length === 0) {
@@ -223,15 +301,15 @@ export default function DocumentDetailsModal({
       className="modal-overlay"
       role="dialog"
       aria-modal="true"
-      onClick={onClose}
+      onClick={() => { if (!wpisane) onClose() }}
     >
       <div
         className="order-modal order-modal--sta recipe-editor-modal"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="order-modal-header">
-          <h2>{title}</h2>
-          <button type="button" className="btn btn-icon btn-ghost" onClick={onClose}>
+          <h2>{wpisane ? `Korekta ${movementType} ${referenceDoc ?? ''}` : title}</h2>
+          <button type="button" className="btn btn-icon btn-ghost" onClick={onClose} disabled={zapis} aria-label="Zamknij">
             X
           </button>
         </div>
@@ -264,10 +342,72 @@ export default function DocumentDetailsModal({
             </p>
           )}
 
+          {wpisane ? (
+            <div className="doc-korekta">
+              <p className="doc-korekta-info">
+                Wpisz, ile <b>faktycznie</b> {movementType === 'PZ' ? 'przyjęto' : 'przesunięto'} — tylko przy pozycjach, które się nie zgadzają.
+                Korekta działa tylko w dół; brakujący towar przyjmij nowym PZ.
+              </p>
+              <table className="doc-korekta-tabela">
+                <thead>
+                  <tr>
+                    <th scope="col">Pozycja</th>
+                    <th scope="col">Na dokumencie</th>
+                    {bylyKorekty && <th scope="col">Już skorygowano</th>}
+                    <th scope="col">Jest</th>
+                    <th scope="col">Faktycznie</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pozycjeKorekty.map((p) => {
+                    const v = wpisane[p.component_id] ?? ''
+                    return (
+                      <tr key={p.component_id}>
+                        <td>{p.etykieta}</td>
+                        <td>{p.przyjeto}</td>
+                        {bylyKorekty && <td>{p.skorygowano || '—'}</td>}
+                        <td>{p.teraz}{p.jednostka ? ` ${p.jednostka}` : ''}</td>
+                        <td>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            className="search-input"
+                            aria-label={`Faktyczna ilość: ${p.etykieta}`}
+                            placeholder={String(p.teraz)}
+                            value={v}
+                            disabled={zapis}
+                            onChange={(e) => setWpisane({ ...wpisane, [p.component_id]: e.target.value })}
+                          />
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+              <label className="doc-korekta-powod">
+                Powód korekty (zostaje w historii)
+                <input
+                  type="text"
+                  className="search-input"
+                  value={powod}
+                  maxLength={300}
+                  disabled={zapis}
+                  placeholder="np. dostawca przywiózł 8 zamiast 10, pomyłka przy wpisywaniu"
+                  onChange={(e) => setPowod(e.target.value)}
+                />
+              </label>
+            </div>
+          ) : (
           <div className="recipe-editor-positions-section">
             <h3 className="order-field-full" style={{ margin: '0.75rem 0 0', gridColumn: '1 / -1' }}>
               Pozycje
             </h3>
+            {bylyKorekty && (
+              <p className="doc-korekta-info" style={{ margin: '0.25rem 1rem 0' }}>
+                Dokument był korygowany ({korekty.length} {korekty.length === 1 ? 'ruch' : 'ruchy'} KOR) — ilości poniżej są z dokumentu, aktualne
+                widać w „Korekta dokumentu” i w historii ruchów (typ KOR).
+              </p>
+            )}
             <div className="recipe-editor-positions-scroll">
               <DataTable
                 rows={rows}
@@ -278,16 +418,45 @@ export default function DocumentDetailsModal({
                 wrapperClassName="recipe-editor-positions-wrap"
                 loading={loading}
                 loadingText={<Spinner center label="Ładowanie…" />}
-                emptyText="Brak pozycji"
+                emptyText={fetchError ? 'Nie udało się wczytać pozycji' : 'Brak pozycji'}
               />
             </div>
           </div>
+          )}
         </div>
 
         <div className="order-form-actions">
-          <button type="button" className="btn btn-sm btn-primary" onClick={onClose}>
-            Zamknij
-          </button>
+          {wpisane ? (
+            <>
+              <button type="button" className="btn btn-sm" disabled={zapis} onClick={() => { setWpisane(null); setPowod('') }}>
+                Wróć bez zmian
+              </button>
+              <button type="button" className="btn btn-sm btn-primary" disabled={zapis} onClick={() => void zapiszKorekte()}>
+                {zapis ? 'Zapisuję…' : 'Zapisz korektę'}
+              </button>
+            </>
+          ) : (
+            <>
+              {fetchError && (
+                <button type="button" className="btn btn-sm" onClick={() => setOdswiez((n) => n + 1)}>
+                  Spróbuj ponownie
+                </button>
+              )}
+              {moznaKorygowac && !loading && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  title="Popraw ilość, gdy przyjęto / przesunięto mniej niż na dokumencie — tylko w dół, z powodem"
+                  onClick={() => { setWpisane({}); setPowod('') }}
+                >
+                  Korekta dokumentu…
+                </button>
+              )}
+              <button type="button" className="btn btn-sm btn-primary" onClick={onClose}>
+                Zamknij
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>,
