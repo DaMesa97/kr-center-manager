@@ -1213,6 +1213,37 @@ function App() {
     }
   }, [setActiveTab, setActiveSubTab, setSearchTerm, setShowCancelledOrders, setHideCompletedOrders, setSelectedProductionDay, setSourceFilter, setWykonawcaFilter])
 
+  // Powiadomienie → sprawa (audyt UX 2c): Weryfikacja podświetla i przewija do zlecenia; inne (wzmianka w
+  // komentarzu) otwierają kartę zlecenia w jego kategorii. Bez zlecenia — sama zakładka jak dotąd.
+  const [reviewFocusOrderId, setReviewFocusOrderId] = useState<number | null>(null)
+  const handleNotificationNavigate = useCallback((tab: string, orderId?: number | null) => {
+    if (orderId != null && tab === 'Weryfikacja') {
+      setReviewFocusOrderId(orderId)
+      setActiveTab('Weryfikacja')
+      return
+    }
+    if (orderId != null) {
+      void (async () => {
+        const { data, error } = await supabase
+          .from('orders')
+          .select('id, order_number, category, company, model, system, client_order_number, release_date, extra_fields')
+          .eq('id', orderId)
+          .maybeSingle()
+        if (error || !data) {
+          if (tab) setActiveTab(tab as (typeof TABS)[number])
+          pushToast(error ? `Nie udało się otworzyć zlecenia: ${error.message}` : 'Tego zlecenia nie ma już na liście (archiwum albo usunięte) — znajdziesz je przez Ctrl+K.', 'info')
+          return
+        }
+        handleGlobalSearchNavigate(data as SearchResult)
+      })()
+      return
+    }
+    if (tab) setActiveTab(tab as (typeof TABS)[number])
+  }, [setActiveTab, handleGlobalSearchNavigate, pushToast])
+  useEffect(() => {
+    if (activeTab !== 'Weryfikacja') setReviewFocusOrderId(null)
+  }, [activeTab])
+
   // CRM → Zamówienia (25.11): „otwórz zlecenie” prowadzi do zakładki kategorii jak wynik szukania globalnego
   const openOrderFromCrm = useCallback((o: Order) => {
     handleGlobalSearchNavigate({ id: Number(o.id), order_number: o.order_number, category: o.category ?? '', company: o.company, model: o.model ?? null, system: o.system ?? null, client_order_number: o.client_order_number ?? null, release_date: o.release_date ?? null, extra_fields: o.extra_fields })
@@ -3273,7 +3304,7 @@ function App() {
           isApiKeysTab={isApiKeysTab}
           currentUserFullName={currentUser?.full_name ?? ''}
           currentUserId={currentUser?.id ?? ''}
-          onNavigateTab={(tab) => setActiveTab(tab as (typeof TABS)[number])}
+          onNavigateTab={handleNotificationNavigate}
           onAddContractor={openAddContractorModal}
           onAddUser={openAddUserModal}
           onOpenSearch={authSession ? () => setGlobalSearchOpen(true) : undefined}
@@ -3867,6 +3898,7 @@ function App() {
             excelSync={excelSync}
             onCancelOrderById={handleCancelReviewOrder}
             focusSection={reviewFocus}
+            focusOrderId={reviewFocusOrderId}
             onFocusConsumed={() => setReviewFocus(null)}
           />
         ) : isAuditTab && isManager ? (

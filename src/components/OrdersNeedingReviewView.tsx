@@ -49,6 +49,8 @@ type Props = {
   onCancelOrderById: (orderId: number) => Promise<void>
   /** po wejściu z Pulpitu: przewiń do sekcji */
   focusSection?: ReviewFocus | null
+  /** zlecenie z powiadomienia — podświetlone i przewinięte (audyt UX 2c) */
+  focusOrderId?: number | null
   onFocusConsumed?: () => void
 }
 
@@ -86,6 +88,7 @@ export default function OrdersNeedingReviewView({
   excelSync,
   onCancelOrderById,
   focusSection,
+  focusOrderId = null,
   onFocusConsumed,
 }: Props) {
   const excelRef = useRef<HTMLDivElement>(null)
@@ -98,6 +101,17 @@ export default function OrdersNeedingReviewView({
     () => (pokazStare ? sortujWeryfikacje([...aktualne, ...stare]) : aktualne),
     [pokazStare, aktualne, stare],
   )
+
+  // 2c: powiadomienie o konkretnym zleceniu — pokaż starsze, jeśli tam jest, i przewiń do wiersza
+  useEffect(() => {
+    if (focusOrderId == null || loading) return
+    if (stare.some((o) => o.id === focusOrderId)) setPokazStare(true)
+    const t = window.setTimeout(() => {
+      document.querySelector('.orders-review-row--focus')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 120)
+    return () => window.clearTimeout(t)
+  }, [focusOrderId, loading, stare])
+  const klasaWiersza = (id: number) => (id === focusOrderId ? 'orders-review-row orders-review-row--focus' : 'orders-review-row')
 
   // #115: kafelek na Pulpicie prowadził na górę Weryfikacji — teraz przewija do sekcji
   useEffect(() => {
@@ -329,7 +343,7 @@ export default function OrdersNeedingReviewView({
           rowKey={(o) => o.id}
           columns={reviewColumns}
           className="orders-review-table"
-          rowClassName={() => 'orders-review-row'}
+          rowClassName={(o) => klasaWiersza(o.id)}
         />
       )}
 
@@ -361,7 +375,7 @@ export default function OrdersNeedingReviewView({
           rowKey={(r) => r.id}
           columns={erpColumns}
           className="orders-review-table"
-          rowClassName={() => 'orders-review-row'}
+          rowClassName={(r) => klasaWiersza(r.id)}
         />
       )}
 

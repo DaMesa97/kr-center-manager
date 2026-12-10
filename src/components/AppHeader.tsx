@@ -209,7 +209,7 @@ type AppHeaderProps = {
   isApiKeysTab: boolean
   currentUserFullName: string
   currentUserId: string
-  onNavigateTab: (tab: string) => void
+  onNavigateTab: (tab: string, orderId?: number | null) => void
   onAddContractor: () => void
   onAddUser: () => void
   onNewOrder: () => void

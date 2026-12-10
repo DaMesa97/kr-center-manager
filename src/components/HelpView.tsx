@@ -25,6 +25,13 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie',
     body: (
       <>
+        <h4>Wersja 1.1.37: karta zlecenia z boku, szukanie w nagłówku, powiadomienia prowadzą do zlecenia</h4>
+        <ul>
+          <li><b>Karta zlecenia</b>: klik w wiersz listy (STA, Disting, ST, Bastion, Techniczne) otwiera kartę z prawej strony — lista zostaje obok, klik w inny wiersz pokazuje kolejne zlecenie, <b>Esc</b> albo ✕ zamyka. Na karcie: gdzie jest zlecenie (Produkcja → Wydane → W trasie), termin, Optima (RO), problem z hali, etapy z inicjałami i godziną odhaczenia, specyfikacja, magazyn (braki i rezerwacje) i historia etapów. Przyciski: Edytuj (kierownik) / Pełne dane zlecenia, Komentarze, Drukuj etykietę, Historia zmian.</li>
+          <li><b>Dwuklik</b> w wiersz otwiera formularz zlecenia od razu, jak dotąd.</li>
+          <li><b>Szukaj zlecenia</b>: pole w górnym pasku (to samo co Ctrl+K) — numer, firma, nr klienta, model ze wszystkich kategorii i archiwum. Wybrany wynik otwiera od razu kartę zlecenia.</li>
+          <li><b>Powiadomienia</b>: klik w „Zamówienie do weryfikacji” albo błąd Optimy przewija Weryfikację do tego zlecenia i podświetla je na żółto. Wzmianka w komentarzu otwiera kartę zlecenia.</li>
+        </ul>
         <h4>Wersja 1.1.36: korekta PZ i MM, błąd wczytania zamiast pustej listy</h4>
         <ul>
           <li><b>Korekta PZ / MM</b> (kierownik): Magazyn → Dokumenty PZ / MM → „Podgląd” → <b>„Korekta dokumentu…”</b>. Wpisujesz, ile faktycznie przyjęto albo przesunięto (tylko mniej niż na dokumencie), i powód. Różnica schodzi ze stanu (przy MM wraca na magazyn, z którego przesunięto), a przy PZ z zamówienia ZD zmniejsza się też przyjęta ilość na ZD. W historii ruchów zostaje ruch <b>KOR</b> z powodem (filtr „KOR”). Brakujący towar przyjmuje się nowym PZ.</li>
