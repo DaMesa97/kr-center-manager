@@ -25,6 +25,10 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone',
     body: (
       <>
+        <h4>Wersja 1.1.41: karta zlecenia — prawdziwy termin</h4>
+        <ul>
+          <li>Kafelek <b>Termin</b> na karcie zlecenia pokazuje teraz datę terminu z reguł terminów (np. „30.12.2026 (14 dni rob.)”; z naświetlem/dostawką 42 dni, Bastion 56). Wcześniej pokazywał, ile dni minęło od zamówienia — to jest teraz osobną linijką pod spodem („zamówione 1 dzień roboczy temu”), razem z nazwą reguły.</li>
+        </ul>
         <h4>Wersja 1.1.40: lista zleceń — szybkie filtry, zapisane widoki, akcje na wielu zleceniach</h4>
         <ul>
           <li><b>Pokaż tylko</b> (nad listą zleceń): przyciski <b>Pilne</b>, <b>Problem z hali</b>, <b>Wstrzymane</b>, <b>Po terminie</b>, <b>Zbliża się termin</b> — przy każdym liczba zleceń na tej liście. Klik włącza, drugi klik wyłącza. Kilka naraz = zlecenia z dowolnym z nich (np. Pilne + Po terminie). Działają razem z wyszukiwarką, dniem, datą i wykonawcą.</li>

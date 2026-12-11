@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import type { LeadTimeRule, Order, OrderCategory } from '../types'
 import { CATEGORY_LABELS } from '../constants'
-import { countCompletedStages, getDaysElapsed, getOrderAgeStatus, isReleaseDateEmpty, isRushOrderSequence, parseProductionStages } from '../utils'
+import { countCompletedStages, getDaysElapsed, getOrderAgeStatus, getOrderDeadline, isReleaseDateEmpty, isRushOrderSequence, parseProductionStages } from '../utils'
 import { isOrderCancelled } from '../lib/orderCancelled'
 import { getOrderProblem, problemStatusText } from '../lib/orderProblem'
 import { isStageHold, isStageNA, stageHoldReason, stageInitials } from '../lib/stageSpecial'
@@ -184,11 +184,22 @@ export default function KartaZlecenia({
   const wydane = !isReleaseDateEmpty(order.release_date)
   const dni = getDaysElapsed(order)
   const termin = getOrderAgeStatus(order, leadTimeRules)
+  // 11.12: kafel „Termin” pokazywał WIEK zlecenia („1 dzień roboczy od zamówienia”) —
+  // teraz prawdziwy termin z reguł terminów (data + ile dni rob.), wiek osobną linijką
+  const deadline = getOrderDeadline(order, leadTimeRules)
+  const terminData = deadline.overdueFrom
+    ? `${String(deadline.overdueFrom.getDate()).padStart(2, '0')}.${String(deadline.overdueFrom.getMonth() + 1).padStart(2, '0')}.${deadline.overdueFrom.getFullYear()}`
+    : ''
   const terminTekst = anulowane
     ? 'anulowane'
     : wydane
       ? `wydane ${fmtData(order.release_date)}`
-      : `${dni} ${dni === 1 ? 'dzień roboczy' : 'dni roboczych'} od zamówienia`
+      : terminData
+        ? `${terminData} (${deadline.overdueDays} dni rob.)`
+        : `${deadline.overdueDays} dni roboczych od zamówienia`
+  const wiekTekst = !anulowane && !wydane && order.order_date
+    ? `zamówione ${dni} ${dni === 1 ? 'dzień roboczy' : 'dni roboczych'} temu${deadline.ruleName ? ` · reguła: ${deadline.ruleName}` : ''}`
+    : ''
   const terminKlasa = !anulowane && !wydane && termin === 'overdue' ? 'karta-zl-zle' : !anulowane && !wydane && termin === 'warning' ? 'karta-zl-uwaga' : ''
 
   const etykietaKategorii = CATEGORY_LABELS[kategoria as OrderCategory] ?? kategoria
@@ -346,6 +357,7 @@ export default function KartaZlecenia({
                   {terminTekst}
                   {terminKlasa === 'karta-zl-zle' ? ' · po terminie' : terminKlasa === 'karta-zl-uwaga' ? ' · zbliża się termin' : ''}
                 </b>
+                {wiekTekst && <small className="karta-zl-kafel-dop">{wiekTekst}</small>}
               </div>
               <div className="karta-zl-kafel">
                 <span>Wydanie</span>

@@ -10897,6 +10897,7 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
 .karta-zl-kafel { border: 1px solid #e3e6eb; border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
 .karta-zl-kafel > span { font-size: 12px; color: #4b5563; }
 .karta-zl-kafel > b { font-size: 14px; }
+.karta-zl-kafel-dop { font-size: 12px; color: #6b7280; }
 .karta-zl-zle { color: #b91c1c; }
 .karta-zl-uwaga { color: #b45309; }
 .karta-zl-ok { color: #047857; }

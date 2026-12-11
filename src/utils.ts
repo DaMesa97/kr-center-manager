@@ -1171,6 +1171,54 @@ export function hasGlassExtra(order: Order): boolean {
   )
 }
 
+/** Reguła terminu realizacji pasująca do zlecenia (najwyższy priorytet); null = domyślne 7/14. */
+export function matchLeadTimeRule(order: Order, rules: LeadTimeRule[]): LeadTimeRule | null {
+  const activeRules = [...rules]
+    .filter((r) => r.is_active)
+    .sort((a, b) => b.priority - a.priority)
+  for (const rule of activeRules) {
+    if (rule.match_category && rule.match_category !== order.category) continue
+    if (rule.match_has_glass_extra !== null) {
+      if (rule.match_has_glass_extra !== hasGlassExtra(order)) continue
+    }
+    if (rule.match_bastion_frame_type) {
+      const frameType = String(
+        (order as Record<string, unknown>).bastion_frame_type ?? '',
+      ).toLowerCase()
+      if (!frameType.includes(rule.match_bastion_frame_type.toLowerCase())) continue
+    }
+    return rule
+  }
+  return null
+}
+
+/** Data po dodaniu n dni roboczych (pn–pt). */
+export function addWorkingDays(start: Date, n: number): Date {
+  const d = new Date(start.getFullYear(), start.getMonth(), start.getDate())
+  let left = n
+  while (left > 0) {
+    d.setDate(d.getDate() + 1)
+    const dow = d.getDay()
+    if (dow !== 0 && dow !== 6) left--
+  }
+  return d
+}
+
+/**
+ * Termin zlecenia z reguł terminów: ile dni roboczych i od którego dnia zlecenie jest
+ * „po terminie” (ta sama granica co czerwone podświetlenie w getOrderAgeStatus).
+ */
+export function getOrderDeadline(
+  order: Order,
+  rules: LeadTimeRule[],
+): { overdueDays: number; overdueFrom: Date | null; ruleName: string | null } {
+  const rule = matchLeadTimeRule(order, rules)
+  const overdueDays = rule?.overdue_days ?? 14
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(order.order_date ?? '').trim())
+  const base = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null
+  return { overdueDays, overdueFrom: base ? addWorkingDays(base, overdueDays) : null, ruleName: rule?.name ?? null }
+}
+
 /**
  * Zwraca status wiekowy zamówienia na podstawie konfigurowalnych reguł terminów realizacji.
  * Reguły są sprawdzane malejąco według priorytetu — wygrywa pierwsza pasująca.
@@ -1185,26 +1233,7 @@ export function getOrderAgeStatus(
   if (!isReleaseDateEmpty(order.release_date)) return 'ok'
 
   const days = getDaysElapsed(order)
-
-  const activeRules = [...rules]
-    .filter((r) => r.is_active)
-    .sort((a, b) => b.priority - a.priority)
-
-  let matchedRule: LeadTimeRule | null = null
-  for (const rule of activeRules) {
-    if (rule.match_category && rule.match_category !== order.category) continue
-    if (rule.match_has_glass_extra !== null) {
-      if (rule.match_has_glass_extra !== hasGlassExtra(order)) continue
-    }
-    if (rule.match_bastion_frame_type) {
-      const frameType = String(
-        (order as Record<string, unknown>).bastion_frame_type ?? '',
-      ).toLowerCase()
-      if (!frameType.includes(rule.match_bastion_frame_type.toLowerCase())) continue
-    }
-    matchedRule = rule
-    break
-  }
+  const matchedRule = matchLeadTimeRule(order, rules)
 
   const warningDays = matchedRule?.warning_days ?? 7
   const overdueDays = matchedRule?.overdue_days ?? 14
