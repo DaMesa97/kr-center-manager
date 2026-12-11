@@ -22,9 +22,17 @@ const SECTIONS: Section[] = [
   {
     id: 'co-nowego',
     title: '✨ Co nowego',
-    keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz',
+    keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone',
     body: (
       <>
+        <h4>Wersja 1.1.40: lista zleceń — szybkie filtry, zapisane widoki, akcje na wielu zleceniach</h4>
+        <ul>
+          <li><b>Pokaż tylko</b> (nad listą zleceń): przyciski <b>Pilne</b>, <b>Problem z hali</b>, <b>Wstrzymane</b>, <b>Po terminie</b>, <b>Zbliża się termin</b> — przy każdym liczba zleceń na tej liście. Klik włącza, drugi klik wyłącza. Kilka naraz = zlecenia z dowolnym z nich (np. Pilne + Po terminie). Działają razem z wyszukiwarką, dniem, datą i wykonawcą.</li>
+          <li><b>Wyczyść wszystko</b> — jednym kliknięciem wraca do pełnej listy niewydanych zleceń.</li>
+          <li><b>Moje widoki</b>: ustaw filtry, kliknij „+ Zapisz widok” i nadaj nazwę (np. „Środa do pakowania”). Widok pojawi się nad listą w każdej kategorii — klik ustawia zapisane filtry, ✕ usuwa widok. Widoki są osobne dla każdej osoby i zapamiętane na tym komputerze.</li>
+          <li><b>Akcje na zaznaczonych</b> (kierownicy): po zaznaczeniu kilku zleceń, obok „Drukuj komplet”, są <b>Pilne</b> / „Zdejmij PILNE”, <b>„Odhacz etap…”</b> (wybierasz etap i kto zrobił) i <b>„Wstrzymaj etap…”</b> (z powodem). Okno pokazuje, ile zleceń się zmieni, a które zostaną pominięte (etap już zrobiony, wstrzymany albo nie dotyczy). Zlecenia z brakami w magazynie nie są odhaczane hurtem — okno je wymienia, odhaczasz je pojedynczo.</li>
+          <li>Pusta lista mówi, że to przez filtry, i podpowiada „Wyczyść filtry”.</li>
+        </ul>
         <h4>Wersja 1.1.39: hala — problem dociera do kierownika, karta „Następne”, ekran Hala</h4>
         <ul>
           <li><b>Zgłoś problem</b> (Moje stanowisko): zamiast pisania — duże przyciski z powodami: Brak szyby, Brak okuć, Brak materiału, Uszkodzony element, Niejasny rysunek; „Inne…” pozwala wpisać własny.</li>

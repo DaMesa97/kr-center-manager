@@ -1,0 +1,92 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import type { Order } from '../types'
+import {
+  czytajWidoki,
+  dodajWidok,
+  filtrujSzybkie,
+  licznikiSzybkich,
+  maWstrzymanyEtap,
+  normalizujFiltry,
+  takieSameFiltry,
+  zapiszWidoki,
+} from '../lib/szybkieFiltry'
+import { etapyZlecenia } from '../components/MasoweEtapyDialog'
+
+const zl = (id: number, p: Partial<Order> & Record<string, unknown> = {}): Order =>
+  ({
+    id,
+    order_number: `${id}/12`,
+    category: 'STA',
+    production_stages: {},
+    order_date: '2026-12-08',
+    sequence: '',
+    extra_fields: {},
+    linked_order_id: null,
+    release_date: null,
+    ...p,
+  }) as unknown as Order
+
+describe('Szybkie filtry listy zleceń (audyt UX etap 5)', () => {
+  const lista = [
+    zl(1, { sequence: 'X' }),
+    zl(2, { extra_fields: { problem: { reason: 'Brak szyby', at: '', by: 'JK' } } }),
+    zl(3, { production_stages: { e3: '#WS:klient' } }),
+    zl(4),
+  ]
+
+  it('wstrzymany etap rozpoznany po #WS', () => {
+    expect(maWstrzymanyEtap(lista[2])).toBe(true)
+    expect(maWstrzymanyEtap(lista[3])).toBe(false)
+    expect(maWstrzymanyEtap(zl(5, { production_stages: { e3: '#ND' } }))).toBe(false)
+  })
+
+  it('liczniki i filtrowanie LUB', () => {
+    const n = licznikiSzybkich(lista, [])
+    expect(n).toMatchObject({ pilne: 1, problem: 1, wstrzymane: 1, po_terminie: 0, zbliza: 0 })
+    expect(filtrujSzybkie(lista, [], []).length).toBe(4)
+    expect(filtrujSzybkie(lista, ['pilne'], []).map((o) => o.id)).toEqual([1])
+    expect(filtrujSzybkie(lista, ['pilne', 'problem'], []).map((o) => o.id)).toEqual([1, 2])
+  })
+})
+
+describe('Zapisane widoki', () => {
+  beforeEach(() => {
+    const mem = new Map<string, string>()
+    ;(globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => void mem.set(k, v),
+      removeItem: (k: string) => void mem.delete(k),
+    }
+  })
+
+  it('ta sama nazwa nadpisuje, nowy na początku, zapis i odczyt per osoba', () => {
+    const f1 = normalizujFiltry({ szybkie: ['pilne'] })
+    const f2 = normalizujFiltry({ dzien: 'ŚRODA' })
+    let w = dodajWidok([], 'Pilne', f1, 'a')
+    w = dodajWidok(w, 'Środa', f2, 'b')
+    w = dodajWidok(w, '  pilne ', f2, 'c')
+    expect(w.map((x) => [x.id, x.nazwa])).toEqual([
+      ['c', 'pilne'],
+      ['b', 'Środa'],
+    ])
+    zapiszWidoki('u1', w)
+    expect(czytajWidoki('u1').length).toBe(2)
+    expect(czytajWidoki('u2')).toEqual([])
+    expect(dodajWidok(w, '   ', f1, 'd')).toBe(w)
+  })
+
+  it('normalizacja i porównanie filtrów', () => {
+    const d = normalizujFiltry(null)
+    expect(d).toMatchObject({ dzien: 'Wszystkie dni', ukryjWydane: true, pokazAnulowane: false, szybkie: [] })
+    expect(normalizujFiltry({ szybkie: ['pilne', 'zle' as never] }).szybkie).toEqual(['pilne'])
+    expect(takieSameFiltry(normalizujFiltry({ szybkie: ['pilne'] }), normalizujFiltry({ szybkie: ['pilne'] }))).toBe(true)
+    expect(takieSameFiltry(normalizujFiltry({ szybkie: ['pilne'] }), d)).toBe(false)
+  })
+})
+
+describe('Akcje na wielu zleceniach — etapy zlecenia', () => {
+  it('STA ma E1–E5, Techniczne nie ma etapów', () => {
+    expect(etapyZlecenia(zl(1)).map((d) => d.key)).toEqual(['e1', 'e2_1', 'e2_2', 'e3', 'e4', 'e5'])
+    expect(etapyZlecenia(zl(2, { category: 'Techniczne' }))).toEqual([])
+  })
+})

@@ -431,7 +431,7 @@ function StaDistingOrdersTableView({
       wrapperClassName="orders-table-wrapper"
       tableWrapperRef={tableWrapperRef}
       zrodlo="zlecenia"
-      emptyText="Brak zamówień spełniających kryteria wyszukiwania."
+      emptyText="Brak zleceń dla wybranych filtrów — zobacz pasek nad tabelą („Wyczyść filtry”)."
       rowClassName={(order) => {
         const partner = partnerCancelLabel(order) !== null
         return orderRowClassName(order, isManager, {

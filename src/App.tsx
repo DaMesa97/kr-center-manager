@@ -53,6 +53,7 @@ import {
   isAppVersionOlder,
   isFieldValueExcluded,
   isReleaseDateEmpty,
+  isRushOrderSequence,
   bastionFrameOptionForOrder,
   isStTitanOrder,
   isStTitanSystemLabel,
@@ -124,6 +125,21 @@ import LogisticsDeskView from './components/LogisticsDeskView'
 import ShippingDetailsModal from './components/ShippingDetailsModal'
 import WorkerStagesModal from './components/WorkerStagesModal'
 import HalaView from './components/HalaView'
+import SzybkieFiltryPasek from './components/SzybkieFiltryPasek'
+import MasoweEtapyDialog, { etapyZlecenia, type TrybMasowy } from './components/MasoweEtapyDialog'
+import {
+  SZYBKIE_FILTRY,
+  czytajWidoki,
+  dodajWidok,
+  filtrujSzybkie,
+  licznikiSzybkich as policzSzybkie,
+  normalizujFiltry,
+  takieSameFiltry,
+  zapiszWidoki,
+  type StanFiltrow,
+  type SzybkiFiltr,
+  type ZapisanyWidok,
+} from './lib/szybkieFiltry'
 import { ackStationProblem, clearStationProblem } from './lib/stationProblemRpc'
 import MyStationView from './components/MyStationView'
 import StageWorkerConfirmDialog from './components/StageWorkerConfirmDialog'
@@ -278,6 +294,8 @@ function App() {
   const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirmState | null>(null)
   const [globalLoading, setGlobalLoading] = useState(false)
   const [wykonawcaFilter, setWykonawcaFilter] = useState<string[]>([])
+  // audyt UX etap 5: szybkie filtry nad listą (Pilne, Problem z hali, Wstrzymane, Po terminie, Zbliża się)
+  const [szybkie, setSzybkie] = useState<SzybkiFiltr[]>([])
   const [isFilterPending, startFilterTransition] = useTransition()
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false)
   const didSetDefaultTabRef = useRef(false)
@@ -1766,7 +1784,7 @@ function App() {
     [activeTab, categoryFilteredOrders],
   )
 
-  const filteredOrders = useMemo(() => {
+  const przedSzybkimi = useMemo(() => {
     // Filtr wykonawcy widać tylko w STA/Disting — w innych zakładkach nie może
     // działać po cichu (wybrany w STA chował wszystko np. w Technicznych: 0/589)
     const useWykonawca = wykonawcaFilter.length > 0 && (activeTab === 'STA' || activeTab === 'Disting')
@@ -1795,6 +1813,12 @@ function App() {
       return true
     })
   }, [categoryFilteredOrders, sourceFilter, wykonawcaFilter, activeTab, bastionTitanOnly, intDoorFilter, internalDoorItems])
+  // audyt UX etap 5: liczniki pigułek z listy PRZED szybkimi filtrami (widać, ile by zostało)
+  const szybkieLiczniki = useMemo(() => policzSzybkie(przedSzybkimi, leadTimeRules), [przedSzybkimi, leadTimeRules])
+  const filteredOrders = useMemo(
+    () => filtrujSzybkie(przedSzybkimi, szybkie, leadTimeRules),
+    [przedSzybkimi, szybkie, leadTimeRules],
+  )
 
   // Ile zleceń na liście ma pozycje bez komponentu (licznik przy filtrze „Tylko bez komponentu")
   const intDoorUnmappedOrders = useMemo(() => {
@@ -2112,6 +2136,20 @@ function App() {
     })
   }, [])
   const clearLabelSelection = useCallback(() => setLabelSelection(new Set()), [])
+  // audyt UX etap 5: akcje na wielu zaznaczonych zleceniach (kierownik)
+  const [masoweEtapy, setMasoweEtapy] = useState<TrybMasowy | null>(null)
+  const [masowoPilne, setMasowoPilne] = useState(false)
+  const ustawPilneMasowo = async (zazn: Order[], pilne: boolean) => {
+    const doZmiany = zazn.filter((o) => isRushOrderSequence(o.sequence) !== pilne)
+    if (doZmiany.length === 0) return
+    setMasowoPilne(true)
+    try {
+      for (const o of doZmiany) await handleRushToggle(o, pilne)
+      pushToast(pilne ? `Oznaczono jako PILNE: ${doZmiany.length} zleceń` : `Zdjęto PILNE z ${doZmiany.length} zleceń`, 'success')
+    } finally {
+      setMasowoPilne(false)
+    }
+  }
   // Zmiana zakładki czyści zaznaczenie do druku — pasek "Zaznaczono N" nie może
   // wisieć nad zakładkami bez checkboxów (zgłoszenie z firmy)
   useEffect(() => {
@@ -2158,6 +2196,75 @@ function App() {
     },
     [setSearchTerm],
   )
+  // audyt UX etap 5: zapisane widoki listy zleceń (na tym komputerze, osobno dla każdej osoby)
+  const [widoki, setWidoki] = useState<ZapisanyWidok[]>([])
+  useEffect(() => {
+    setWidoki(czytajWidoki(currentUser?.id))
+  }, [currentUser?.id])
+  const stanFiltrow: StanFiltrow = useMemo(
+    () => ({
+      szukaj: searchTerm.trim(),
+      dzien: selectedProductionDay,
+      data: dateFilter,
+      ukryjWydane: hideCompletedOrders,
+      pokazAnulowane: showCancelledOrders,
+      wykonawca: wykonawcaFilter,
+      szybkie,
+    }),
+    [searchTerm, selectedProductionDay, dateFilter, hideCompletedOrders, showCancelledOrders, wykonawcaFilter, szybkie],
+  )
+  const saFiltry =
+    stanFiltrow.szukaj !== '' ||
+    selectedProductionDay !== 'Wszystkie dni' ||
+    isDateFilterActive(dateFilter) ||
+    !hideCompletedOrders ||
+    showCancelledOrders ||
+    wykonawcaFilter.length > 0 ||
+    szybkie.length > 0
+  const aktywnyWidokId = widoki.find((w) => takieSameFiltry(w.filtry, stanFiltrow))?.id ?? null
+  const zastosujWidok = (w: ZapisanyWidok) => {
+    const f = normalizujFiltry(w.filtry)
+    startFilterTransition(() => {
+      setSearchInput(f.szukaj)
+      setSearchTerm(f.szukaj)
+      setSelectedProductionDay(f.dzien)
+      setDateFilter(f.data)
+      setHideCompletedOrders(f.ukryjWydane)
+      setShowCancelledOrders(f.pokazAnulowane)
+      setWykonawcaFilter(f.wykonawca)
+      setSzybkie(f.szybkie)
+    })
+  }
+  const zapiszBiezacyWidok = async () => {
+    const nazwa = await appPrompt('Nazwa widoku — np. „Środa do pakowania” albo „Pilne po terminie”:', {
+      title: 'Zapisz widok listy zleceń',
+      confirmLabel: 'Zapisz widok',
+    })
+    if (!nazwa || !nazwa.trim()) return
+    const nowe = dodajWidok(widoki, nazwa, stanFiltrow, `w${Date.now()}`)
+    setWidoki(nowe)
+    zapiszWidoki(currentUser?.id, nowe)
+    pushToast(`Zapisano widok „${nazwa.trim()}” — jest nad listą w każdej kategorii`, 'success')
+  }
+  const usunWidok = (w: ZapisanyWidok) => {
+    const nowe = widoki.filter((x) => x.id !== w.id)
+    setWidoki(nowe)
+    zapiszWidoki(currentUser?.id, nowe)
+    pushToast(`Usunięto widok „${w.nazwa}”`, 'success')
+  }
+  const wyczyscWszystkieFiltry = () =>
+    startFilterTransition(() => {
+      setSearchInput('')
+      setSearchTerm('')
+      setSelectedProductionDay('Wszystkie dni')
+      setDateFilter(DATE_FILTER_ALL)
+      setSourceFilter('all')
+      setWykonawcaFilter([])
+      setBastionTitanOnly(false)
+      setSzybkie([])
+      setShowCancelledOrders(false)
+      setHideCompletedOrders(true)
+    })
   const handleSearchInputChange = useCallback(
     (v: string) => {
       setSearchInput(v)
@@ -3513,10 +3620,51 @@ function App() {
             <button type="button" className="btn btn-sm btn-primary" onClick={() => setBatchComboOpen(true)}>
               Drukuj komplet ({labelSelection.size})
             </button>
+            {isManager && (() => {
+              // audyt UX etap 5: akcje na zaznaczonych zleceniach (kierownik)
+              const zazn = orders.filter((o) => o.id !== undefined && labelSelection.has(o.id))
+              const wszystkiePilne = zazn.length > 0 && zazn.every((o) => isRushOrderSequence(o.sequence))
+              const maEtapy = zazn.some((o) => etapyZlecenia(o).length > 0)
+              return (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-secondary"
+                    disabled={masowoPilne}
+                    title={wszystkiePilne ? 'Zdejmij oznaczenie PILNE z zaznaczonych' : 'Oznacz zaznaczone jako PILNE (X)'}
+                    onClick={() => void ustawPilneMasowo(zazn, !wszystkiePilne)}
+                  >
+                    {masowoPilne ? 'Zapisuję…' : wszystkiePilne ? 'Zdejmij PILNE' : 'Pilne'}
+                  </button>
+                  {maEtapy && (
+                    <>
+                      <button type="button" className="btn btn-sm btn-secondary" onClick={() => setMasoweEtapy('odhacz')}>
+                        Odhacz etap…
+                      </button>
+                      <button type="button" className="btn btn-sm btn-secondary" onClick={() => setMasoweEtapy('wstrzymaj')}>
+                        Wstrzymaj etap…
+                      </button>
+                    </>
+                  )}
+                </>
+              )
+            })()}
             <button type="button" className="btn btn-sm btn-ghost" onClick={clearLabelSelection}>
               Wyczyść
             </button>
           </div>
+        )}
+
+        {masoweEtapy && (
+          <MasoweEtapyDialog
+            tryb={masoweEtapy}
+            zlecenia={orders.filter((o) => o.id !== undefined && labelSelection.has(o.id))}
+            mojeInicjaly={String(currentUser?.initials ?? '').trim()}
+            onStageComplete={handleStageComplete}
+            onClose={() => setMasoweEtapy(null)}
+            onDone={() => void fetchOrders()}
+            pushToast={pushToast}
+          />
         )}
 
         {(batchComboOpen || dopOrder || printComboOrder) && (
@@ -4178,6 +4326,21 @@ function App() {
               onSourceFilterChange={(v) => startFilterTransition(() => setSourceFilter(v))}
               onWykonawcaFilterChange={(v) => startFilterTransition(() => setWykonawcaFilter(v))}
             />
+            {activeSubTab !== 'Reklamacje' && (
+              <SzybkieFiltryPasek
+                liczniki={szybkieLiczniki}
+                wybrane={szybkie}
+                onToggle={(f) => startFilterTransition(() => setSzybkie((prev) => (prev.includes(f) ? prev.filter((x) => x !== f) : [...prev, f])))}
+                maTerminy={leadTimeRules.length > 0}
+                widoki={widoki}
+                aktywnyWidokId={aktywnyWidokId}
+                onZastosuj={zastosujWidok}
+                onUsun={usunWidok}
+                onZapisz={() => void zapiszBiezacyWidok()}
+                saFiltry={saFiltry}
+                onWyczysc={wyczyscWszystkieFiltry}
+              />
+            )}
             {!loading && orders.length > 0 && (
               <div className="orders-count-bar">
                 {isFilterPending ? (
@@ -4187,7 +4350,7 @@ function App() {
                   // recenzent (2. seria): anulowane odejmujemy tylko, gdy lista ich nie pokazuje (inaczej „600 z 330”)
                   const ile = hideCompletedOrders ? orders.filter((o) => isReleaseDateEmpty(o.release_date) && (showCancelledOrders || !isOrderCancelled(o))).length : orders.length
                   return filteredOrders.length === ile
-                    ? <span>{hideCompletedOrders ? 'Niewydanych zleceń' : 'Zamówień'}: <strong>{ile}</strong></span>
+                    ? <span>{hideCompletedOrders ? 'Niewydanych zleceń' : 'Zleceń'}: <strong>{ile}</strong></span>
                     : <span>Wyświetlane: <strong>{filteredOrders.length}</strong> z <strong>{ile}</strong>{hideCompletedOrders ? ' niewydanych' : ''}{(() => {
                         // testy 27.11 (runda 3): pusty wynik nie mówił, który filtr działa
                         const aktywne = [
@@ -4197,6 +4360,7 @@ function App() {
                           pokazFiltrZrodla(activeTab) && sourceFilter !== 'all' ? `źródło ${sourceFilter === 'bot' ? 'bot' : 'ręczne'}` : '',
                           (activeTab === 'STA' || activeTab === 'Disting') && wykonawcaFilter.length ? 'wykonawca' : '',
                           activeTab === 'Bastion' && bastionTitanOnly ? 'tylko TITAN' : '',
+                          ...szybkie.map((f) => SZYBKIE_FILTRY.find((x) => x.id === f)?.label.toLowerCase() ?? f),
                         ].filter(Boolean)
                         if (!aktywne.length) return null
                         return (
@@ -4204,7 +4368,7 @@ function App() {
                             {' · filtry: '}{aktywne.join(', ')}{' '}
                             <button type="button" className="btn btn-sm btn-secondary" onClick={() => startFilterTransition(() => {
                               setSearchInput(''); setSearchTerm(''); setSelectedProductionDay('Wszystkie dni'); setDateFilter(DATE_FILTER_ALL)
-                              setSourceFilter('all'); setWykonawcaFilter([]); setBastionTitanOnly(false)
+                              setSourceFilter('all'); setWykonawcaFilter([]); setBastionTitanOnly(false); setSzybkie([])
                             })}>Wyczyść filtry</button>
                           </>
                         )
@@ -4472,7 +4636,7 @@ function App() {
                   activeTab !== 'DrzwiWewnetrzne' &&
                   activeTab !== 'Aluminium' &&
                   activeTab !== 'Techniczne' && (
-                  <p className="no-results">Brak zamówień spełniających kryteria wyszukiwania.</p>
+                  <p className="no-results">Brak zleceń dla wybranych filtrów — zobacz pasek nad tabelą („Wyczyść filtry”).</p>
                 )}
                   </>
                 )}
@@ -4588,7 +4752,7 @@ function App() {
                       onLabelToggle={handleBastionLabelToggle}
                     />
                     {bastionBatchOrders.length === 0 && (
-                      <p className="no-results">Brak zamówień spełniających kryteria wyszukiwania.</p>
+                      <p className="no-results">Brak zleceń dla wybranych filtrów — zobacz pasek nad tabelą („Wyczyść filtry”).</p>
                     )}
                   </>
                 )}

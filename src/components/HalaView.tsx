@@ -15,8 +15,7 @@ import {
 import { getOrderProblem, problemStatusText } from '../lib/orderProblem'
 import { ackStationProblem, clearStationProblem } from '../lib/stationProblemRpc'
 import { holdValue } from '../lib/stageSpecial'
-import { mirrorStageKey } from '../lib/stageMirror'
-import { markLocalStageWrite } from '../lib/stageWrites'
+import { ustawWartoscEtapu } from '../lib/etapZapis'
 import { stationUndoMessage, undoStationTask } from '../lib/stationUndo'
 import { appPrompt } from '../lib/appDialogs'
 import { getOrderStageDefinitions, isRushOrderSequence, orderRouteMark, parseProductionStages } from '../utils'
@@ -185,26 +184,12 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
     if (id == null) return
     setZapis(taskKey(task))
     try {
-      markLocalStageWrite(id, task.actualStageKey)
-      const { error } = await supabase.rpc('update_order_stage', {
-        p_order_id: id,
-        p_stage_key: task.actualStageKey,
-        p_stage_value: wartosc,
-      })
+      const { error, mirrorError } = await ustawWartoscEtapu(task.order, task.actualStageKey, wartosc)
       if (error) {
-        pushToast(`Nie zapisano: ${error.message}`, 'error')
+        pushToast(`Nie zapisano: ${error}`, 'error')
         return
       }
-      const mirror = mirrorStageKey(task.category, task.actualStageKey)
-      if (mirror && task.order.linked_order_id != null) {
-        markLocalStageWrite(task.order.linked_order_id, mirror)
-        const { error: mErr } = await supabase.rpc('update_order_stage', {
-          p_order_id: task.order.linked_order_id,
-          p_stage_key: mirror,
-          p_stage_value: wartosc,
-        })
-        if (mErr) pushToast(`Zlecenie powiązane nie zostało zsynchronizowane: ${mErr.message}`, 'error')
-      }
+      if (mirrorError) pushToast(`Zlecenie powiązane nie zostało zsynchronizowane: ${mirrorError}`, 'error')
       pushToast(
         wartosc
           ? `Wstrzymano ${task.stageHeader} w zleceniu ${task.order.order_number} — hala zobaczy powód`

@@ -11058,3 +11058,43 @@ body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-r
 .hala-obsada-tabela th:first-child, .hala-obsada-tabela td:first-child { text-align: left; padding-left: 16px; font-weight: 600; white-space: nowrap; }
 .hala-obsada-tabela td { text-align: center; padding: 8px; border-top: 1px solid #eef0f3; }
 .hala-obsada-tabela input[type='checkbox'] { width: 18px; height: 18px; cursor: pointer; }
+
+/* ── Audyt UX etap 5 (11.12): szybkie filtry i zapisane widoki nad listą zleceń ── */
+.szybkie-pasek { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 8px; }
+.szybkie-filtry, .szybkie-widoki { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.szybkie-etykieta { font-size: 12px; color: #4b5563; margin-right: 2px; }
+.szybki-filtr { height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid #d1d5db; background: #fff; font: inherit; font-size: 12px; color: #1f2937; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.szybki-filtr:hover:not(:disabled) { border-color: #94a3b8; }
+.szybki-filtr:disabled { opacity: 0.5; cursor: default; }
+.szybki-filtr-n { font-weight: 700; }
+.szybki-filtr--problem .szybki-filtr-n, .szybki-filtr--wstrzymane .szybki-filtr-n { color: #c2410c; }
+.szybki-filtr--po_terminie .szybki-filtr-n { color: #b91c1c; }
+.szybki-filtr--zbliza .szybki-filtr-n { color: #b45309; }
+.szybki-filtr--pilne .szybki-filtr-n { color: #991b1b; }
+.szybki-filtr--on { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+.szybki-filtr--on .szybki-filtr-n { color: #fff; }
+.szybkie-wyczysc { border: 0; background: none; color: #1e3a8a; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; padding: 0 4px; }
+.szybkie-wyczysc:hover { text-decoration: underline; }
+.szybki-widok { display: inline-flex; align-items: center; height: 28px; border-radius: 999px; border: 1px solid #d1d5db; background: #fff; overflow: hidden; }
+.szybki-widok--on { border-color: #c7d2fe; background: #eef2ff; }
+.szybki-widok-nazwa { border: 0; background: none; font: inherit; font-size: 12px; color: #1e3a8a; padding: 0 4px 0 10px; height: 100%; cursor: pointer; }
+.szybki-widok--on .szybki-widok-nazwa { font-weight: 600; }
+.szybki-widok-usun { border: 0; background: none; font-size: 11px; color: #6b7280; padding: 0 8px 0 4px; height: 100%; cursor: pointer; }
+.szybki-widok-usun:hover { color: #b91c1c; }
+.szybki-widok-zapisz { height: 28px; padding: 0 10px; border-radius: 999px; border: 1px dashed #9ca3af; background: transparent; font: inherit; font-size: 12px; color: #374151; cursor: pointer; }
+.szybki-widok-zapisz:disabled { opacity: 0.5; cursor: default; }
+.masowe-dialog { width: min(620px, calc(100% - 32px)); background: #fff; border-radius: 14px; display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25); max-height: calc(100vh - 80px); }
+.masowe-dialog__head { padding: 14px 18px; border-bottom: 1px solid var(--color-border); display: flex; align-items: center; gap: 10px; font-size: 16px; }
+.masowe-dialog__head b { flex: 1; }
+.masowe-dialog__body { padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; overflow: auto; font-size: 14px; }
+.masowe-dialog__foot { padding: 12px 18px; border-top: 1px solid var(--color-border); display: flex; justify-content: flex-end; gap: 8px; }
+.masowe-info { margin: 0; color: #374151; }
+.masowe-etapy { display: flex; flex-wrap: wrap; gap: 6px; }
+.masowe-etap { min-width: 56px; height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #d1d5db; background: #fff; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.masowe-etap--on { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+.masowe-kto { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.masowe-kto span { font-size: 13px; color: #4b5563; }
+.masowe-powod { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #374151; }
+.masowe-wynik p { margin: 0 0 8px; }
+.masowe-uwaga { color: #b45309; }
+.masowe-blad { color: #b91c1c; }

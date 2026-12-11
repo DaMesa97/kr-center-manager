@@ -176,7 +176,7 @@ export function useMyStation({ pushToast, currentUser }: UseMyStationParams) {
       order: Order,
       stageKey: string,
       category: string,
-      opts?: { force?: boolean; markInitials?: string },
+      opts?: { force?: boolean; markInitials?: string; cicho?: boolean },
     ): Promise<StageCompleteResult> => {
       const actualKey = stageKey.startsWith('titan_') ? stageKey.replace('titan_', '') : stageKey
 
@@ -263,6 +263,8 @@ export function useMyStation({ pushToast, currentUser }: UseMyStationParams) {
           source: 'komputer: moje stanowisko',
         })
         pushToast(`${order.order_number}${who}: ${releaseFailureMessage(zgloszone, 'etap', releaseFailed)}`, 'error')
+      } else if (opts?.cicho) {
+        // etap 5: odhaczanie wielu zleceń naraz — jedno podsumowanie robi wywołujący
       } else if (forcedCount > 0) {
         pushToast(`Zapisano: ${order.order_number}${who}. Uwaga: ${forcedCount} części brakowało w magazynie — kierownik ma to w historii.`, 'info')
       } else if (releasedCount > 0) {
