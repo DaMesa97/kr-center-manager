@@ -720,6 +720,7 @@ export default function MobileStationView({ userId }: Props) {
                         </span>
                       )}
                       {task.order.order_number} · {task.order.company}
+                      {String(task.order.client_order_number ?? '').trim() ? ` · nr klienta ${String(task.order.client_order_number).trim()}` : ''}
                       {task.isComplaint && (
                         <span className="mstation-rekl-badge" title={`Zadanie z reklamacji ${task.complaintNumber ?? ''}`}>
                           REKLAMACJA

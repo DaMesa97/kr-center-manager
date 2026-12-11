@@ -288,6 +288,11 @@ export default function MyStationView({
             </div>
             <div className="my-station-cell-sub">
               {task.order.company}
+              {String(task.order.client_order_number ?? '').trim() && (
+                <span className="my-station-client-nr" title="Numer zamówienia klienta">
+                  {' · '}nr klienta: <b>{String(task.order.client_order_number).trim()}</b>
+                </span>
+              )}
               {task.isComplaint && task.complaintNumber ? ` · ${task.complaintNumber}` : ''}
             </div>
           </>
@@ -579,7 +584,7 @@ export default function MyStationView({
               {isRushOrderSequence(t.order.sequence) && <span className="station-next-card__pilne">PILNE</span>}
               {t.isComplaint && <span className="station-next-card__rekl">REKLAMACJA · zlecenie {t.order.order_number}</span>}
               <span className="station-next-card__opis">
-                {[t.category, t.order.company, t.alu ? `poz. ${t.alu.posNo} · ${t.alu.position.description || t.alu.position.system}` : t.order.model]
+                {[t.category, t.order.company, String(t.order.client_order_number ?? '').trim() ? `nr klienta: ${String(t.order.client_order_number).trim()}` : '', t.alu ? `poz. ${t.alu.posNo} · ${t.alu.position.description || t.alu.position.system}` : t.order.model]
                   .filter((x) => String(x ?? '').trim())
                   .join(' · ')}
               </span>
@@ -722,6 +727,9 @@ export default function MyStationView({
                   ],
                   [
                     { label: 'Klient', value: String(confirmTask.order.company ?? '') },
+                    ...(String(confirmTask.order.client_order_number ?? '').trim()
+                      ? [{ label: 'Nr zam. klienta', value: String(confirmTask.order.client_order_number).trim() }]
+                      : []),
                     {
                       label: 'Produkt',
                       value: [

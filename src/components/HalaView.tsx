@@ -399,7 +399,7 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
                         {isRushOrderSequence(t.order.sequence) && <span className="hala-pill hala-pill--pilne">PILNE</span>}
                         {mark && <span className={`route-mark-chip route-mark-chip--${mark.toLowerCase()}`}>{mark}</span>}
                         <span className="hala-wiersz-tekst">
-                          {[t.order.company, t.order.model, t.order.quantity ? `${t.order.quantity} szt.` : ''].filter((x) => String(x ?? '').trim()).join(' · ')}
+                          {[t.order.company, String(t.order.client_order_number ?? '').trim() ? `nr klienta: ${String(t.order.client_order_number).trim()}` : '', t.order.model, t.order.quantity ? `${t.order.quantity} szt.` : ''].filter((x) => String(x ?? '').trim()).join(' · ')}
                         </span>
                         {t.holdReason != null && (
                           <span className="hala-stan-tekst hala-stan-tekst--stop">⏸ Wstrzymane{t.holdReason ? `: ${t.holdReason}` : ''}</span>
