@@ -4453,6 +4453,7 @@ function App() {
             onRefresh={() => void fetchAuditLog(auditFilters)}
             onFilterChange={setAuditFilters}
             onOpenOrder={(id) => void otworzKarteNaMiejscu(id)}
+            initialFilters={auditFilters}
           />
         ) : isArchiveTab && isManager ? (
           <ArchiveView

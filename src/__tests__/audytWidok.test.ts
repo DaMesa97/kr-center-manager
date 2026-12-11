@@ -48,6 +48,23 @@ describe('Audyt — render', () => {
   })
 })
 
+describe('Audyt — filtry z App po powrocie do zakładki', () => {
+  it('plakietki i okres odpowiadają filtrom, z którymi pobrano listę', () => {
+    const html = renderToStaticMarkup(
+      createElement(AuditLogView, {
+        rows: [wpis],
+        loading: false,
+        onRefresh: noop,
+        onFilterChange: noop,
+        initialFilters: { table: 'orders', dateFrom: '2026-12-01', dateTo: '2026-11-01' },
+      }),
+    )
+    expect(html).toContain('Dotyczy: Zlecenia')
+    expect(html).toContain('Okres: 01.12 – 01.11')
+    expect(html).toContain('późniejsza niż')
+  })
+})
+
 describe('DataTable — układ kolumn', () => {
   type W = { id: number }
   const kol = (key: string, label: string, extra: Partial<DataTableColumn<W>> = {}): DataTableColumn<W> => ({ key, label, render: () => key, ...extra })

@@ -15,6 +15,8 @@ type Props = {
 }
 
 const DNI = [...PRODUCTION_DAYS, DZIEN_ODBIOR_OSOBISTY] as string[]
+/** Partner / noga Titana: anulowane zostają bez zmian (jak zaznaczone anulowane) */
+const NIE_ANULOWANE = 'extra_fields->>cancelled.is.null,extra_fields->>cancelled.neq.true'
 
 /**
  * Makieta „Wszystkie zlecenia”, pasek zaznaczonych: „Zmień dzień” — dzień produkcji dla wielu zleceń naraz.
@@ -33,7 +35,12 @@ export default function ZmienDzienDialog({ zlecenia: naWejsciu, onClose, onDone,
     setTrwa(true)
     const bledy: string[] = []
     const ids = plan.doZmiany.map((o) => o.id as number)
-    const { data: zap, error } = await supabase.from('orders').update({ production_day: dzien }).in('id', ids).select('id')
+    const { data: zap, error } = await supabase
+      .from('orders')
+      .update({ production_day: dzien })
+      .in('id', ids)
+      .is('release_date', null) // wydane w międzyczasie (lista okna jest zamrożona) zostają
+      .select('id')
     if (error) bledy.push(`zlecenia: ${error.message}`)
     let powiazane = 0
     if (!error && plan.partnerzy.length) {
@@ -42,6 +49,7 @@ export default function ZmienDzienDialog({ zlecenia: naWejsciu, onClose, onDone,
         .update({ production_day: dzien })
         .in('id', plan.partnerzy)
         .is('release_date', null)
+        .or(NIE_ANULOWANE)
         .select('id')
       if (e) bledy.push(`partnerzy Disting Plus: ${e.message}`)
       powiazane += data?.length ?? 0
@@ -53,13 +61,23 @@ export default function ZmienDzienDialog({ zlecenia: naWejsciu, onClose, onDone,
           .update({ production_day: dzien })
           .eq('extra_fields->>titan_group', String(g))
           .is('release_date', null)
-          .neq('production_day', dzien)
+          .or(NIE_ANULOWANE)
           .select('id')
         if (e) bledy.push(`zestaw Titan ${g}: ${e.message}`)
-        powiazane += (data ?? []).filter((r) => !ids.includes((r as { id: number }).id)).length
+        // bez .neq(dzień): NULL <> 'X' w SQL to NULL — noga bez dnia by się nie zmieniła; liczymy tylko dociągnięte
+        powiazane += (data ?? []).filter((r) => {
+          const id = (r as { id: number }).id
+          return !ids.includes(id) && !plan.partnerzy.includes(id)
+        }).length
       }
     }
     const zapisane = zap?.length ?? 0
+    // RLS przepuszcza tylko zlecenia z zakresu kierownika — reszta wraca jako 0 wierszy, bez błędu
+    if (!error && zapisane < ids.length) {
+      const zmienione = new Set((zap ?? []).map((r) => (r as { id: number }).id))
+      const nie = plan.doZmiany.filter((o) => !zmienione.has(o.id as number)).map((o) => String(o.order_number ?? o.id))
+      bledy.push(`nie zmienione (brak uprawnień do tej kategorii albo zlecenie zmienione w międzyczasie): ${nie.join(', ')}`)
+    }
     setWynik({ zapisane, powiazane, bledy })
     setTrwa(false)
     if (bledy.length) pushToast(`Zmiana dnia: ${bledy.length} błąd(y) — szczegóły w oknie`, 'error')

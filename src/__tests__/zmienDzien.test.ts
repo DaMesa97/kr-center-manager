@@ -37,4 +37,9 @@ describe('Zmień dzień hurtem — plan zmiany', () => {
     expect(plan.partnerzy).toEqual([6])
     expect(plan.grupyTitana).toEqual([41000])
   })
+  it('zaznaczony, ale pominięty (anulowany) partner nie wraca jako powiązany', () => {
+    const plan = planZmianyDnia([z({ id: 1, linked_order_id: 2 }), z({ id: 2, linked_order_id: 1, extra_fields: { cancelled: true } })], 'PIĄTEK')
+    expect(plan.doZmiany.map((o) => o.id)).toEqual([1])
+    expect(plan.partnerzy).toEqual([])
+  })
 })

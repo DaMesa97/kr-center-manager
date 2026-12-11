@@ -22,9 +22,16 @@ const SECTIONS: Section[] = [
   {
     id: 'co-nowego',
     title: '✨ Co nowego',
-    keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone audyt historia zmian kto zmienił szczegóły otwórz zlecenie statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
+    keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone zmień dzień produkcji hurtem kolumny biuro produkcja dane z na żywo wspólny okres audyt historia zmian kto zmienił szczegóły otwórz zlecenie statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
     body: (
       <>
+        <h4>Wersja 1.1.56: lista zleceń — zmiana dnia hurtem, kolumny Biuro / Produkcja</h4>
+        <ul>
+          <li><b>Zmień dzień…</b> w pasku zaznaczonych zleceń (kierownik): nowy dzień produkcji dla wielu zleceń naraz. Wydane, anulowane i te, które już mają ten dzień, zostają bez zmian. Zlecenia Disting Plus i Titan zmieniają się razem z powiązanymi.</li>
+          <li>Nad listą: <b>Dane z HH:MM · na żywo</b> — kiedy lista ostatnio się zmieniła i czy zmiany z innych komputerów dochodzą same. Przy zerwanym połączeniu pojawia się „Odśwież”.</li>
+          <li><b>Kolumny: Wszystkie / Biuro / Produkcja</b> (STA, Disting, ST, Bastion, Techniczne). Biuro widzi firmę, numery, terminy, wydanie i uwagi; Produkcja — model, wymiary, okucia i etapy. Wybór zapamiętuje komputer.</li>
+          <li>Statystyki: okres wybrany w jednej zakładce (Firmy, Czas realizacji, Konfigurator, Drzwi wewnętrzne, Reklamacje WZ) przechodzi na pozostałe.</li>
+        </ul>
         <h4>Wersja 1.1.55: nowy Audyt</h4>
         <ul>
           <li><b>Analizy → Audyt</b> opisuje zmiany po ludzku, np. „Zmiana · Zlecenie 4405 (PO DRZWI): data wydania, etapy” — z kolumnami Kiedy, Co się stało i Kto.</li>

@@ -26,6 +26,8 @@ type AuditLogViewProps = {
   onFilterChange: (filters: AuditQueryFilters) => void
   /** „Otwórz zlecenie” w panelu szczegółów (karta zlecenia na miejscu) */
   onOpenOrder?: (orderId: number) => void
+  /** Filtry, z którymi App ostatnio pobrał listę — po powrocie do zakładki plakietki zgadzają się z listą */
+  initialFilters?: AuditQueryFilters
 }
 
 // Tabele objęte triggerem audytu (stan bazy 10.2026). Lista stała, bo PostgREST
@@ -115,6 +117,11 @@ export function AuditDetailsPanel({
   const insertDeleteData = row.operation === 'INSERT' ? newData : oldData
   const insertDeleteKeys = useMemo(() => Object.keys(insertDeleteData).sort((a, b) => a.localeCompare(b)), [insertDeleteData])
   const orderId = zlecenieWpisu(row)
+  // fokus na panel po wybraniu wpisu (czytnik ekranu i klawiatura trafiają od razu w szczegóły)
+  const panelRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    panelRef.current?.focus()
+  }, [row.id])
 
   const klucz = (k: string) => (
     <th title={k}>
@@ -124,7 +131,7 @@ export function AuditDetailsPanel({
   )
 
   return (
-    <aside className="audit-panel" aria-label="Szczegóły wpisu audytu">
+    <aside ref={panelRef} tabIndex={-1} className="audit-panel" aria-label="Szczegóły wpisu audytu">
       <div className="audit-panel__head">
         <h3>Szczegóły</h3>
         <button type="button" className="btn btn-icon btn-ghost" aria-label="Zamknij szczegóły" onClick={onClose}>
@@ -204,12 +211,16 @@ export function AuditDetailsPanel({
 
 type ProfileOption = { id: string; label: string }
 
-export default function AuditLogView({ rows, loading, onRefresh, onFilterChange, onOpenOrder }: AuditLogViewProps) {
+export default function AuditLogView({ rows, loading, onRefresh, onFilterChange, onOpenOrder, initialFilters }: AuditLogViewProps) {
   const [wybranyId, setWybranyId] = useState<number | null>(null)
-  const [filters, setFilters] = useState<AuditQueryFilters>({})
-  const [searchInput, setSearchInput] = useState('')
+  const [filters, setFilters] = useState<AuditQueryFilters>(() => initialFilters ?? {})
+  const [searchInput, setSearchInput] = useState(() => initialFilters?.searchQuery ?? '')
   const [profiles, setProfiles] = useState<ProfileOption[]>([])
-  const [okres, setOkres] = useState<OkresAudytu>(() => okresZDat({}))
+  // „Zakres” to wybór użytkownika; Dziś / 7 / 30 / Wszystko odczytujemy z dat filtra (po północy „Dziś” gaśnie,
+  // zamiast udawać, że lista jest z dzisiaj)
+  const [zakresWybrany, setZakresWybrany] = useState(() => okresZDat(initialFilters ?? {}) === 'zakres')
+  const okres: OkresAudytu = zakresWybrany ? 'zakres' : okresZDat(filters)
+  const setOkres = (o: OkresAudytu) => setZakresWybrany(o === 'zakres')
 
   // Imiona zamiast UUID + lista „Kto" ze WSZYSTKICH profili (nie z wczytanych wierszy)
   useEffect(() => {
@@ -364,11 +375,25 @@ export default function AuditLogView({ rows, loading, onRefresh, onFilterChange,
           <input type="checkbox" checked={!filters.showSystem} onChange={(e) => updateFilters({ showSystem: e.target.checked ? undefined : true })} /> Ukryj
           systemowe
         </label>
-        <button type="button" className="btn btn-secondary" onClick={onRefresh}>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => {
+            // okres „Dziś / 7 / 30 dni” liczony od nowa (aplikacja otwarta przez noc)
+            const daty = okres !== 'zakres' ? datyOkresu(okres) : null
+            if (daty && (daty.dateFrom !== filters.dateFrom || daty.dateTo !== filters.dateTo)) updateFilters(daty)
+            else onRefresh()
+          }}
+        >
           Odśwież
         </button>
       </div>
 
+      {filters.dateFrom && filters.dateTo && filters.dateFrom > filters.dateTo && (
+        <p className="audyt__uwaga" role="alert">
+          Data „od” jest późniejsza niż „do” — lista będzie pusta. Popraw zakres.
+        </p>
+      )}
       {plakietki.length > 0 && (
         <div className="audyt__plakietki" aria-label="Aktywne filtry">
           {plakietki.map((p) => (
@@ -406,7 +431,7 @@ export default function AuditLogView({ rows, loading, onRefresh, onFilterChange,
                     key={r.id}
                     className={r.id === wybranyId ? 'wybrany' : ''}
                     tabIndex={0}
-                    aria-selected={r.id === wybranyId}
+                    aria-current={r.id === wybranyId ? 'true' : undefined}
                     onClick={() => setWybranyId(r.id)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {

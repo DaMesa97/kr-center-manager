@@ -182,6 +182,18 @@ export default function DataTable<T>({
   const [stackedKeys, setStackedKeys] = useState<string[]>([])
   const wideWidthsRef = useRef<Map<string, number> | null>(null)
   const noUnstackBelowRef = useRef(0)
+  // zmiana układu kolumn (Biuro / Produkcja): stary stan piętrowania dotyczył innego zestawu kolumn — od nowa
+  // (funkcja w obiekcie — useState wywołałby samą funkcję jako inicjalizator)
+  const [ukladPoprz, setUkladPoprz] = useState({ f: ukryjKolumne })
+  if (ukladPoprz.f !== ukryjKolumne) {
+    setUkladPoprz({ f: ukryjKolumne })
+    setStackedKeys([])
+  }
+  // przed efektem piętrowania (kolejność efektów = kolejność deklaracji): stare pomiary szerokości do kosza
+  useLayoutEffect(() => {
+    wideWidthsRef.current = null
+    noUnstackBelowRef.current = 0
+  }, [ukryjKolumne])
   useLayoutEffect(() => {
     const table = tableRef.current
     const box = table?.parentElement
@@ -214,8 +226,11 @@ export default function DataTable<T>({
   }, [hasStack, stackableKeys, stackedKeys, columns, rows])
 
   const visible = useMemo<VisibleColumn<T>[]>(() => {
-    if (stackedKeys.length === 0) return columns.map((col) => ({ col, subs: [] }))
-    const hidden = new Set(stackedKeys)
+    // tylko klucze, które w bieżącym zestawie da się spiętrować (inaczej kolumna znikałaby bez matki)
+    const dozwolone = new Set(stackableKeys)
+    const aktywne = stackedKeys.filter((k) => dozwolone.has(k))
+    if (aktywne.length === 0) return columns.map((col) => ({ col, subs: [] }))
+    const hidden = new Set(aktywne)
     const subsBy = new Map<string, DataTableColumn<T>[]>()
     for (const c of columns) {
       if (c.stackUnder && hidden.has(c.key)) subsBy.set(c.stackUnder, [...(subsBy.get(c.stackUnder) ?? []), c])
@@ -223,7 +238,7 @@ export default function DataTable<T>({
     return columns
       .filter((c) => !hidden.has(c.key))
       .map((col) => ({ col, subs: subsBy.get(col.key) ?? [] }))
-  }, [columns, stackedKeys])
+  }, [columns, stackedKeys, stackableKeys])
 
   const [sortInner, setSortInner] = useState<SortState>(defaultSort)
   const controlled = sortProp !== undefined
@@ -237,9 +252,10 @@ export default function DataTable<T>({
 
   const getters = useMemo(() => {
     const g: Record<string, (row: T) => unknown> = {}
-    for (const c of columns) if (c.sortValue) g[c.key] = c.sortValue
+    // z kolumn PRZED układem Biuro/Produkcja — sortowanie po schowanej kolumnie dalej działa
+    for (const c of kolumnyWe) if (c.sortValue) g[c.key] = c.sortValue
     return g
-  }, [columns])
+  }, [kolumnyWe])
 
   const sortedRows = useMemo(() => sortRows(rows, sort, getters), [rows, sort, getters])
 

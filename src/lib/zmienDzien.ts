@@ -22,7 +22,8 @@ const nr = (o: Order) => String(o.order_number ?? o.id ?? '?')
 export function planZmianyDnia(zaznaczone: Order[], dzien: string): PlanZmianyDnia {
   const doZmiany: Order[] = []
   const pominiete: PlanZmianyDnia['pominiete'] = []
-  const ids = new Set<number>()
+  // wszystkie zaznaczone (też pominięte) — pominięty partner nie może wrócić jako „powiązany”
+  const zaznaczoneIds = new Set(zaznaczone.map((o) => o.id).filter((id): id is number => id != null))
   for (const o of zaznaczone) {
     if (o.id == null) continue
     if (!isReleaseDateEmpty(o.release_date)) pominiete.push({ nr: nr(o), powod: 'wydane' })
@@ -30,10 +31,9 @@ export function planZmianyDnia(zaznaczone: Order[], dzien: string): PlanZmianyDn
     else if (String(o.production_day ?? '').trim() === dzien) pominiete.push({ nr: nr(o), powod: 'już ma ten dzień' })
     else {
       doZmiany.push(o)
-      ids.add(o.id)
     }
   }
-  const partnerzy = [...new Set(doZmiany.map((o) => o.linked_order_id).filter((id): id is number => id != null && !ids.has(id)))]
+  const partnerzy = [...new Set(doZmiany.map((o) => o.linked_order_id).filter((id): id is number => id != null && !zaznaczoneIds.has(id)))]
   const grupyTitana = [
     ...new Set(
       doZmiany
