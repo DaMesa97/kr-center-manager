@@ -16,6 +16,12 @@ import { countCompletedStages, getDaysElapsed, isReleaseDateEmpty, isRushOrderSe
 import { getOrderProblem } from './orderProblem'
 import { ALU_MONTAZ_ROUTE, PERSONAL_PICKUP_ROUTE, getOrderRouteDay, type CompanyShippingInfo } from './companyMatch'
 
+/** Kolory plakietek kategorii (biurko logistyki, Plan produkcji) */
+export const DESK_CAT_STYLE: Record<string, { bg: string; fg: string }> = {
+  STA: { bg: '#dbeafe', fg: '#1e40af' }, ST: { bg: '#ede9fe', fg: '#5b21b6' }, Disting: { bg: '#dcfce7', fg: '#166534' },
+  Bastion: { bg: '#fee2e2', fg: '#991b1b' }, Techniczne: { bg: '#f3f4f6', fg: '#374151' }, DrzwiWewnetrzne: { bg: '#e0f2fe', fg: '#075985' }, Aluminium: { bg: '#f1f5f9', fg: '#334155' },
+}
+
 export const DESK_DAYS = ['PONIEDZIAŁEK', 'WTOREK', 'ŚRODA', 'CZWARTEK', 'PIĄTEK'] as const
 export type DeskDay = (typeof DESK_DAYS)[number]
 

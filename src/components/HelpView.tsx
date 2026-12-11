@@ -680,6 +680,27 @@ const SECTIONS: Section[] = [
       </>
     ),
   },
+  // ── 5b. Plan produkcji ─────────────────────────────────────────────
+  {
+    id: 'plan-produkcji',
+    title: '📅 Plan produkcji',
+    keywords: 'plan produkcji tydzień dzień kolejność zatwierdź dopisane zaległe trasa podpowiedź kierownik produkcji',
+    body: (
+      <>
+        <p>
+          Produkcja → <b>Plan produkcji</b>. Kierownik produkcji układa tydzień od poniedziałku do piątku: każdy dzień to zlecenia,
+          które mają być <b>gotowe</b> tego dnia. Pozostali kierownicy plan widzą, hala i logistyka korzystają z niego same.
+        </p>
+        <ul>
+          <li><b>Do zaplanowania</b> — otwarte zlecenia STA, Disting, ST i Bastion wg terminu. „+ PN” dodaje na wybrany dzień, <b>Podpowiedź</b> pokazuje zlecenia, których trasa wypada 2 dni robocze później (pn → śr, czw → pn), także po terminie.</li>
+          <li>W planie dnia: ▲▼ kolejność, wybór dnia przenosi, ✕ usuwa. <b>Zatwierdź tydzień</b> kończy szkic; potem zmiany dalej są możliwe, a nowe zlecenia mają plakietkę <b>DOPISANE</b>.</li>
+          <li>Co nie zdążyło (dzień minął, zlecenie nie gotowe), wraca na górę dzisiejszego planu z plakietką dnia, np. <b>Z PT 11.12</b>.</li>
+          <li><b>Moje stanowisko</b>: kolejność zadań = kolejność planu dnia; PILNE nie zmienia wtedy kolejności. Bez planu na dziś stanowisko działa jak dotąd.</li>
+          <li><b>Biurko logistyki</b>: kafel „Plan produkcji · x z n gotowe”, plakietka <b>PLAN PN · n</b> przy zleceniu i stan GOTOWE / W PRODUKCJI · etap.</li>
+        </ul>
+      </>
+    ),
+  },
   // ── 6. Moje stanowisko ─────────────────────────────────────────────
   {
     id: 'stanowisko',
@@ -700,7 +721,7 @@ const SECTIONS: Section[] = [
         <p><b>Krok po kroku (ściąga przy stanowisku):</b></p>
         <ol>
           <li>Na górze widać, <b>kto jest zalogowany</b>. To nie Ty? Kliknij „To nie ja — zmień osobę" i zaloguj się na siebie.</li>
-          <li>Pierwsze gotowe zlecenie w kolejce ma plakietkę <b>NASTĘPNE</b>. Pilne i „na dziś" są zawsze na górze.</li>
+          <li>Pierwsze gotowe zlecenie w kolejce ma plakietkę <b>NASTĘPNE</b>. Gdy na dziś jest <b>plan produkcji</b>, kolejka idzie w kolejności planu (kolumna PLAN, na karcie „PLAN 2 / 7”), a gotowe spoza planu są w zwiniętej sekcji <b>POZA PLANEM</b>. Bez planu pilne są na górze.</li>
           <li>Kliknij wiersz, żeby zobaczyć <b>wymiary, kolory, szklenia</b> dla Twojego etapu.</li>
           <li>Po robocie kliknij zielony przycisk <b>✓ Oznacz E3 jako zrobione</b> (nazwa etapu jest na przycisku), a potem <b>kafelek ze SWOIMI inicjałami</b>. Zapis widać od razu u kierownika.</li>
           <li>Dużo zadań? W pasku liczników jest <b>szukajka</b> — wpisz numer zlecenia, firmę albo model.</li>

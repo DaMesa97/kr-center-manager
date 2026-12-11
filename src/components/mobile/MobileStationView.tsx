@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, Check, RefreshCw, Zap } from 'lucide-react'
 import { supabase } from '../../supabaseClient'
 import { humanizeAndLog } from '../../lib/friendlyError'
 import { mirrorStageKey } from '../../lib/stageMirror'
-import { isRushOrderSequence, orderRouteMark, parseProductionStages } from '../../utils'
+import { parseProductionStages } from '../../utils'
 import {
   buildComplaintTasks,
   buildTasks,
@@ -11,12 +11,16 @@ import {
   fieldsForStage,
   isTaskShownByDefault,
   mergeStationOrderEvent,
+  pozycjaWPlanie,
   sortTasks,
   stationEventNeedsRefetch,
   workersForTask,
+  zadaniePilne,
   type MyTask,
   type StationWorker,
 } from '../../lib/stationLogic'
+import { usePlanProdukcji } from '../../hooks/usePlanProdukcji'
+import { dodajDni, dzisRoboczy, isoDnia, planStanowiska, zIso, zlecenieGotowe } from '../../lib/planProdukcji'
 import { ALL_STATION_CATEGORIES, fetchAluPositionsByOrder, fetchStationOrders } from '../../lib/stationFetch'
 import { clearStageLocally, stationUndoMessage, undoStationTask } from '../../lib/stationUndo'
 import {
@@ -258,13 +262,24 @@ export default function MobileStationView({ userId }: Props) {
     }
   }, [load, userId])
 
+  // 11.12: Plan produkcji na dziś — kolejność zadań = kolejność planu (wspólna logika z desktopem)
+  const dzisPlanu = dzisRoboczy(new Date())
+  const planDane = usePlanProdukcji({ od: isoDnia(dodajDni(zIso(dzisPlanu), -42)), do: dzisPlanu, tylkoOtwarte: true })
+  const plan = useMemo(() => {
+    const byId = new Map<number, Order>()
+    for (const o of orders) if (o.id != null) byId.set(o.id, o)
+    return planStanowiska(planDane.wpisy, dzisPlanu, (id) => {
+      const o = byId.get(id) ?? planDane.zlecenia.get(id)
+      return o ? zlecenieGotowe(o) : true
+    })
+  }, [orders, planDane.wpisy, planDane.zlecenia, dzisPlanu])
   const tasks = useMemo(
     () => [
-      ...sortTasks([...buildTasks(orders, workerStages), ...buildComplaintTasks(complaints, workerStages)]),
+      ...sortTasks([...buildTasks(orders, workerStages), ...buildComplaintTasks(complaints, workerStages)], plan),
       // aluminium osobno: własna kolejność (termin → zlecenie → pozycja → etap)
       ...buildAluTasks(orders, aluPositions, workerStages),
     ],
-    [orders, complaints, workerStages, aluPositions],
+    [orders, complaints, workerStages, aluPositions, plan],
   )
   const readyCount = tasks.filter((t) => t.readyToWork).length
 
@@ -286,8 +301,8 @@ export default function MobileStationView({ userId }: Props) {
     }
   }
   const shownTasks = useMemo(
-    () => (showWaiting ? tasks : tasks.filter(isTaskShownByDefault)),
-    [tasks, showWaiting],
+    () => (showWaiting ? tasks : tasks.filter((t) => isTaskShownByDefault(t, plan))),
+    [tasks, showWaiting, plan],
   )
   const hiddenCount = tasks.length - shownTasks.length
 
@@ -695,7 +710,8 @@ export default function MobileStationView({ userId }: Props) {
               ? aluTaskKey(task)
               : `${task.isComplaint ? 'r' : ''}${task.order.id}-${task.stageKey}`
             const expanded = expandedKey === key
-            const urgent = isRushOrderSequence(task.order.sequence)
+            const urgent = zadaniePilne(task, plan)
+            const pozPlanu = pozycjaWPlanie(task, plan)
             const details = !expanded
               ? []
               : task.alu
@@ -714,11 +730,7 @@ export default function MobileStationView({ userId }: Props) {
                   <span className="mstation-card-main">
                     <span className="mstation-card-nr">
                       {urgent && <Zap size={13} className="mstation-urgent" />}
-                      {orderRouteMark(task.order) && (
-                        <span className={`route-mark-chip route-mark-chip--${orderRouteMark(task.order).toLowerCase()}`}>
-                          {orderRouteMark(task.order)}
-                        </span>
-                      )}
+                      {pozPlanu != null && <span className="mstation-plan-chip">PLAN {pozPlanu}</span>}{pozPlanu != null && ' '}
                       {task.order.order_number} · {task.order.company}
                       {String(task.order.client_order_number ?? '').trim() ? ` · nr klienta ${String(task.order.client_order_number).trim()}` : ''}
                       {task.isComplaint && (

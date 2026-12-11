@@ -64,6 +64,8 @@ export const INITIAL_COMPLAINT_FORM_DATA: ComplaintFormData = {
 export const TABS = [
   'Pulpit',
   'Moje stanowisko',
+  // 11.12: Plan produkcji (kierownik produkcji układa tydzień, hala i logistyka widzą)
+  'Plan',
   // Audyt UX etap 4 (11.12): kolejki etapów i obsada dla kierownika
   'Hala',
   'STA',
@@ -732,13 +734,6 @@ export const ALU_STAGE_ZKP_OPERATION: Record<string, 'IS-01' | 'IS-03' | 'IS-04'
 }
 export const ALU_REALIZACJA_LABELS: Record<string, string> = { wysylka: 'Wysyłka', montaz: 'Montaż' }
 
-/**
- * Plan wydań X/XX (Wysyłka, chipy i kolejność na stanowiskach, dzwonek o 13:00).
- * WYŁĄCZONY 23.10 (Tymek: „na razie wystarczy PILNE, bez tych X”) — dane w
- * extra_fields.route_mark zostają, cron route-plan-summary-daily wstrzymany
- * (cron.alter_job(4, active := true) przy ponownym włączeniu).
- */
-export const ROUTE_PLAN_ENABLED = false
 export const ALU_CONSTRUCTION_LABELS: Record<string, string> = {
   drzwi: 'Drzwi',
   okno: 'Okno',

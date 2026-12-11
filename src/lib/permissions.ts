@@ -55,6 +55,8 @@ export type Permission =
   | 'users.manageProduction' // zakłada/edytuje konta pracowników produkcji w swoich kategoriach, resetuje hasła
   | 'users.assignStages'     // 09.12 (decyzja Tymka): przypisuje pracownikom etapy produkcji (Użytkownicy → „Etapy produkcji”), bez kont i haseł
   | 'categories.scoped'    // widzi/działa tylko w przypisanych kategoriach (nie wszystkich)
+  | 'production.plan'      // 11.12: układa Plan produkcji (baza: plan_moze_edytowac — KP, admin, superadmin, manager)
+  | 'production.planView'  // 11.12: podgląd Planu produkcji (pozostali kierownicy)
 
 const R = ROLES
 
@@ -75,6 +77,7 @@ const ROLE_PERMISSIONS: Record<string, Permission[]> = {
     'review.handle', 'stats.view', 'audit.view', 'labels.print',
     'categories.scoped', // KD widzi tylko przypisane kategorie
     'users.manageProduction', // zwiad #7 / decyzja 2.11.2026: KD sam zakłada konta i resetuje hasła
+    'production.plan', 'production.planView', // 11.12: w bazie kierownicy mają rolę kierownik_dzialu (brak kierownik_produkcji)
   ],
 
   [R.KIER_MAGAZYNU]: [
@@ -82,6 +85,7 @@ const ROLE_PERMISSIONS: Record<string, Permission[]> = {
     'comments.write', 'shipping.view', 'shipping.routes', 'prices.view',
     'warehouse.movements', 'warehouse.manage', 'warehouse.ordering',
     'review.handle', 'stats.view', 'audit.view', 'labels.print',
+    'production.planView',
   ],
 
   // KP = pełna firma poza panelem admina. KF scalony z KP (2026-10-21):
@@ -93,12 +97,14 @@ const ROLE_PERMISSIONS: Record<string, Permission[]> = {
     'warehouse.movements', 'warehouse.manage', 'warehouse.ordering',
     'review.handle', 'stats.view', 'audit.view', 'labels.print',
     'users.assignStages', // 09.12 (sesje ról): KP przypisuje ludziom etapy (baza: worker_stages_insert/delete_manager)
+    'production.plan', 'production.planView',
   ],
   [R.KIER_FIRMOWY]: [
     'orders.view', 'orders.create', 'orders.edit', 'orders.release', 'stages.markAny',
     'comments.write', 'shipping.view', 'shipping.routes', 'shipping.invoice', 'prices.view',
     'warehouse.movements', 'warehouse.manage', 'warehouse.ordering',
     'review.handle', 'stats.view', 'audit.view', 'labels.print',
+    'production.plan', 'production.planView',
   ],
 
   // Admin i superadmin obsłużone osobno (wszystko) — pusta lista nie ma znaczenia

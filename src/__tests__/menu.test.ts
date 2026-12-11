@@ -36,7 +36,7 @@ describe('menu boczne — układ', () => {
     )
     expect(byId.orders).toEqual(['STA', 'Disting', 'ST', 'Techniczne', 'Bastion', 'DrzwiWewnetrzne', 'Aluminium', 'Weryfikacja', 'Archiwum'])
     // 11.12 (audyt UX, etap 3): Wysyłka i kurier w Logistyce, Szkło w Magazynie
-    expect(byId.production).toEqual(['Hala', 'Etykiety', 'ZKP'])
+    expect(byId.production).toEqual(['Plan', 'Hala', 'Etykiety', 'ZKP'])
     expect(byId.logistics).toEqual(['Wysyłka', 'Wysyłki'])
     expect(byId.warehouse).toEqual(['Stany', 'Szkło', ...WAREHOUSE_TABS.filter((t) => t !== 'Stany')])
     expect(byId.analytics).toEqual(['Statystyki', 'Audyt'])

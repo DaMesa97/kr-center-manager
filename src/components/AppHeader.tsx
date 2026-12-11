@@ -293,10 +293,12 @@ export default function AppHeader({
     activeTab === 'Pulpit' ||
     activeTab === 'ZKP' ||
     activeTab === 'Hala' ||
+    activeTab === 'Plan' ||
     activeTab === 'CRM'
 
   const sectionTitle: Record<string, string> = {
     'Moje stanowisko': 'Moje stanowisko',
+    Plan: 'Plan produkcji',
     Hala: 'Hala — kolejki etapów i obsada stanowisk',
     STA: 'Zlecenia STA',
     Disting: 'Zlecenia Disting',

@@ -7,13 +7,13 @@ import {
   hasGlassExtra,
   isReleaseDateEmpty,
   isRushOrderSequence,
-  orderRouteMark,
   isStaTitanLinked,
   isStTitanOrder,
   isTitanBastionOrder,
   parseProductionStages,
 } from '../utils'
 import { isExtraCancelled } from './orderCancelled'
+import type { PlanStanowiska } from './planProdukcji'
 
 export type MyTask = {
   order: Order
@@ -260,18 +260,41 @@ export function buildTasks(orders: Order[], workerStages: WorkerStage[]): MyTask
   return sortTasks(tasks)
 }
 
-/** Wspólne sortowanie zadań (zamówienia + reklamacje): gotowe → pilne → data. */
-export function sortTasks(tasks: MyTask[]): MyTask[] {
-  // Plan wydań nad wszystkim: XX (towar na magazyn DZIŚ) → X (jutro) → reszta.
-  // To, co brygadzista oznaczył do wydania, hala robi w pierwszej kolejności.
-  const markRank = (t: MyTask) => {
-    const m = orderRouteMark(t.order)
-    return m === 'XX' ? 2 : m === 'X' ? 1 : 0
+/**
+ * Pozycja zadania w planie dnia (Plan produkcji) albo null. Reklamacje i aluminium nie są planowane
+ * (reklamacja ma własną numerację id — nie wolno jej mylić ze zleceniem).
+ */
+export function pozycjaWPlanie(t: MyTask, plan: PlanStanowiska | null | undefined): number | null {
+  if (!plan || t.isComplaint || t.alu || t.order.id == null) return null
+  return plan.pozycja.get(t.order.id) ?? null
+}
+
+/**
+ * Wspólne sortowanie zadań (zamówienia + reklamacje), desktop i telefon.
+ * Bez planu na dziś: gotowe → pilne → data (jak dotąd).
+ * Z planem (11.12, Plan produkcji): najpierw zadania z planu w jego kolejności (zaległe z wcześniejszych
+ * dni na górze), potem spoza planu: gotowe → wg terminu. PILNE nie zmienia wtedy kolejności — pilne
+ * kierownik stawia wyżej w planie.
+ * @param terminOf termin zlecenia (RRRR-MM-DD) do kolejności spoza planu; brak = data zamówienia
+ */
+export function sortTasks(tasks: MyTask[], plan?: PlanStanowiska | null, terminOf?: (o: Order) => string | null): MyTask[] {
+  if (plan) {
+    const termin = (t: MyTask) => (terminOf ? terminOf(t.order) : null) ?? String(t.order.order_date ?? '')
+    tasks.sort((a, b) => {
+      const pa = pozycjaWPlanie(a, plan)
+      const pb = pozycjaWPlanie(b, plan)
+      if ((pa == null) !== (pb == null)) return pa != null ? -1 : 1
+      if (pa != null && pb != null && pa !== pb) return pa - pb
+      if (a.readyToWork !== b.readyToWork) return a.readyToWork ? -1 : 1
+      if (pa != null) return a.stageHeader.localeCompare(b.stageHeader, 'pl', { numeric: true })
+      const ta = termin(a)
+      const tb = termin(b)
+      if (ta !== tb) return ta.localeCompare(tb)
+      return String(a.order.order_date ?? '').localeCompare(String(b.order.order_date ?? ''))
+    })
+    return tasks
   }
   tasks.sort((a, b) => {
-    const aMark = markRank(a)
-    const bMark = markRank(b)
-    if (aMark !== bMark) return bMark - aMark
     if (a.readyToWork !== b.readyToWork) return a.readyToWork ? -1 : 1
     const aUrgent = a.isComplaint ? (a.order as unknown as Complaint).is_rush === true : isRushOrderSequence(a.order.sequence)
     const bUrgent = b.isComplaint ? (b.order as unknown as Complaint).is_rush === true : isRushOrderSequence(b.order.sequence)
@@ -284,12 +307,17 @@ export function sortTasks(tasks: MyTask[]): MyTask[] {
 }
 
 /**
- * Domyślnie widoczne na stanowisku: gotowe do pracy ALBO w Planie wydań (X/XX).
- * Pakowacz nie musi oglądać 800 drzwi, z których gotowych jest 5 — ale
- * niegotowe X/XX zostają, bo to towar na dziś/jutro i stanowisko ma wiedzieć,
- * co zaraz do niego przyjdzie. Resztę odsłania przełącznik „Pokaż czekające”.
+ * Domyślnie widoczne na stanowisku: gotowe do pracy, a przy planie na dziś także niegotowe zadania z planu
+ * (stanowisko ma wiedzieć, co zaraz do niego przyjdzie). Resztę odsłania przełącznik „Pokaż czekające”.
  */
-export const isTaskShownByDefault = (t: MyTask): boolean => t.readyToWork || orderRouteMark(t.order) !== ''
+export const isTaskShownByDefault = (t: MyTask, plan?: PlanStanowiska | null): boolean =>
+  t.readyToWork || pozycjaWPlanie(t, plan) != null
+
+/** Pilne liczy się tylko bez planu na dziś (z planem kolejność ustala kierownik). */
+export function zadaniePilne(t: MyTask, plan: PlanStanowiska | null | undefined): boolean {
+  if (plan) return false
+  return t.isComplaint ? (t.order as unknown as Complaint).is_rush === true : isRushOrderSequence(t.order.sequence)
+}
 
 // Reklamacje jako zadania stanowisk — do tej pory istniały TYLKO w podzakładce
 // Reklamacje i stolarz/ościeżniczarz nigdy ich nie widział w swojej kolejce.

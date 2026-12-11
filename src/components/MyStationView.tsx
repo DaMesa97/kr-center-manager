@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { AluPosition, Complaint, Order, WorkerStage } from '../types'
-import { getOrderStageDefinitions, isRushOrderSequence, orderRouteMark, parseProductionStages } from '../utils'
+import type { AluPosition, Complaint, LeadTimeRule, Order, WorkerStage } from '../types'
+import { getOrderDeadline, getOrderStageDefinitions, parseProductionStages } from '../utils'
 import { ALU_STAGE_KEYS, aluDetailFields, aluTaskKey, buildAluTasks } from '../lib/aluStation'
 import { aluStageDone } from '../lib/alu'
 import { ALU_STAGE_DEFS } from '../constants'
@@ -11,8 +11,10 @@ import {
   fieldsForStage,
   isTaskShownByDefault,
   missingPrereqs,
+  pozycjaWPlanie,
   sortTasks,
   workersForTask,
+  zadaniePilne,
   type MyTask,
   type StationWorker,
 } from '../lib/stationLogic'
@@ -27,10 +29,12 @@ import Spinner from './Spinner'
 import SheetNumberBadge from './SheetNumberBadge'
 import DataTable, { type DataTableColumn } from './DataTable'
 import type { ToastVariant } from '../types'
+import { usePlanProdukcji } from '../hooks/usePlanProdukcji'
+import { dodajDni, dzisRoboczy, etykietaDnia, isoDnia, krotkoMale, planStanowiska, poniedzialekTygodnia, zIso, zlecenieGotowe } from '../lib/planProdukcji'
 
 /** Wiersz tabeli stanowiska: nagłówek sekcji etapu albo zadanie */
 type StationRow =
-  | { kind: 'header'; key: string; label: string; count: number; ready: number }
+  | { kind: 'header'; key: string; label: string; count: number; ready: number; sekcja?: 'plan' | 'poza' }
   | { kind: 'task'; task: MyTask }
 
 type Props = {
@@ -66,6 +70,8 @@ type Props = {
   currentUserLabel?: string
   /** „Zmień osobę" = wyloguj (ekran logowania ma już pusty login) */
   onSwitchUser?: () => void
+  /** reguły terminów — kolejność zadań spoza planu produkcji (wg terminu) */
+  leadTimeRules?: LeadTimeRule[]
 }
 
 export default function MyStationView({
@@ -87,6 +93,7 @@ export default function MyStationView({
   isManager,
   currentUserLabel,
   onSwitchUser,
+  leadTimeRules,
 }: Props) {
   const [confirmTask, setConfirmTask] = useState<MyTask | null>(null)
   const [confirmSaving, setConfirmSaving] = useState(false)
@@ -124,14 +131,55 @@ export default function MyStationView({
     const t = setTimeout(() => setLastDone(null), UNDO_MS)
     return () => clearTimeout(t)
   }, [lastDone])
+  // 11.12: Plan produkcji — gdy na dziś jest plan, kolejność = kolejność planu (zaległe na górze),
+  // reszta gotowych w zwiniętej sekcji POZA PLANEM (wg terminu). Bez planu — jak dotąd.
+  const dzisPlanu = dzisRoboczy(new Date())
+  const planDane = usePlanProdukcji({ od: isoDnia(dodajDni(zIso(dzisPlanu), -42)), do: dzisPlanu, tylkoOtwarte: true })
+  const plan = useMemo(() => {
+    const byId = new Map<number, Order>()
+    for (const o of orders) if (o.id != null) byId.set(o.id, o)
+    return planStanowiska(planDane.wpisy, dzisPlanu, (id) => {
+      const o = byId.get(id) ?? planDane.zlecenia.get(id)
+      return o ? zlecenieGotowe(o) : true
+    })
+  }, [orders, planDane.wpisy, planDane.zlecenia, dzisPlanu])
+  const planTydzien = planDane.tygodnie.get(isoDnia(poniedzialekTygodnia(zIso(dzisPlanu))))
+  const terminOf = useMemo(() => {
+    if (!leadTimeRules) return undefined
+    const cache = new Map<number, string | null>()
+    return (o: Order) => {
+      const id = o.id ?? -1
+      if (!cache.has(id)) {
+        const d = getOrderDeadline(o, leadTimeRules).overdueFrom
+        cache.set(id, d ? isoDnia(d) : null)
+      }
+      return cache.get(id) ?? null
+    }
+  }, [leadTimeRules])
   const tasks = useMemo(
     () => [
-      ...sortTasks([...buildTasks(orders, workerStages), ...buildComplaintTasks(complaints, workerStages)]),
+      ...sortTasks([...buildTasks(orders, workerStages), ...buildComplaintTasks(complaints, workerStages)], plan, terminOf),
       // aluminium osobno: własna kolejność (termin → zlecenie → pozycja → etap)
       ...buildAluTasks(orders, aluPositionsByOrder, workerStages),
     ],
-    [orders, complaints, workerStages, aluPositionsByOrder],
+    [orders, complaints, workerStages, aluPositionsByOrder, plan, terminOf],
   )
+  const [pokazPoza, setPokazPoza] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('stationPozaPlanem') === '1'
+    } catch {
+      return false
+    }
+  })
+  const przelaczPoza = () => {
+    const next = !pokazPoza
+    setPokazPoza(next)
+    try {
+      localStorage.setItem('stationPozaPlanem', next ? '1' : '0')
+    } catch {
+      /* ignore */
+    }
+  }
   const readyCount = tasks.filter((t) => t.readyToWork).length
   const waitingCount = tasks.length - readyCount
 
@@ -155,7 +203,7 @@ export default function MyStationView({
   // #86: szukajka po numerze zlecenia / firmie / modelu / numerze klienta
   const [search, setSearch] = useState('')
   const shownTasks = useMemo(() => {
-    const base = showWaiting ? tasks : tasks.filter(isTaskShownByDefault)
+    const base = showWaiting ? tasks : tasks.filter((t) => isTaskShownByDefault(t, plan))
     const q = search.trim().toLowerCase()
     if (!q) return base
     return base.filter((t) => {
@@ -165,9 +213,9 @@ export default function MyStationView({
         .join(' | ')
       return hay.includes(q)
     })
-  }, [tasks, showWaiting, search])
+  }, [tasks, showWaiting, search, plan])
   // ukryte = czekające schowane przełącznikiem (szukajka tego nie zmienia)
-  const hiddenCount = showWaiting ? 0 : tasks.length - tasks.filter(isTaskShownByDefault).length
+  const hiddenCount = showWaiting ? 0 : tasks.length - tasks.filter((t) => isTaskShownByDefault(t, plan)).length
 
   // ── Grupowanie po etapie ──────────────────────────────────────────
   // Kto ma kilka etapów (np. składa skrzydła E3 i pakuje E5), widział je
@@ -214,24 +262,60 @@ export default function MyStationView({
   }
   const activeFilter = stageFilter !== 'all' && groups.some((g) => g.key === stageFilter) ? stageFilter : 'all'
 
-  const nextKeys = useMemo(() => {
+  // zadania po filtrze etapu, w kolejności kolejki (z planem: plan → poza planem)
+  const widoczneZadania = useMemo(
+    () => (activeFilter === 'all' ? shownTasks : shownTasks.filter((t) => `${t.category}|${t.stageKey}` === activeFilter)),
+    [shownTasks, activeFilter],
+  )
+
+  // 11.12 (etap 4, makieta „Moje stanowisko”): pierwsze gotowe zadanie jako duża karta nad listą
+  const nastepne = useMemo<MyTask | null>(() => {
+    if (plan) return widoczneZadania.find((t) => t.readyToWork) ?? null
     const visible = activeFilter === 'all' ? groups : groups.filter((g) => g.key === activeFilter)
+    const ready = visible.flatMap((g) => g.tasks.filter((t) => t.readyToWork))
+    return sortTasks(ready)[0] ?? null
+  }, [groups, activeFilter, plan, widoczneZadania])
+
+  const nextKeys = useMemo(() => {
     const out = new Set<string>()
+    if (plan) {
+      if (nastepne) out.add(taskKey(nastepne))
+      return out
+    }
+    const visible = activeFilter === 'all' ? groups : groups.filter((g) => g.key === activeFilter)
     for (const g of visible) {
       const first = g.tasks.find((t) => t.readyToWork)
       if (first) out.add(taskKey(first))
     }
     return out
-  }, [groups, activeFilter])
-
-  // 11.12 (etap 4, makieta „Moje stanowisko”): pierwsze gotowe zadanie jako duża karta nad listą
-  const nastepne = useMemo<MyTask | null>(() => {
-    const visible = activeFilter === 'all' ? groups : groups.filter((g) => g.key === activeFilter)
-    const ready = visible.flatMap((g) => g.tasks.filter((t) => t.readyToWork))
-    return sortTasks(ready)[0] ?? null
-  }, [groups, activeFilter])
+  }, [groups, activeFilter, plan, nastepne])
 
   const rows = useMemo<StationRow[]>(() => {
+    if (plan) {
+      // PLAN DNIA (kolejność planu) i zwinięta POZA PLANEM (gotowe spoza planu, wg terminu)
+      const wPlanie = widoczneZadania.filter((t) => pozycjaWPlanie(t, plan) != null)
+      const poza = widoczneZadania.filter((t) => pozycjaWPlanie(t, plan) == null)
+      const zatw = planTydzien?.zatwierdzony_at ? new Date(planTydzien.zatwierdzony_at) : null
+      const zatwTxt = zatw
+        ? ` · zatwierdzony ${isoDnia(zatw) === dzisPlanu ? '' : `${krotkoMale(isoDnia(zatw))} `}${zatw.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`
+        : ''
+      const out: StationRow[] = [
+        {
+          kind: 'header',
+          key: 'plan',
+          sekcja: 'plan',
+          label: `PLAN DNIA · ${etykietaDnia(dzisPlanu)}${zatwTxt}`,
+          count: wPlanie.length,
+          ready: wPlanie.filter((t) => t.readyToWork).length,
+        },
+        ...wPlanie.map((task): StationRow => ({ kind: 'task', task })),
+      ]
+      if (poza.length > 0) {
+        out.push({ kind: 'header', key: 'poza', sekcja: 'poza', label: 'POZA PLANEM', count: poza.length, ready: poza.filter((t) => t.readyToWork).length })
+        if (pokazPoza || search.trim()) out.push(...poza.map((task): StationRow => ({ kind: 'task', task })))
+      }
+      return out
+    }
     const visible = activeFilter === 'all' ? groups : groups.filter((g) => g.key === activeFilter)
     const out: StationRow[] = []
     for (const g of visible) {
@@ -248,10 +332,22 @@ export default function MyStationView({
       for (const t of g.tasks) out.push({ kind: 'task', task: t })
     }
     return out
-  }, [groups, activeFilter])
+  }, [groups, activeFilter, plan, widoczneZadania, planTydzien, dzisPlanu, pokazPoza, search])
 
   const columns = useMemo<DataTableColumn<MyTask>[]>(
     () => [
+      ...(plan
+        ? [
+            {
+              key: 'plan',
+              label: 'PLAN',
+              render: (task: MyTask) => {
+                const poz = pozycjaWPlanie(task, plan)
+                return <span className={poz != null ? 'plan-lp' : 'plan-lp plan-lp--poza'}>{poz ?? '—'}</span>
+              },
+            },
+          ]
+        : []),
       {
         // numer + firma w jednej komórce — tabela mieści się bez przewijania w bok
         key: 'nr',
@@ -268,13 +364,8 @@ export default function MyStationView({
                   NASTĘPNE
                 </span>
               )}
-              {orderRouteMark(task.order) && (
-                <span
-                  className={`route-mark-chip route-mark-chip--${orderRouteMark(task.order).toLowerCase()}`}
-                  title={orderRouteMark(task.order) === 'XX' ? 'Plan wydań: na magazyn DZIŚ' : 'Plan wydań: na magazyn JUTRO'}
-                >
-                  {orderRouteMark(task.order)}
-                </span>
+              {plan?.zDnia.has(task.order.id ?? -1) && pozycjaWPlanie(task, plan) != null && (
+                <span className="ldesk-badge plan-z-dnia">Z {etykietaDnia(plan.zDnia.get(task.order.id!)!)}</span>
               )}
               {task.isComplaint && (
                 <span
@@ -465,7 +556,7 @@ export default function MyStationView({
       },
       { key: 'notes', label: 'UWAGI', tdClassName: 'my-station-notes', render: (task) => task.order.notes || '—' },
     ],
-    [expandedKey, isManager, nextKeys, currentUserId],
+    [expandedKey, isManager, nextKeys, currentUserId, plan],
   )
 
   // Kolumny na wierszach sekcyjnych — BEZ sortValue: kolejka jest jedna
@@ -518,7 +609,7 @@ export default function MyStationView({
             type="button"
             className="btn btn-sm btn-secondary"
             onClick={toggleShowWaiting}
-            title="Zadania czekające na wcześniejszy etap (bez X/XX — te są zawsze widoczne)"
+            title="Zadania czekające na wcześniejszy etap"
           >
             {showWaiting ? 'Ukryj czekające' : `⏳ Pokaż czekające (${hiddenCount})`}
           </button>
@@ -585,7 +676,10 @@ export default function MyStationView({
             <div className="station-next-card__top">
               <span className="station-next-card__badge">NASTĘPNE</span>
               <b className="station-next-card__nr">{t.isComplaint ? t.complaintNumber : t.order.order_number}</b>
-              {isRushOrderSequence(t.order.sequence) && <span className="station-next-card__pilne">PILNE</span>}
+              {pozycjaWPlanie(t, plan) != null && plan && (
+                <span className="plan-chip">PLAN {pozycjaWPlanie(t, plan)} / {plan.razem}</span>
+              )}
+              {zadaniePilne(t, plan) && <span className="station-next-card__pilne">PILNE</span>}
               {t.isComplaint && <span className="station-next-card__rekl">REKLAMACJA · zlecenie {t.order.order_number}</span>}
               <span className="station-next-card__opis">
                 {[t.category, t.order.company, String(t.order.client_order_number ?? '').trim() ? `nr klienta: ${String(t.order.client_order_number).trim()}` : '', t.alu ? `poz. ${t.alu.posNo} · ${t.alu.position.description || t.alu.position.system}` : t.order.model]
@@ -649,6 +743,25 @@ export default function MyStationView({
         }
         renderRow={(r) => {
           if (r.kind !== 'header') return undefined
+          if (r.sekcja) {
+            return (
+              <tr className="my-station-group-row">
+                <td colSpan={rowColumns.length} className="plan-grupa">
+                  <div className="plan-grupa-tresc">
+                    <span className="my-station-group-label">{r.label}</span>
+                    <span className="my-station-group-counts">
+                      gotowe {r.ready} / {r.count}
+                    </span>
+                    {r.sekcja === 'poza' && !search.trim() && (
+                      <button type="button" className="btn btn-sm btn-secondary" onClick={przelaczPoza}>
+                        {pokazPoza ? 'Ukryj' : `Pokaż (${r.count})`}
+                      </button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            )
+          }
           return (
             <tr className="my-station-group-row">
               <td colSpan={rowColumns.length}>
@@ -662,7 +775,7 @@ export default function MyStationView({
         }}
         rowClassName={(r) =>
           r.kind === 'task'
-            ? `my-station-row ${isRushOrderSequence(r.task.order.sequence) ? 'orders-table-row--priority' : ''}`
+            ? `my-station-row ${zadaniePilne(r.task, plan) ? 'orders-table-row--priority' : ''}`
             : undefined
         }
         onRowClick={(r) => {

@@ -4,7 +4,6 @@ import {
   DEPARTMENT_LABELS,
   DISTING_PLUS_MIRROR_KEYS,
   RECIPE_PARTS,
-  ROUTE_PLAN_ENABLED,
   STA_DISTING_PLUS_MIRROR_KEYS,
   STA_DISTING_STAGE_DEFS,
   ST_STAGE_DEFS,
@@ -202,6 +201,8 @@ function baseTabsForUser(
       out.push('Moje stanowisko')
     }
     // audyt UX etap 4: kierownik ma swoją halę (kolejki etapów, odhaczanie za pracownika, obsada)
+    // 11.12: Plan produkcji — KP układa, pozostali kierownicy podglądają
+    if (can(role, 'production.planView')) out.push('Plan')
     if (can(role, 'stages.markAny')) out.push('Hala')
     out.push(...orderTabs)
     if (can(role, 'shipping.view')) out.push('Wysyłka')
@@ -249,7 +250,7 @@ function baseTabsForUser(
     result = ['Moje stanowisko', ...result]
   }
   if (isMgr) {
-    result = ['Pulpit', ...result]
+    result = ['Pulpit', 'Plan', ...result]
   }
   return result
 }
@@ -1094,15 +1095,6 @@ export function orderSetCompleteness(order: Order, allOrders: Order[]): SetCompl
   }
 
   return null
-}
-
-// Plan wydań (zastępuje Airtable brygadzisty): XX = towar na magazyn DZIŚ,
-// X = na JUTRO — konwencja 1:1 z arkuszem. Trzymane w extra_fields.route_mark.
-export function orderRouteMark(order: Order): '' | 'X' | 'XX' {
-  if (!ROUTE_PLAN_ENABLED) return ''
-  const ef = order.extra_fields as Record<string, unknown> | null
-  const v = String(ef?.route_mark ?? '').trim().toUpperCase()
-  return v === 'X' || v === 'XX' ? v : ''
 }
 
 // ---------------------------------------------------------------------------

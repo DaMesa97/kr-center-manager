@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import type { GlassAllowance, LeadTimeRule, Order } from '../types'
-import { CATEGORY_LABELS, ROUTE_PLAN_ENABLED } from '../constants'
+import { CATEGORY_LABELS } from '../constants'
 import { aluOrderExtra } from '../lib/alu'
 import ErpStatusBadge, { shortRoNumber } from './ErpStatusBadge'
 import {
@@ -12,7 +12,6 @@ import {
   isRushOrderSequence,
   isOrderReadyToInvoice,
   isReleaseDateEmpty,
-  orderRouteMark,
   orderSetCompleteness,
 } from '../utils'
 import ShippingProgressBar from './ShippingProgressBar'
@@ -88,8 +87,6 @@ export type ShippingViewProps = {
   onRefresh: () => void
   onShowDetails: (order: Order) => void
   onToggleReadyToInvoice: (order: Order, ready: boolean) => Promise<void>
-  /** Plan wydań: klik przełącza puste → X (jutro) → XX (dziś) → puste */
-  onToggleRouteMark: (order: Order) => Promise<void>
   onRushToggle: (order: Order, checked: boolean) => Promise<void>
   rushUpdatingOrderId: number | null
   isManager: boolean
@@ -108,7 +105,6 @@ export default function ShippingView({
   onRefresh,
   onShowDetails,
   onToggleReadyToInvoice,
-  onToggleRouteMark,
   onRushToggle,
   rushUpdatingOrderId,
   isManager,
@@ -141,8 +137,6 @@ export default function ShippingView({
   const [productionDayFilter, setProductionDayFilter] = useState<string>('')
   const [routeDayFilter, setRouteDayFilter] = useState<string>('')
   const [onlyWithStockIssues, setOnlyWithStockIssues] = useState(false)
-  // Plan wydań: '' = wszystkie, 'XX' = na dziś, 'X' = na jutro
-  const [routeMarkFilter, setRouteMarkFilter] = useState<string>('')
   const [onlyUrgent, setOnlyUrgent] = useState(false)
   const [onlyOverdue, setOnlyOverdue] = useState(false)
   const [groupByRoute, setGroupByRoute] = useState(false)
@@ -178,7 +172,6 @@ export default function ShippingView({
       if (categoryFilter && (o.category ?? '') !== categoryFilter) return false
       if (companyQ && !String(o.company ?? '').toLowerCase().includes(companyQ)) return false
       if (onlyReadyToInvoice && !isOrderReadyToInvoice(o)) return false
-      if (routeMarkFilter && orderRouteMark(o) !== routeMarkFilter) return false
       if (onlyWithStockIssues && (!o.stock_status || o.stock_status === 'ok')) return false
       if (onlyUrgent && !isRushOrderSequence(o.sequence)) return false
       if (productionDayFilter) {
@@ -205,7 +198,6 @@ export default function ShippingView({
     categoryFilter,
     companyFilter,
     onlyReadyToInvoice,
-    routeMarkFilter,
     onlyWithStockIssues,
     onlyUrgent,
     onlyOverdue,
@@ -217,13 +209,9 @@ export default function ShippingView({
   ])
 
   const displayedOrders = useMemo(() => {
-    // Domyślna kolejka wysyłki (decyzja Tymka): XX → X → reszta,
-    // w obrębie grupy pilne na górze, potem NAJSTARSZE pierwsze
-    const markRank = (o: Order) => (orderRouteMark(o) === 'XX' ? 2 : orderRouteMark(o) === 'X' ? 1 : 0)
+    // Domyślna kolejka wysyłki (decyzja Tymka): pilne na górze, potem NAJSTARSZE pierwsze
     const rows = [...filteredOrders]
     rows.sort((a, b) => {
-      const mr = markRank(b) - markRank(a)
-      if (mr !== 0) return mr
       const aUrgent = isRushOrderSequence(a.sequence)
       const bUrgent = isRushOrderSequence(b.sequence)
       if (aUrgent !== bUrgent) return aUrgent ? -1 : 1
@@ -273,8 +261,6 @@ export default function ShippingView({
   // z OTWARTYCH — po włączeniu "Pokaż wydane" licznik nie może rosnąć o wydane,
   // gdy pozostałe liczniki belki liczą się z otwartych
   const readyCount = orders.filter((o) => isOrderReadyToInvoice(o)).length
-  const routeTodayCount = orders.filter((o) => orderRouteMark(o) === 'XX').length
-  const routeTomorrowCount = orders.filter((o) => orderRouteMark(o) === 'X').length
   const withIssuesCount = useMemo(
     () => orders.filter((o) => o.stock_status && o.stock_status !== 'ok').length,
     [orders],
@@ -316,7 +302,7 @@ export default function ShippingView({
     const icon = row.route === PERSONAL_PICKUP_ROUTE ? '🙋' : '🚛'
     return (
       <tr className="shipping-route-group-header">
-        <td colSpan={ROUTE_PLAN_ENABLED ? 17 : 16}>
+        <td colSpan={16}>
           <div>
             <span className="shipping-route-label">{icon} {label}</span>
             <span className="shipping-route-stats">
@@ -532,34 +518,6 @@ export default function ShippingView({
         !hasGlassExtra(o) ? 0 : o.glass_received ? 1 : o.glass_order_date ? 2 : 3,
       ),
     }),
-    ...(ROUTE_PLAN_ENABLED ? [col({
-      key: 'route_mark',
-      label: 'X/XX',
-      title: 'Plan wydań: X = towar na magazyn JUTRO, XX = DZIŚ. Klik przełącza: puste → X → XX → puste.',
-      className: 'col-route-mark',
-      render: (order) => {
-        const mark = orderRouteMark(order)
-        return (
-          <button
-            type="button"
-            className={`route-mark-btn ${mark ? `route-mark-btn--${mark.toLowerCase()}` : ''}`}
-            disabled={!isManager || loading || order.id === undefined}
-            title={
-              isManager
-                ? 'X = na jutro, XX = na dziś — klik przełącza'
-                : 'Plan wydań oznacza brygadzista/kierownik'
-            }
-            onClick={(e) => {
-              e.stopPropagation()
-              void onToggleRouteMark(order)
-            }}
-          >
-            {mark || '—'}
-          </button>
-        )
-      },
-      sortValue: sv((o) => (orderRouteMark(o) === 'XX' ? 2 : orderRouteMark(o) === 'X' ? 1 : 0)),
-    })] : []),
     col({
       key: 'inv',
       label: 'FAKTURA',
@@ -638,11 +596,6 @@ export default function ShippingView({
         <span>
           <strong>Gotowych do fakturowania:</strong> {readyCount}
         </span>
-        {ROUTE_PLAN_ENABLED && (
-          <span title="Plan wydań: XX = towar na magazyn dziś, X = na jutro">
-            <strong>Na dziś (XX):</strong> {routeTodayCount} · <strong>Na jutro (X):</strong> {routeTomorrowCount}
-          </span>
-        )}
         <span>
           <strong>Z brakami magazynowymi:</strong>{' '}
           <strong style={{ color: '#b91c1c' }}>{withIssuesCount}</strong>
@@ -718,17 +671,6 @@ export default function ShippingView({
           </select>
         </label>
 
-        {/* Plan wydań */}
-        {ROUTE_PLAN_ENABLED && (
-          <label className="orders-filter-checkbox" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <span>Plan wydań</span>
-            <select value={routeMarkFilter} onChange={(e) => setRouteMarkFilter(e.target.value)} className="day-filter">
-              <option value="">wszystkie</option>
-              <option value="XX">XX — na dziś</option>
-              <option value="X">X — na jutro</option>
-            </select>
-          </label>
-        )}
 
         {/* Checkboxy */}
         <label className="orders-filter-checkbox">
@@ -815,7 +757,6 @@ export default function ShippingView({
             <col className="col-status" />
             <col className="col-stock" />
             <col className="col-glass" />
-            {ROUTE_PLAN_ENABLED && <col className="col-route-mark" />}
             <col className="col-inv" />
             <col className="col-ship-notes" />
             <col className="col-act" />

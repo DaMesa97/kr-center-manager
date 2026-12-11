@@ -20,12 +20,14 @@ import { isOrderReadyToInvoice } from '../utils'
 import { appConfirm } from '../lib/appDialogs'
 import { createCompanyResolver, type CompanyShippingInfo } from '../lib/companyMatch'
 import {
-  DESK_DAYS, PROD_OF_ROUTE, ROUTE_OF_PROD, SPECIAL_ROUTES, buildPrintList, defaultRouteForToday, deskAge, deskNoRo, deskRouteOf, deskSpec,
+  DESK_CAT_STYLE, DESK_DAYS, PROD_OF_ROUTE, ROUTE_OF_PROD, SPECIAL_ROUTES, buildPrintList, defaultRouteForToday, deskAge, deskNoRo, deskRouteOf, deskSpec,
   deskWarehouseState, deskWarnings, fmtDay, fmtDayFull, isDeskDay, isShipped, readRoutePin, shipButtonLabel, shippedToday, type DeskDay,
 } from '../lib/logisticsDesk'
 import { shortRoNumber } from './ErpStatusBadge'
 import Spinner from './Spinner'
 import { isExtraCancelled } from '../lib/orderCancelled'
+import { dataDniaWTygodniu, dodajDni, dzisRoboczy, gotoweZPlanu, isoDnia, krotkoMale, planDnia, skrotDnia, stanProdukcji, zIso, zlecenieGotowe } from '../lib/planProdukcji'
+import { usePlanProdukcji } from '../hooks/usePlanProdukcji'
 
 type Props = {
   /** otwarte zlecenia (zawężone do kategorii użytkownika) */
@@ -49,10 +51,7 @@ type Props = {
   onMarkShipped: (ids: number[], route: string, shipped: boolean) => Promise<number>
 }
 
-const CAT_STYLE: Record<string, { bg: string; fg: string }> = {
-  STA: { bg: '#dbeafe', fg: '#1e40af' }, ST: { bg: '#ede9fe', fg: '#5b21b6' }, Disting: { bg: '#dcfce7', fg: '#166534' },
-  Bastion: { bg: '#fee2e2', fg: '#991b1b' }, Techniczne: { bg: '#f3f4f6', fg: '#374151' }, DrzwiWewnetrzne: { bg: '#e0f2fe', fg: '#075985' }, Aluminium: { bg: '#f1f5f9', fg: '#334155' },
-}
+const CAT_STYLE = DESK_CAT_STYLE
 const CAT_ORDER = ['STA', 'Disting', 'ST', 'Bastion', 'Techniczne', 'DrzwiWewnetrzne', 'Aluminium']
 const PREFS_KEY = 'kr-logistics-desk'
 
@@ -129,6 +128,29 @@ export default function LogisticsDeskView({
 
   const today = todayIso()
   const q = query.trim().toLowerCase()
+
+  // 11.12: Plan produkcji wybranego dnia produkcji — kafel „x z n gotowe” i plakietki PLAN PN · n
+  const dzisPlanu = dzisRoboczy(new Date())
+  const dzienPlanu = prefs.prod ? dataDniaWTygodniu(prefs.prod, new Date()) : null
+  const odPlanu = useMemo(() => {
+    const a = isoDnia(dodajDni(zIso(dzisPlanu), -42))
+    return dzienPlanu && dzienPlanu < a ? dzienPlanu : a
+  }, [dzisPlanu, dzienPlanu])
+  const plan = usePlanProdukcji({ od: odPlanu, do: dzienPlanu && dzienPlanu > dzisPlanu ? dzienPlanu : dzisPlanu, aktywny: dzienPlanu != null, tylkoOtwarte: true })
+  const zleceniaPlanu = useMemo(() => {
+    const m = new Map(plan.zlecenia)
+    for (const o of [...orders, ...releasedOrders]) if (o.id != null) m.set(o.id, o)
+    return m
+  }, [plan.zlecenia, orders, releasedOrders])
+  const planDniaLista = useMemo(() => {
+    if (!dzienPlanu) return []
+    return planDnia(plan.wpisy, dzienPlanu, dzisPlanu, (id) => {
+      const o = zleceniaPlanu.get(id)
+      return o ? zlecenieGotowe(o) : true
+    })
+  }, [plan.wpisy, dzienPlanu, dzisPlanu, zleceniaPlanu])
+  const lpPlanu = useMemo(() => new Map(planDniaLista.map((w) => [w.wpis.order_id, w.lp])), [planDniaLista])
+  const planKpi = useMemo(() => gotoweZPlanu(planDniaLista, zleceniaPlanu), [planDniaLista, zleceniaPlanu])
 
   // CAŁA trasa — z niej liczniki, lista do fakturowania i „Trasa wyjechała”. Filtry „Schowaj już oznaczone”
   // i szukanie tylko ukrywają wiersze (zwiad 21.11: wcześniej lista do druku była pusta, a wyjazd pomijał oznaczone)
@@ -291,7 +313,10 @@ export default function LogisticsDeskView({
         <button type="button" className="btn btn-secondary btn-sm" onClick={onRefresh} disabled={loading} title="Odśwież">↻</button>
       </div>
 
-      <div className="ldesk-kpis">
+      <div className={`ldesk-kpis${dzienPlanu && planKpi.razem > 0 ? ' ldesk-kpis--5' : ''}`}>
+        {dzienPlanu && planKpi.razem > 0 && (
+          <div className="ldesk-kpi plan-kpi"><span className="ldesk-kpi__label">Plan produkcji {krotkoMale(dzienPlanu)}</span><span className="ldesk-kpi__value">{planKpi.gotowe} z {planKpi.razem} gotowe</span></div>
+        )}
         <div className="ldesk-kpi"><span className="ldesk-kpi__label">Na trasie {prefs.route}</span><span className="ldesk-kpi__value">{kpi.firms} firm · {kpi.orders} zleceń</span></div>
         <div className="ldesk-kpi ldesk-kpi--blue"><span className="ldesk-kpi__label">Do fakturowania</span><span className="ldesk-kpi__value">{kpi.marked}</span></div>
         <div className="ldesk-kpi ldesk-kpi--green"><span className="ldesk-kpi__label">Na magazynie wysyłkowym (informacja)</span><span className="ldesk-kpi__value">{kpi.packed} z {kpi.orders}</span></div>
@@ -407,6 +432,7 @@ export default function LogisticsDeskView({
                         {r.shippedNow && <span className="ldesk-badge ldesk-badge--blue">WYJECHAŁO {new Date(o.shipped_at!).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</span>}
                         {!r.shippedNow && r.pinned && <span className="ldesk-badge ldesk-badge--amber">DODANE DO TRASY</span>}
                         {!r.shippedNow && !r.pinned && r.freshToday && <span className="ldesk-badge ldesk-badge--amber">NOWE DZIŚ</span>}
+                        {dzienPlanu && lpPlanu.has(o.id!) && <span className="ldesk-badge plan-chip--maly">PLAN {skrotDnia(dzienPlanu)} · {lpPlanu.get(o.id!)}</span>}
                       </div>
                       <div className="ldesk-row__line2" title={[warnText, notes ? `Uwagi: ${notes}` : ''].filter(Boolean).join('\n')}>
                         <span>nr klienta <b className={o.client_order_number ? '' : 'ldesk-muted'}>{String(o.client_order_number ?? '').trim() || '—'}</b></span>
@@ -415,9 +441,16 @@ export default function LogisticsDeskView({
                         <span className={`ldesk-row__uwagi${r.warnings.length ? ' ldesk-row__uwagi--warn' : ''}`}>{uwagi || '—'}</span>
                       </div>
                     </div>
-                    <span className={`ldesk-state ${r.state.packed ? 'ldesk-state--ok' : 'ldesk-state--no'}`} title={r.state.label}>
-                      {r.state.packed ? 'NA MAGAZYNIE' : r.state.source === 'wydanie' ? 'na Marklowickiej' : r.state.source === 'brak' ? 'bez etapów' : 'niespakowane'}
-                    </span>
+                    {(() => {
+                      // 11.12: stan z etapów — GOTOWE (może stać na magazynie, to normalne) / W PRODUKCJI · etap
+                      const prod = r.state.packed ? null : stanProdukcji(o)
+                      const ok = r.state.packed || !!prod?.ok
+                      return (
+                        <span className={`ldesk-state ${ok ? 'ldesk-state--ok' : 'ldesk-state--no'}`} title={r.state.label}>
+                          {r.state.packed ? 'NA MAGAZYNIE' : prod ? prod.tekst : r.state.source === 'brak' ? 'bez etapów' : 'niespakowane'}
+                        </span>
+                      )
+                    })()}
                     <button type="button" className="btn btn-sm btn-secondary" onClick={() => setExpanded(isOpen ? null : o.id!)}>{isOpen ? 'Zwiń' : 'Szczegóły'}</button>
                   </div>
                   {isOpen && (

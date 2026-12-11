@@ -21,7 +21,7 @@ import { holdValue } from '../lib/stageSpecial'
 import { ustawWartoscEtapu } from '../lib/etapZapis'
 import { stationUndoMessage, undoStationTask } from '../lib/stationUndo'
 import { appPrompt } from '../lib/appDialogs'
-import { getOrderStageDefinitions, isReleaseDateEmpty, isRushOrderSequence, orderRouteMark, parseProductionStages } from '../utils'
+import { getOrderStageDefinitions, isReleaseDateEmpty, isRushOrderSequence, parseProductionStages } from '../utils'
 import { etapZapisany, type StageCompleteResult, type StockReleaseRow } from '../hooks/useMyStation'
 import StockShortageDialog from './StockShortageDialog'
 import Spinner from './Spinner'
@@ -497,7 +497,6 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
                   const p = getOrderProblem(t.order)
                   const ludzie = workersForStage(t.category, [t.stageKey, t.actualStageKey], przypisania, profile)
                   const zajety = zapis === k
-                  const mark = orderRouteMark(t.order)
                   const czekaNa =
                     !t.readyToWork && t.holdReason == null
                       ? missingPrereqs(
@@ -514,7 +513,6 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
                           {t.order.order_number}
                         </button>
                         {isRushOrderSequence(t.order.sequence) && <span className="hala-pill hala-pill--pilne">PILNE</span>}
-                        {mark && <span className={`route-mark-chip route-mark-chip--${mark.toLowerCase()}`}>{mark}</span>}
                         <span className="hala-wiersz-tekst">
                           {[t.order.company, String(t.order.client_order_number ?? '').trim() ? `nr klienta: ${String(t.order.client_order_number).trim()}` : '', t.order.model, t.order.quantity ? `${t.order.quantity} szt.` : ''].filter((x) => String(x ?? '').trim()).join(' · ')}
                         </span>

@@ -129,6 +129,7 @@ import LogisticsDeskView from './components/LogisticsDeskView'
 import ShippingDetailsModal from './components/ShippingDetailsModal'
 import WorkerStagesModal from './components/WorkerStagesModal'
 import HalaView from './components/HalaView'
+import PlanProdukcjiView from './components/PlanProdukcjiView'
 import SzybkieFiltryPasek from './components/SzybkieFiltryPasek'
 import MasoweEtapyDialog, { etapyZlecenia, type TrybMasowy } from './components/MasoweEtapyDialog'
 import {
@@ -1056,7 +1057,6 @@ function App() {
     setShippingDetailsModal,
     fetchShippingOrders,
     handleToggleReadyToInvoice,
-    handleToggleRouteMark,
     handleShippingRushToggle,
     handleOpenShippingOrder,
     markOrdersShipped,
@@ -1479,7 +1479,7 @@ function App() {
       setComplaints([])
       return
     }
-    if (activeTab === 'Pulpit' || activeTab === 'Hala' || activeTab === 'ZKP' || activeTab === 'Integracje' || activeTab === 'CRM' || activeTab === 'Wysyłki') {
+    if (activeTab === 'Pulpit' || activeTab === 'Hala' || activeTab === 'Plan' || activeTab === 'ZKP' || activeTab === 'Integracje' || activeTab === 'CRM' || activeTab === 'Wysyłki') {
       setOrders([])
       setComplaints([])
       return
@@ -1514,6 +1514,7 @@ function App() {
         'Wysyłki',
         'ZKP',
         'Hala',
+        'Plan',
         'CRM',
       ].includes(activeTab)
     )
@@ -1865,6 +1866,7 @@ function App() {
       activeTab === 'Zgłoszenia' ||
       activeTab === 'ZKP' ||
       activeTab === 'Hala' ||
+      activeTab === 'Plan' ||
       activeTab === 'CRM'
     ) {
       return []
@@ -4442,6 +4444,7 @@ function App() {
             isManager={isManager}
             currentUserLabel={`${currentUser?.full_name ?? ''}${currentUser?.initials ? ` (${currentUser.initials})` : ''}`.trim()}
             onSwitchUser={() => void handleSignOut()}
+            leadTimeRules={leadTimeRules}
           />
         ) : isShippingTab && can(currentUser?.role, 'shipping.view') ? (
           <div className="shipping-view">
@@ -4479,7 +4482,6 @@ function App() {
                 onRefresh={() => void fetchShippingOrders()}
                 onShowDetails={handleOpenShippingOrder}
                 onToggleReadyToInvoice={handleToggleReadyToInvoice}
-                onToggleRouteMark={handleToggleRouteMark}
                 onRushToggle={handleShippingRushToggle}
                 rushUpdatingOrderId={rushUpdatingOrderId}
                 isManager={isManager}
@@ -4502,6 +4504,13 @@ function App() {
         ) : isShipmentsTab ? (
           <ShipmentsView
             canEdit={isManager || ['magazynier', 'obsluga_klienta'].includes(String(currentUser?.role ?? ''))}
+            pushToast={pushToast}
+          />
+        ) : activeTab === 'Plan' && can(currentUser?.role, 'production.planView') ? (
+          <PlanProdukcjiView
+            canEdit={can(currentUser?.role, 'production.plan')}
+            leadTimeRules={leadTimeRules}
+            onOpenOrder={otworzKarteNaMiejscu}
             pushToast={pushToast}
           />
         ) : activeTab === 'Hala' && can(currentUser?.role, 'stages.markAny') ? (

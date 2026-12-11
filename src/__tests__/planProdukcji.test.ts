@@ -1,0 +1,182 @@
+import { describe, expect, it } from 'vitest'
+import type { Order } from '../types'
+import {
+  dataDniaWTygodniu,
+  dniTygodnia,
+  dzienTrasyDlaProdukcji,
+  dzisRoboczy,
+  etykietaDnia,
+  gotoweZPlanu,
+  infoZlecenia,
+  planDnia,
+  planStanowiska,
+  podpowiedzDnia,
+  poniedzialekTygodnia,
+  postepZlecenia,
+  przestaw,
+  sortujKandydatow,
+  stanProdukcji,
+  trasaPasujeDoDnia,
+  zakresTygodnia,
+  type PlanWpis,
+} from '../lib/planProdukcji'
+import { isTaskShownByDefault, pozycjaWPlanie, sortTasks, zadaniePilne, type MyTask } from '../lib/stationLogic'
+import type { CompanyShippingInfo } from '../lib/companyMatch'
+
+const wpis = (order_id: number, dzien: string, pozycja: number, extra: Partial<PlanWpis> = {}): PlanWpis => ({
+  order_id, dzien, pozycja, dopisane: false, przeniesione_z: null, ...extra,
+})
+const sta = (id: number, extra: Record<string, unknown> = {}): Order =>
+  ({ id, order_number: String(id), category: 'STA', company: 'Salon Drzwi', order_date: '2026-12-01', production_stages: {}, release_date: null, extra_fields: {}, ...extra }) as unknown as Order
+
+describe('plan produkcji — daty tygodnia', () => {
+  it('dni robocze tygodnia bez świąt (Wigilia, Boże Narodzenie)', () => {
+    expect(dniTygodnia(new Date(2026, 11, 14), [])).toEqual(['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18'])
+    expect(dniTygodnia(new Date(2026, 11, 21), [])).toEqual(['2026-12-21', '2026-12-22', '2026-12-23'])
+    expect(zakresTygodnia(['2026-12-14', '2026-12-18'])).toBe('14–18.12.2026')
+  })
+  it('poniedziałek tygodnia i dzień odniesienia w weekend', () => {
+    expect(poniedzialekTygodnia(new Date(2026, 11, 13)).getDate()).toBe(7)
+    expect(dzisRoboczy(new Date(2026, 11, 12), [])).toBe('2026-12-14')
+    expect(dzisRoboczy(new Date(2026, 11, 15), [])).toBe('2026-12-15')
+  })
+  it('trasa 2 dni robocze po dniu produkcji, z pominięciem świąt', () => {
+    expect(dzienTrasyDlaProdukcji('2026-12-14')).toBe('2026-12-16')
+    expect(dzienTrasyDlaProdukcji('2026-12-17')).toBe('2026-12-21')
+    expect(dzienTrasyDlaProdukcji('2026-12-23')).toBe('2026-12-29')
+    expect(trasaPasujeDoDnia('2026-12-14', 'ŚRODA')).toBe(true)
+    expect(trasaPasujeDoDnia('2026-12-17', 'PONIEDZIAŁEK')).toBe(true)
+    expect(trasaPasujeDoDnia('2026-12-14', 'CZWARTEK')).toBe(false)
+  })
+  it('dzień biurka → data w bieżącym tygodniu (weekend = następny)', () => {
+    expect(dataDniaWTygodniu('ŚRODA', new Date(2026, 11, 14))).toBe('2026-12-16')
+    expect(dataDniaWTygodniu('PONIEDZIAŁEK', new Date(2026, 11, 18))).toBe('2026-12-14')
+    expect(dataDniaWTygodniu('PONIEDZIAŁEK', new Date(2026, 11, 12))).toBe('2026-12-14')
+    expect(etykietaDnia('2026-12-11')).toBe('PT 11.12')
+  })
+})
+
+describe('plan dnia — zaległe na górze', () => {
+  const wpisy = [
+    wpis(1, '2026-12-14', 2),
+    wpis(2, '2026-12-14', 1, { dopisane: true }),
+    wpis(3, '2026-12-11', 1), // nie zdążyło w piątek
+    wpis(4, '2026-12-11', 2), // zrobione w piątek
+    wpis(5, '2026-12-15', 1, { przeniesione_z: '2026-12-10' }),
+  ]
+  const gotowe = (id: number) => id === 4
+
+  it('dziś: zaległe niegotowe z plakietką dnia, potem plan wg pozycji, numeracja ciągła', () => {
+    const l = planDnia(wpisy, '2026-12-14', '2026-12-14', gotowe)
+    expect(l.map((w) => w.wpis.order_id)).toEqual([3, 2, 1])
+    expect(l.map((w) => w.lp)).toEqual([1, 2, 3])
+    expect(l[0]).toMatchObject({ zalegle: true, zDnia: '2026-12-11' })
+    expect(l[1]).toMatchObject({ zalegle: false, zDnia: null })
+  })
+  it('inny dzień: bez zaległych; przeniesione ma plakietkę dnia, z którego przyszło', () => {
+    const l = planDnia(wpisy, '2026-12-15', '2026-12-14', gotowe)
+    expect(l.map((w) => w.wpis.order_id)).toEqual([5])
+    expect(l[0].zDnia).toBe('2026-12-10')
+  })
+  it('▲▼ zamienia sąsiadów, na brzegu nic', () => {
+    expect(przestaw([3, 2, 1], 2, -1)).toEqual([2, 3, 1])
+    expect(przestaw([3, 2, 1], 2, 1)).toEqual([3, 1, 2])
+    expect(przestaw([3, 2, 1], 3, -1)).toBeNull()
+    expect(przestaw([3, 2, 1], 9, 1)).toBeNull()
+  })
+  it('plan stanowiska: pozycje i licznik; brak planu = null', () => {
+    const p = planStanowiska(wpisy, '2026-12-14', gotowe)!
+    expect(p.razem).toBe(3)
+    expect(p.pozycja.get(3)).toBe(1)
+    expect(p.pozycja.get(1)).toBe(3)
+    expect(p.zDnia.get(3)).toBe('2026-12-11')
+    expect(planStanowiska([], '2026-12-14', gotowe)).toBeNull()
+    expect(planStanowiska([wpis(4, '2026-12-11', 1)], '2026-12-14', gotowe)).toBeNull()
+  })
+  it('kafel biurka: ile gotowe z planu dnia (nieznane = gotowe)', () => {
+    const l = planDnia(wpisy, '2026-12-14', '2026-12-14', gotowe)
+    const zl = new Map<number, Order>([
+      [1, sta(1, { release_date: '2026-12-14' })],
+      [2, sta(2)],
+    ])
+    expect(gotoweZPlanu(l, zl)).toEqual({ gotowe: 2, razem: 3 })
+  })
+})
+
+describe('stan zlecenia z etapów', () => {
+  it('etapy 4/6, dalej E4 (bez dostawki E2.2 liczy się jako zrobione)', () => {
+    const o = sta(1, { production_stages: { e1: 'JK', e2_1: 'JK', e3: 'AB' } })
+    const p = postepZlecenia(o)
+    expect(p).toMatchObject({ gotowe: false, wydane: false, zrobione: 4, razem: 6, dalej: 'E4' })
+    expect(p.dalejOpis).toBe('E4 okuwanie i szklenie skrzydła')
+    expect(stanProdukcji(o)).toEqual({ tekst: 'W PRODUKCJI · E4', ok: false })
+  })
+  it('wszystkie etapy = GOTOWE, wydane = NA MAGAZYNIE, bez etapów = brak stanu', () => {
+    const wszystkie = { e1: 'A', e2_1: 'A', e3: 'A', e4: 'A', e5: 'A' }
+    expect(stanProdukcji(sta(1, { production_stages: wszystkie }))).toEqual({ tekst: 'GOTOWE', ok: true })
+    expect(stanProdukcji(sta(1, { release_date: '2026-12-10' }))).toEqual({ tekst: 'NA MAGAZYNIE', ok: true })
+    expect(stanProdukcji(sta(1, { category: 'Techniczne' }))).toBeNull()
+    expect(postepZlecenia(sta(1, { extra_fields: { cancelled: true } })).gotowe).toBe(true)
+  })
+})
+
+describe('podpowiedź szkicu', () => {
+  const firmy = new Map<string, CompanyShippingInfo>([['salon drzwi', { production_day: '', route_day: 'ŚRODA' }]])
+  const dzis = new Date(2026, 11, 14)
+
+  it('trasa środa przed terminem → gotowe w poniedziałek (2 dni robocze wcześniej)', () => {
+    // 14 dni roboczych od 1.12 → po terminie od 21.12; ostatnia środa przed = 16.12 → gotowe 14.12
+    const i = infoZlecenia(sta(1), [], firmy, dzis, [])
+    expect(i).toMatchObject({ termin: '2026-12-21', poTerminie: false, trasa: 'ŚRODA', gotoweDo: '2026-12-14' })
+    expect(podpowiedzDnia('2026-12-14', [i])).toHaveLength(1)
+    expect(podpowiedzDnia('2026-12-15', [i])).toHaveLength(0)
+  })
+  it('po terminie → najbliższa możliwa trasa', () => {
+    const i = infoZlecenia(sta(2, { order_date: '2026-11-02' }), [], firmy, dzis, [])
+    expect(i.poTerminie).toBe(true)
+    expect(i.gotoweDo).toBe('2026-12-14')
+  })
+  it('bez trasy (odbiór osobisty): dzień roboczy przed terminem', () => {
+    const i = infoZlecenia(sta(3, { notes: 'ODBIÓR OSOBISTY' }), [], firmy, dzis, [])
+    expect(i.trasa).toBeNull()
+    expect(i.gotoweDo).toBe('2026-12-18')
+  })
+  it('kandydaci wg terminu, bez terminu na końcu', () => {
+    const a = { order: sta(1), termin: '2026-12-21', poTerminie: false, trasa: null, gotoweDo: null }
+    const b = { order: sta(2), termin: '2026-12-10', poTerminie: true, trasa: null, gotoweDo: null }
+    const c = { order: sta(3), termin: null, poTerminie: false, trasa: null, gotoweDo: null }
+    expect(sortujKandydatow([c, a, b]).map((k) => k.order.id)).toEqual([2, 1, 3])
+  })
+})
+
+describe('stanowisko: kolejność z planu (wspólna logika desktop / telefon)', () => {
+  const t = (id: number, over: Record<string, unknown> = {}, order: Record<string, unknown> = {}): MyTask =>
+    ({ readyToWork: true, category: 'STA', stageKey: 'e4', actualStageKey: 'e4', stageHeader: 'E4', order: { ...sta(id), ...order }, ...over }) as unknown as MyTask
+  const plan = planStanowiska([wpis(10, '2026-12-14', 1), wpis(20, '2026-12-14', 2)], '2026-12-14', () => false)!
+
+  it('bez planu: gotowe → pilne → data (jak dotąd)', () => {
+    const zwykle = t(1, {}, { order_date: '2026-11-01' })
+    const pilne = t(2, {}, { order_date: '2026-12-01', sequence: 'X' })
+    const czeka = t(3, { readyToWork: false }, { sequence: 'X' })
+    expect(sortTasks([czeka, zwykle, pilne])).toEqual([pilne, zwykle, czeka])
+    expect(zadaniePilne(pilne, null)).toBe(true)
+  })
+  it('z planem: najpierw plan (także niegotowe), PILNE bez znaczenia, reszta wg terminu', () => {
+    const p2 = t(20)
+    const p1czeka = t(10, { readyToWork: false })
+    const pilnePoza = t(3, {}, { sequence: 'X', order_date: '2026-11-01' })
+    const pozaWczesniej = t(4, {}, { order_date: '2026-12-05' })
+    const termin = (o: Order) => (o.id === 4 ? '2026-12-15' : '2026-12-20')
+    const out = sortTasks([pilnePoza, pozaWczesniej, p2, p1czeka], plan, termin)
+    expect(out).toEqual([p1czeka, p2, pozaWczesniej, pilnePoza])
+    expect(zadaniePilne(pilnePoza, plan)).toBe(false)
+  })
+  it('domyślnie widoczne: gotowe albo z planu; reklamacja o tym samym id nie jest z planu', () => {
+    expect(isTaskShownByDefault(t(10, { readyToWork: false }), plan)).toBe(true)
+    expect(isTaskShownByDefault(t(5, { readyToWork: false }), plan)).toBe(false)
+    expect(isTaskShownByDefault(t(10, { readyToWork: false }), null)).toBe(false)
+    const rekl = t(10, { isComplaint: true, readyToWork: false })
+    expect(pozycjaWPlanie(rekl, plan)).toBeNull()
+    expect(isTaskShownByDefault(rekl, plan)).toBe(false)
+  })
+})

@@ -1,13 +1,6 @@
 // Testy TOP 8: łańcuch wymiarów naświetli/dostawek + determinizm doboru DoP
 // + spójność mapy mirrorów (jedno źródło: lib/stageMirror).
-import { describe, expect, it, vi } from 'vitest'
-
-// Plan wydań X/XX jest na razie wyłączony (ROUTE_PLAN_ENABLED) — testy tej logiki
-// sprawdzają zachowanie PO ponownym włączeniu; wyłączony plan: routePlanDisabled.test.ts
-vi.mock('../constants', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../constants')>()),
-  ROUTE_PLAN_ENABLED: true,
-}))
+import { describe, expect, it } from 'vitest'
 
 import {
   calcExtensionDims,
@@ -20,7 +13,7 @@ import {
 } from '../utils'
 import { docSpecificity, matchedDocsForOrder, orderGlazingType, type DopDocument } from '../lib/dopMatch'
 import { mirrorStageKey } from '../lib/stageMirror'
-import { isTaskShownByDefault, sortTasks, workersForTask, type MyTask } from '../lib/stationLogic'
+import { workersForTask, type MyTask } from '../lib/stationLogic'
 import type { DimensionMap, Order, StaOrderFormData, WorkerStage } from '../types'
 
 const dimMap: DimensionMap[] = [
@@ -210,40 +203,6 @@ describe('orderSetCompleteness — komplet pary/trójki w Wysyłce', () => {
     const res = orderSetCompleteness(st, [sta, st, bastion2])!
     expect(res.complete).toBe(false)
     expect(res.missing.some((m) => m.includes('MONT'))).toBe(true)
-  })
-})
-
-describe('sortTasks — plan wydań XX/X nad wszystkim', () => {
-  const t = (over: Record<string, unknown>): MyTask =>
-    ({ readyToWork: true, category: 'STA', stageKey: 'e3', actualStageKey: 'e3', ...over }) as unknown as MyTask
-  const withMark = (mark: string | null, extra: Record<string, unknown> = {}): MyTask['order'] =>
-    ({ order_number: 'n', order_date: '2026-10-01', extra_fields: mark ? { route_mark: mark } : {}, ...extra }) as unknown as MyTask['order']
-
-  it('XX przed X, X przed resztą — nawet przed pilnymi i gotowymi', () => {
-    const plain = t({ order: withMark(null, { sequence: 'X' }) }) // pilne, bez planu
-    const x = t({ order: withMark('X'), readyToWork: false }) // na jutro, nawet niegotowe
-    const xx = t({ order: withMark('XX') })
-    const out = sortTasks([plain, x, xx])
-    expect(out[0]).toBe(xx)
-    expect(out[1]).toBe(x)
-    expect(out[2]).toBe(plain)
-  })
-
-  it('w obrębie tej samej flagi: gotowe przed czekającymi, pilne przed zwykłymi', () => {
-    const xxWaiting = t({ order: withMark('XX'), readyToWork: false })
-    const xxReadyRush = t({ order: withMark('XX', { sequence: 'X' }) })
-    const xxReady = t({ order: withMark('XX') })
-    const out = sortTasks([xxWaiting, xxReady, xxReadyRush])
-    expect(out[0]).toBe(xxReadyRush)
-    expect(out[1]).toBe(xxReady)
-    expect(out[2]).toBe(xxWaiting)
-  })
-
-  it('domyślnie widoczne: gotowe albo X/XX (niegotowe bez planu schowane)', () => {
-    expect(isTaskShownByDefault(t({ order: withMark(null) }))).toBe(true)
-    expect(isTaskShownByDefault(t({ order: withMark(null), readyToWork: false }))).toBe(false)
-    expect(isTaskShownByDefault(t({ order: withMark('X'), readyToWork: false }))).toBe(true)
-    expect(isTaskShownByDefault(t({ order: withMark('XX'), readyToWork: false }))).toBe(true)
   })
 })
 

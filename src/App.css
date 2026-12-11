@@ -8358,43 +8358,6 @@ html.hl-off-priority:not(.hl-off-notes) .orders-table tbody tr.orders-table-row-
   font-size: 0.78rem;
 }
 
-/* ── Plan wydan: przycisk X/XX w Wysylce ──────────────────────────── */
-.route-mark-btn {
-  min-width: 44px;
-  padding: 0.3rem 0.5rem;
-  border: 1.5px solid #cbd5e1;
-  border-radius: 6px;
-  background: #fff;
-  font-weight: 800;
-  font-size: 0.85rem;
-  color: #94a3b8;
-  cursor: pointer;
-}
-.route-mark-btn:disabled { cursor: default; opacity: 0.6; }
-.route-mark-btn--x {
-  border-color: #b45309;
-  background: #fef3c7;
-  color: #92400e;
-}
-.route-mark-btn--xx {
-  border-color: #15803d;
-  background: #dcfce7;
-  color: #166534;
-}
-
-/* chip X/XX przy numerze zadania (Moje stanowisko) */
-.route-mark-chip {
-  display: inline-block;
-  margin-left: 5px;
-  padding: 0.05rem 0.35rem;
-  border-radius: 4px;
-  font-size: 0.7rem;
-  font-weight: 800;
-  letter-spacing: 0.03em;
-}
-.route-mark-chip--x { background: #fef3c7; color: #92400e; border: 1px solid #f3cf84; }
-.route-mark-chip--xx { background: #dcfce7; color: #166534; border: 1px solid #a3dfb8; }
-
 /* ── Legenda rol (Uzytkownicy) ────────────────────────────────────── */
 .role-legend {
   margin-bottom: 0.75rem;
@@ -8463,7 +8426,6 @@ html.hl-off-priority:not(.hl-off-notes) .orders-table tbody tr.orders-table-row-
 .shipping-view .orders-table colgroup col.col-ordered    { width: 88px; }
 .shipping-view .orders-table colgroup col.col-komplet    { width: 140px; }
 .shipping-view .orders-table colgroup col.col-glass      { width: 86px; }
-.shipping-view .orders-table colgroup col.col-route-mark { width: 64px; }
 .shipping-view .orders-table colgroup col.col-ship-notes { width: 180px; }
 .shipping-view .orders-table td.col-komplet,
 .shipping-view .orders-table td.col-ship-notes,
@@ -11160,3 +11122,40 @@ body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-r
 .karta-zl-problem-historia { margin: 0 0 12px; }
 .karta-zl-problem-historia h4 { margin: 0 0 6px; font-size: 13px; }
 .hala-reklamacje { margin: 0 0 12px; }
+
+/* ── Plan produkcji (11.12, makieta „Planer produkcji”) ───────────── */
+.plan-naglowek-akcje { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.plan-zatwierdzony { font-size: 13px; padding: 7px 12px; }
+.plan-pusto { padding: 20px 24px; color: var(--p-muted); }
+.pulpit-pasek-pole.plan-dzien--on { background: #f1f5fb; box-shadow: inset 0 -3px 0 #1b304a; }
+.plan-panel-prawo { display: inline-flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.plan-filtry { padding: 12px 24px 4px; }
+.plan-kandydaci { flex: 1 1 420px; }
+.plan-tabela { width: 100%; min-width: 0; border-collapse: separate; border-spacing: 0; overflow: clip; }
+.plan-tabela tbody tr:last-child td { border-bottom: 0; }
+.plan-tabela td.plan-produkt { white-space: normal; }
+.plan-tabela td.plan-akcje { text-align: right; }
+.plan-akcje-grupa { display: inline-flex; gap: 4px; align-items: center; }
+.plan-dzien-wybor { height: 30px; padding: 0 6px; font-size: 12px; }
+.plan-komorka { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.plan-nr { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.plan-nr:hover { text-decoration: underline; color: #1e3a8a; }
+.plan-wiersz--gotowe td { background: #f6fbf7; }
+.plan-gotowe { color: #166534; font-weight: 600; }
+.plan-brak { font-weight: 600; }
+/* numer pozycji w planie (Plan produkcji, Moje stanowisko) */
+.plan-lp { display: inline-flex; width: 26px; height: 26px; border-radius: 999px; background: #1b304a; color: #fff; font-weight: 700; font-size: 13px; align-items: center; justify-content: center; }
+.plan-lp--poza { background: #e5e7eb; color: #475569; }
+/* „PLAN 2 / 7” na karcie NASTĘPNE i „PLAN PN · 3” na biurku logistyki */
+.plan-chip { font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 8px; background: #e0e7ff; color: #1e3a8a; }
+.ldesk-badge.plan-chip--maly { font-size: 10px; padding: 2px 6px; border-radius: 999px; background: #e0e7ff; color: #3730a3; }
+.ldesk-badge.plan-z-dnia { background: #fee2e2; color: #991b1b; }
+/* sekcje PLAN DNIA / POZA PLANEM na stanowisku */
+.my-station-group-row td.plan-grupa { background: #e8eef5; border-top: 2px solid #94a3b8; font-weight: 800; font-size: .85rem; letter-spacing: .02em; color: #1e293b; padding: .45rem .75rem; }
+.plan-grupa-tresc { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.plan-grupa-tresc .btn { margin-left: auto; }
+.ldesk-kpi.plan-kpi { border-color: #c7d2fe; background: #eef2ff; }
+.ldesk-kpi.plan-kpi .ldesk-kpi__label { color: #3730a3; }
+.ldesk-kpi.plan-kpi .ldesk-kpi__value { color: #1e1b4b; }
+.ldesk-kpis.ldesk-kpis--5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .ldesk-kpis.ldesk-kpis--5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
