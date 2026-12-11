@@ -5,11 +5,13 @@
 // Przed wgraniem migracji tabeli nie ma: hook oddaje pusty plan (stanowisko i biurko działają jak dotąd),
 // a ekran planu pokazuje błąd wczytania (lib/bledyPobrania, źródło `zrodlo`).
 // =====================================================================
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { supabase } from '../supabaseClient'
 import type { Order } from '../types'
 import { oznaczPobranie } from '../lib/bledyPobrania'
-import { kluczTygodnia, type PlanTydzien, type PlanWpis } from '../lib/planProdukcji'
+import { kluczTygodnia, naDniRobocze, type PlanTydzien, type PlanWpis } from '../lib/planProdukcji'
+import { przerwyKalendarza, subskrybujKalendarz, wersjaKalendarza } from '../lib/kalendarzRoboczy'
+import { useDzienKalendarza } from './useDzienKalendarza'
 
 export const ZRODLO_PLANU = 'plan.produkcji'
 
@@ -27,7 +29,7 @@ type Opcje = {
 let nrKanalu = 0
 
 export function usePlanProdukcji({ od, do: doDnia, aktywny = true, zrodlo, tylkoOtwarte = false }: Opcje) {
-  const [wpisy, setWpisy] = useState<PlanWpis[]>([])
+  const [wpisyBaza, setWpisy] = useState<PlanWpis[]>([])
   const [tygodnie, setTygodnie] = useState<Map<string, PlanTydzien>>(new Map())
   const [zlecenia, setZlecenia] = useState<Map<number, Order>>(new Map())
   const [loading, setLoading] = useState(false)
@@ -113,6 +115,14 @@ export function usePlanProdukcji({ od, do: doDnia, aktywny = true, zrodlo, tylko
       void supabase.removeChannel(channel)
     }
   }, [aktywny, wczytaj])
+
+  // wpisy z dni, które stały się wolne → najbliższy dzień roboczy (widok; lib/planProdukcji.naDniRobocze)
+  const wersjaKal = useSyncExternalStore(subskrybujKalendarz, wersjaKalendarza, wersjaKalendarza)
+  const dzisKal = useDzienKalendarza()
+  const wpisy = useMemo(() => {
+    void wersjaKal
+    return naDniRobocze(wpisyBaza, dzisKal, przerwyKalendarza())
+  }, [wpisyBaza, dzisKal, wersjaKal])
 
   return { wpisy, tygodnie, zlecenia, loading, blad, odswiez: wczytaj, setWpisy }
 }

@@ -383,6 +383,8 @@ export function buildComplaintTasks(complaints: Complaint[], workerStages: Worke
       if (actualKey === 'e2_2' && (category === 'STA' || category === 'Disting') && !hasGlassExtra(orderLike)) {
         continue
       }
+      // zwiad 11.12: wstrzymanie etapu reklamacji działało tylko w zleceniach — reklamacja wyglądała na „do zrobienia”
+      const held = isStageHold(parsed[actualKey])
 
       tasks.push({
         order: orderLike,
@@ -391,10 +393,11 @@ export function buildComplaintTasks(complaints: Complaint[], workerStages: Worke
         category,
         stageHeader: def.header,
         stageTitle: def.title ?? '',
-        readyToWork: !calyWstrzymany && isStageReady(category, actualKey, parsed, defs, {
+        readyToWork: !held && !calyWstrzymany && isStageReady(category, actualKey, parsed, defs, {
           blocked,
           glassExtra: hasGlassExtra(orderLike),
         }),
+        ...(held ? { holdReason: stageHoldReason(parsed[actualKey]) } : {}),
         isComplaint: true,
         complaintId: c.id,
         complaintNumber: c.complaint_number,

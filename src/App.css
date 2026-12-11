@@ -11188,6 +11188,8 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
 .plan-wiersz-klik { cursor: pointer; }
 .plan-wiersz-klik:hover td { background: #f1f5f9; }
 .plan-stare { margin-left: 8px; }
+.plan-para { color: #6d28d9; }
+.plan-zalegle-podpowiedz { font-size: 12px; margin-right: 4px; }
 .plan-nr:hover { text-decoration: underline; color: #1e3a8a; }
 .plan-wiersz--gotowe td { background: #f6fbf7; }
 .plan-gotowe { color: #166534; font-weight: 600; }

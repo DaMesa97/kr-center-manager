@@ -246,3 +246,48 @@ describe('etapy partnera bez listy zleceń (przegląd 12.12)', () => {
     expect(etapyPartnera(o, st).has('e2_2')).toBe(false)
   })
 })
+
+describe('plan: dni wolne, pary, reklamacje wstrzymane (12.12)', () => {
+  it('wpis na dzień, który stał się wolny, idzie na najbliższy dzień roboczy z plakietką', async () => {
+    const { naDniRobocze } = await import('../lib/planProdukcji')
+    const przerwy = [{ od: '2026-12-16', do: '2026-12-17', nazwa: 'inwentaryzacja' }]
+    const w = [wpis(1, '2026-12-16', 1), wpis(2, '2026-12-18', 1), wpis(3, '2026-12-25', 2), wpis(4, '2026-12-10', 1)]
+    const out = naDniRobocze(w, '2026-12-14', przerwy)
+    expect(out[0]).toMatchObject({ dzien: '2026-12-18', przeniesione_z: '2026-12-16', pozycja: 1001 })
+    expect(out[1]).toBe(w[1])
+    expect(out[2].dzien).toBe('2026-12-28') // 25–26.12 święta, weekend → pn 28.12
+    expect(out[3]).toBe(w[3]) // przeszłe — obsługują zaległe
+    // plan dnia: przeniesiony po własnych wpisach dnia
+    expect(planDnia(out, '2026-12-18', '2026-12-14', () => false).map((x) => x.wpis.order_id)).toEqual([2, 1])
+  })
+  it('bez dni wolnych — ta sama tablica (bez zbędnych renderów)', async () => {
+    const { naDniRobocze } = await import('../lib/planProdukcji')
+    const w = [wpis(1, '2026-12-15', 1)]
+    expect(naDniRobocze(w, '2026-12-14', [])).toBe(w)
+  })
+  it('para Disting Plus i zestaw Titan: plakietka z dniem partnera w planie', async () => {
+    const { indeksPartnerow, opisPartnerow } = await import('../lib/planProdukcji')
+    const zl = new Map<number, Order>([
+      [1, sta(1, { order_number: '100', linked_order_id: 2 })],
+      [2, sta(2, { order_number: '200', category: 'Disting' })],
+      [3, sta(3, { order_number: '300', extra_fields: { titan_group: 3 } })],
+      [4, sta(4, { order_number: '400', category: 'ST', extra_fields: { titan_group: 3 } })],
+      [5, sta(5, { order_number: '500', category: 'Bastion', extra_fields: { titan_group: 3 }, release_date: '2026-12-01' })],
+      [6, sta(6, { order_number: '600' })],
+    ])
+    const idx = indeksPartnerow(zl)
+    const dni = new Map([[1, '2026-12-18']])
+    expect(opisPartnerow(idx.get(2) ?? [], dni)).toBe('STA 100 · pt 18.12')
+    expect(opisPartnerow(idx.get(1) ?? [], dni)).toBe('Disting 200 · bez planu')
+    expect(opisPartnerow(idx.get(3) ?? [], dni)).toBe('ST 400 · bez planu, Bastion 500 · wydane')
+    expect(idx.has(6)).toBe(false)
+  })
+  it('wstrzymany etap reklamacji: zadanie nie jest „do zrobienia” i ma powód', async () => {
+    const { buildComplaintTasks } = await import('../lib/stationLogic')
+    const c = { id: 77, complaint_number: 'R/1', category: 'ST', production_stages: { cnc: '#WS:brak listwy' }, release_date: null, extra_fields: {}, what_complained: '', linked_complaint_id: null }
+    const t = buildComplaintTasks([c] as never, [{ category: 'ST', stage_key: 'cnc' }] as never)
+    const e1 = t.find((x) => x.actualStageKey === 'cnc')!
+    expect(e1.readyToWork).toBe(false)
+    expect(e1.holdReason).toBe('brak listwy')
+  })
+})

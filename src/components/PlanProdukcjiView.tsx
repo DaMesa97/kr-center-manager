@@ -22,6 +22,8 @@ import {
   infoZlecenia,
   isoDnia,
   kluczTygodnia,
+  opisPartnerow,
+  indeksPartnerow,
   krotkoMale,
   pelnaNazwaDnia,
   planDnia,
@@ -167,6 +169,13 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
   }, [wszystkie, leadTimeRules, firmy, przerwy])
 
   const wPlanie = useMemo(() => new Set(wpisy.map((w) => w.order_id)), [wpisy])
+  // druga część pary Disting Plus / zestawu Titan — inna kategoria, inny planista (plakietka „para”)
+  const dzienWPlanie = useMemo(() => new Map(wpisy.map((w) => [w.order_id, w.dzien])), [wpisy])
+  const partnerzy = useMemo(() => indeksPartnerow(wszystkie), [wszystkie])
+  const para = useCallback(
+    (o: Order | null | undefined) => (o?.id != null ? opisPartnerow(partnerzy.get(o.id) ?? [], dzienWPlanie) : null),
+    [partnerzy, dzienWPlanie],
+  )
   // plan TEJ kategorii (każdą kategorię planuje inna osoba)
   const wpisyKat = useMemo(() => wpisy.filter((w) => wszystkie.get(w.order_id)?.category === kategoria), [wpisy, wszystkie, kategoria])
   const wiersze = useMemo(() => planDnia(wpisyKat, dzien, dzis, gotowe), [wpisyKat, dzien, dzis, gotowe])
@@ -228,8 +237,12 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
     if (!na || (na === w.wpis.dzien && !w.zalegle)) return
     void wykonaj(() => planRpc.ustawDzien(w.wpis.order_id, na))
   }
+  // zwiad 11.12: ▲▼ układa tylko zlecenia TEGO dnia — wcześniej lista z zaległymi szła do plan_przestaw
+  // i jedno kliknięcie przepisywało na dziś wszystkie zaległe. Zaległe → „przenieś na dzień” (lista dni).
+  const wierszeDnia = wiersze.filter((x) => !x.zalegle)
   const ruszaj = (w: WierszPlanu, kierunek: -1 | 1) => {
-    const ids = wiersze.map((x) => x.wpis.order_id)
+    if (w.zalegle) return
+    const ids = wierszeDnia.map((x) => x.wpis.order_id)
     const nowa = przestaw(ids, w.wpis.order_id, kierunek)
     if (!nowa) return
     // od razu na ekranie; baza potwierdzi (realtime / odświeżenie)
@@ -404,10 +417,11 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
                         w={w}
                         order={wszystkie.get(w.wpis.order_id) ?? null}
                         info={info.get(w.wpis.order_id) ?? null}
+                        para={para(wszystkie.get(w.wpis.order_id))}
                         dni={dni}
                         canEdit={canEdit}
                         busy={busy}
-                        pierwszy={i === 0}
+                        pierwszy={i === 0 || !!wiersze[i - 1]?.zalegle}
                         ostatni={i === wiersze.length - 1}
                         onOpen={onOpenOrder}
                         onUp={() => ruszaj(w, -1)}
@@ -481,6 +495,7 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
                             </span>
                           </div>
                           <div className="my-station-cell-sub">{k.order.company}</div>
+                          {para(k.order) && <div className="my-station-cell-sub plan-para">para: {para(k.order)}</div>}
                         </td>
                         <td>
                           <div className={k.poTerminie ? 'ldesk-age--late' : ''}>{ddmm(k.termin)}</div>
@@ -507,11 +522,13 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
 }
 
 function WierszDnia({
-  w, order, info, dni, canEdit, busy, pierwszy, ostatni, onOpen, onUp, onDown, onMove, onRemove,
+  w, order, info, para, dni, canEdit, busy, pierwszy, ostatni, onOpen, onUp, onDown, onMove, onRemove,
 }: {
   w: WierszPlanu
   order: Order | null
   info: InfoZlecenia | null
+  /** druga część pary Disting Plus / Titan i jej dzień w planie */
+  para: string | null
   dni: string[]
   canEdit: boolean
   busy: boolean
@@ -559,6 +576,7 @@ function WierszDnia({
           {w.wpis.dopisane && <span className="ldesk-badge ldesk-badge--amber">DOPISANE</span>}
         </div>
         <div className="my-station-cell-sub">{order?.company ?? ''}</div>
+        {para && <div className="my-station-cell-sub plan-para">para: {para}</div>}
       </td>
       <td className="plan-produkt">
         <div className="my-station-cell-main">{produkt || '—'}</div>
@@ -578,12 +596,20 @@ function WierszDnia({
       <td className="plan-akcje">
         {canEdit && (
           <div className="plan-akcje-grupa">
-            <button type="button" className="btn btn-sm btn-secondary" aria-label="Wyżej" disabled={busy || pierwszy} onClick={onUp}>
-              ▲
-            </button>
-            <button type="button" className="btn btn-sm btn-secondary" aria-label="Niżej" disabled={busy || ostatni} onClick={onDown}>
-              ▼
-            </button>
+            {w.zalegle ? (
+              <span className="pulpit-opis plan-zalegle-podpowiedz" title="Zaległe z wcześniejszego dnia — wybierz dzień z listy, żeby wpisać je do planu">
+                zaległe →
+              </span>
+            ) : (
+              <>
+                <button type="button" className="btn btn-sm btn-secondary" aria-label="Wyżej" disabled={busy || pierwszy} onClick={onUp}>
+                  ▲
+                </button>
+                <button type="button" className="btn btn-sm btn-secondary" aria-label="Niżej" disabled={busy || ostatni} onClick={onDown}>
+                  ▼
+                </button>
+              </>
+            )}
             <select
               className="day-filter plan-dzien-wybor"
               aria-label="Przenieś na dzień"

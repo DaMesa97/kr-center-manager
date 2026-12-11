@@ -208,6 +208,73 @@ export function planDnia(wpisy: PlanWpis[], dzien: string, dzis: string, gotowe:
   ]
 }
 
+/**
+ * Zwiad 11.12: wpis na dzień, który PÓŹNIEJ stał się wolny (święto, przerwa firmy dopisana po ułożeniu planu), znikał —
+ * takiego dnia nie ma w tygodniu planu. Pokazujemy go na najbliższym dniu roboczym z plakietką „Z …” (po wpisach
+ * tamtego dnia). Tylko widok: zapis przy pierwszej zmianie (▲▼, przeniesienie). Dni przeszłe obsługują zaległe.
+ */
+export function naDniRobocze(wpisy: PlanWpis[], dzis: string, przerwy: PrzerwaFirmy[] = przerwyKalendarza()): PlanWpis[] {
+  let zmiana = false
+  const out = wpisy.map((w) => {
+    if (w.dzien < dzis) return w
+    const d = zIso(w.dzien)
+    if (czyDzienRoboczy(d, przerwy)) return w
+    let n = d
+    for (let i = 0; i < 90; i++) {
+      n = dodajDni(n, 1)
+      if (czyDzienRoboczy(n, przerwy)) break
+    }
+    zmiana = true
+    return { ...w, dzien: isoDnia(n), pozycja: w.pozycja + 1000, przeniesione_z: w.przeniesione_z ?? w.dzien }
+  })
+  return zmiana ? out : wpisy
+}
+
+/**
+ * Partnerzy zleceń w planie (Disting Plus: STA ↔ Disting; Titan: STA / ST / Bastion z jednej titan_group), jednym
+ * przejściem. Każdą kategorię planuje kto inny (ustalenia 11.12) — plakietka mówi, gdzie w planie jest druga część.
+ */
+export function indeksPartnerow(zlecenia: ReadonlyMap<number, Order>): Map<number, Order[]> {
+  const grupy = new Map<string, number[]>()
+  const pary = new Map<number, Set<number>>()
+  const dodaj = (a: number, b: number) => {
+    if (a === b) return
+    if (!pary.has(a)) pary.set(a, new Set())
+    pary.get(a)!.add(b)
+  }
+  for (const [id, o] of zlecenia) {
+    if (o.linked_order_id != null && zlecenia.has(o.linked_order_id)) {
+      dodaj(id, o.linked_order_id)
+      dodaj(o.linked_order_id, id)
+    }
+    const g = (o.extra_fields as Record<string, unknown> | null)?.titan_group
+    if (g != null && g !== '') {
+      const k = String(g)
+      if (!grupy.has(k)) grupy.set(k, [])
+      grupy.get(k)!.push(id)
+    }
+  }
+  for (const ids of grupy.values()) for (const a of ids) for (const b of ids) dodaj(a, b)
+  const out = new Map<number, Order[]>()
+  for (const [id, set] of pary) {
+    const lista = [...set].map((x) => zlecenia.get(x)!).filter((x) => x && !isExtraCancelled(x.extra_fields))
+    if (lista.length) out.set(id, lista)
+  }
+  return out
+}
+
+/** Tekst plakietki pary: „STA 1234 · pt 19.12” / „· bez planu” / „· wydane”. */
+export function opisPartnerow(partnerzy: Order[], dzienWPlanie: ReadonlyMap<number, string>): string | null {
+  if (!partnerzy.length) return null
+  return partnerzy
+    .map((p) => {
+      const d = p.id != null ? dzienWPlanie.get(p.id) : undefined
+      const stan = !isReleaseDateEmpty(p.release_date) ? 'wydane' : d ? krotkoMale(d) : 'bez planu'
+      return `${p.category} ${p.order_number ?? p.id} · ${stan}`
+    })
+    .join(', ')
+}
+
 /** Nowa kolejność listy dnia po ▲ (kierunek −1) / ▼ (+1); null = nie da się ruszyć. */
 export function przestaw(ids: number[], orderId: number, kierunek: -1 | 1): number[] | null {
   const i = ids.indexOf(orderId)
