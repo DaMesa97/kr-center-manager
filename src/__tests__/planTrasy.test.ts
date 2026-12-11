@@ -65,7 +65,8 @@ describe('Plan trasy na karcie zlecenia', () => {
   })
 
   it('przerwa: środa 13.01 tuż po przerwie — gotowe przed przerwą (pt 18.12)', () => {
-    const p = planTrasy(d(2026, 12, 23), 'ŚRODA', d(2026, 12, 11), PRZERWA)
+    // termin cz 24.12 → ostatnia środa PRZED terminem = 23.12 (w przerwie) → 13.01
+    const p = planTrasy(d(2026, 12, 24), 'ŚRODA', d(2026, 12, 11), PRZERWA)
     expect(s(p.trasa)).toBe('13.1')
     expect(s(p.gotoweDo)).toBe('18.12')
   })

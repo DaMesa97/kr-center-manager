@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { PurchaseOrder, PurchaseOrderItem, Supplier, Warehouse, WarehouseComponent } from '../../types'
 import { PURCHASE_ORDER_STATUS_LABELS } from '../../constants'
+import { useBladPobrania } from '../../lib/bledyPobrania'
 
 /**
  * 09.12 (sesje ról, magazyn — uwaga krytyczna): jeden przycisk „Przyjmij dostawę”.
@@ -41,6 +42,27 @@ export default function DeliveryStartModal({
   useEffect(() => {
     if (open) setSearch('')
   }, [open])
+
+  // 11.12 (U35/U100): błąd wczytania ZD nie może wyglądać jak „brak ZD” — wtedy magazynier przyjmował
+  // dostawę do ZD jako zwykłe PZ (towar liczony podwójnie). „Bez ZD” dopiero po udanym wczytaniu.
+  const blad = useBladPobrania('magazyn.zd')
+  const [wczytanie, setWczytanie] = useState<'czeka' | 'ok' | 'blad'>('czeka')
+  const byloLadowanie = useRef(false)
+  useEffect(() => {
+    if (!open) return
+    setWczytanie('czeka')
+    byloLadowanie.current = false
+  }, [open])
+  useEffect(() => {
+    if (!open) return
+    if (loading) {
+      byloLadowanie.current = true
+      setWczytanie('czeka')
+      return
+    }
+    if (byloLadowanie.current) setWczytanie(blad ? 'blad' : 'ok')
+  }, [open, loading, blad])
+  const bezZdZablokowane = wczytanie !== 'ok'
 
   useEffect(() => {
     if (!open) return
@@ -105,10 +127,23 @@ export default function DeliveryStartModal({
           autoFocus
         />
 
+        {wczytanie === 'blad' && (
+          <div className="pasek-bledu" role="alert">
+            <span>
+              <b>Nie udało się wczytać ZD — to nie znaczy, że ich nie ma.</b> {blad?.komunikat}
+            </span>
+            {blad?.ponow && (
+              <button type="button" className="btn btn-sm btn-secondary" onClick={blad.ponow}>
+                Spróbuj ponownie
+              </button>
+            )}
+          </div>
+        )}
+
         <div style={{ maxHeight: '50vh', overflowY: 'auto' }}>
-          {loading && openZd.length === 0 ? (
+          {(loading || wczytanie === 'czeka') && openZd.length === 0 ? (
             <p style={{ opacity: 0.7 }}>Ładowanie zamówień u dostawców…</p>
-          ) : openZd.length === 0 ? (
+          ) : wczytanie === 'blad' && openZd.length === 0 ? null : openZd.length === 0 ? (
             <p style={{ opacity: 0.8 }}>
               {search.trim() ? 'Żadne otwarte ZD nie pasuje do szukania.' : 'Brak otwartych ZD (wysłanych albo częściowo przyjętych).'}
             </p>
@@ -148,7 +183,20 @@ export default function DeliveryStartModal({
         </div>
 
         <div className="order-form-actions">
-          <button type="button" className="btn btn-primary" onClick={() => onWithoutZd(warehouseId)}>
+          {bezZdZablokowane && (
+            <span className="muted" style={{ marginRight: 'auto', fontSize: 13 }}>
+              {wczytanie === 'blad'
+                ? '„Bez ZD” będzie dostępne po wczytaniu listy ZD.'
+                : 'Wczytuję listę ZD — „Bez ZD” za chwilę.'}
+            </span>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={bezZdZablokowane}
+            title={bezZdZablokowane ? 'Najpierw musi się wczytać lista ZD — dostawa do ZD przyjęta zwykłym PZ liczy towar podwójnie' : undefined}
+            onClick={() => onWithoutZd(warehouseId)}
+          >
             Bez ZD — zwykłe przyjęcie (PZ)
           </button>
           <button type="button" className="btn btn-secondary" onClick={onClose}>

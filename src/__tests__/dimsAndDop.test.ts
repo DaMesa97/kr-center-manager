@@ -164,7 +164,9 @@ describe('workingDaysBetween — wiek zamówienia w dniach roboczych', () => {
   it('zmiana czasu na letni (doba 23 h) nie gubi dnia', () => {
     // pt 27.03.2026 → pn 30.03.2026 (w nocy 28/29.03 zmiana czasu) = 1 dzień roboczy
     expect(workingDaysBetween(d('2026-03-27'), d('2026-03-30'))).toBe(1)
-    expect(workingDaysBetween(d('2026-03-23'), d('2026-04-06'))).toBe(10)
+    // 11.12 (U44): 6.04.2026 to Poniedziałek Wielkanocny — święto nie jest dniem roboczym
+    expect(workingDaysBetween(d('2026-03-23'), d('2026-04-06'))).toBe(9)
+    expect(workingDaysBetween(d('2026-03-23'), d('2026-04-03'))).toBe(9)
   })
 })
 

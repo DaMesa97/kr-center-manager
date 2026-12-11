@@ -8506,6 +8506,14 @@ html.hl-off-priority:not(.hl-off-notes) .orders-table tbody tr.orders-table-row-
   background: #fef2f2; border: 1px solid #fecaca; color: #991b1b;
 }
 
+/* 11.12 (it. 3, Paczka 1): czerwony pasek błędu wczytania / zapisu w oknach i ustawieniach */
+.pasek-bledu {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  margin: 8px 0; padding: 8px 12px; border-radius: 6px;
+  background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; font-size: 0.88rem;
+}
+.pasek-bledu .btn { margin-left: auto; }
+
 /* ── Stolarka aluminiowa ───────────────────────────────────────────── */
 .alu-realizacja-chip { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
 .alu-realizacja-chip--wysylka { background: #e0f2fe; color: #075985; }

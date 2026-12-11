@@ -22,6 +22,8 @@ import {
   krokiSprawy,
   specyfikacja,
   zdarzeniaEtapow,
+  zdarzeniaZFunkcji,
+  type WierszHistoriiEtapow,
   type WpisAudytuEtapow,
   type ZdarzenieEtapu,
 } from '../lib/kartaZlecenia'
@@ -43,9 +45,13 @@ type Props = {
   leadTimeRules: LeadTimeRule[]
   canEdit: boolean
   canSeePrices: boolean
+  /** prawo audit.view — pełna historia zmian (audit_log) tylko dla kierowników */
+  canSeeAudit: boolean
   commentsCount?: number
   onClose: () => void
   onOpenForm: (order: Order) => void
+  /** 11.12 (U93): karta otwarta poza listą swojej kategorii — przejście do listy (zakładka + szukanie numeru) */
+  onShowOnList?: (order: Order) => void
   onComments: (order: Order) => void
   onHistory: (order: Order) => void
   onPrint?: (order: Order) => void
@@ -66,9 +72,11 @@ export default function KartaZlecenia({
   leadTimeRules,
   canEdit,
   canSeePrices,
+  canSeeAudit,
   commentsCount = 0,
   onClose,
   onOpenForm,
+  onShowOnList,
   onComments,
   onHistory,
   onPrint,
@@ -78,6 +86,10 @@ export default function KartaZlecenia({
   const [problemZapis, setProblemZapis] = useState(false)
   const [zakladka, setZakladka] = useState<Zakladka>('przeglad')
   const [wpisy, setWpisy] = useState<WpisAudytuEtapow[] | null>(null)
+  // wynik funkcji historia_etapow_zlecenia (po migracji); null = stara droga przez audit_log
+  const [zdarzeniaRpc, setZdarzeniaRpc] = useState<ZdarzenieEtapu[] | null>(null)
+  // stara droga bez prawa do audytu: pusta lista nie znaczy „brak zmian”
+  const [tylkoKierownik, setTylkoKierownik] = useState(false)
   const [bladAudytu, setBladAudytu] = useState<string | null>(null)
   const [rezerwacje, setRezerwacje] = useState<Rezerwacja[] | null>(null)
   const [bladRezerwacji, setBladRezerwacji] = useState<string | null>(null)
@@ -119,6 +131,21 @@ export default function KartaZlecenia({
     let anulowano = false
     setBladAudytu(null)
     void (async () => {
+      // 11.12 (U1/U69): funkcja w bazie zwraca same zmiany etapów — dla każdej roli z dostępem do zlecenia
+      // (audit_log wprost czytają tylko kierownicy). Bez migracji (PGRST202) — stara droga.
+      const rpc = await supabase.rpc('historia_etapow_zlecenia', { p_order_id: id })
+      if (anulowano) return
+      if (!rpc.error) {
+        setWpisy(null)
+        setZdarzeniaRpc(zdarzeniaZFunkcji((rpc.data ?? []) as WierszHistoriiEtapow[]))
+        setTylkoKierownik(false)
+        return
+      }
+      if (rpc.error.code !== 'PGRST202') {
+        setBladAudytu(rpc.error.message)
+        setZdarzeniaRpc([])
+        return
+      }
       const { data, error } = await supabase
         .from('audit_log')
         .select('created_at, user_email, stare:old_data->production_stages, nowe:new_data->production_stages')
@@ -128,6 +155,9 @@ export default function KartaZlecenia({
         .order('created_at', { ascending: true })
         .limit(500)
       if (anulowano) return
+      setZdarzeniaRpc(null)
+      // stara droga: bez prawa do audytu baza zwraca pustą listę (RLS), a nie błąd
+      setTylkoKierownik(!canSeeAudit)
       if (error) {
         setBladAudytu(error.message)
         setWpisy([])
@@ -138,7 +168,7 @@ export default function KartaZlecenia({
     return () => {
       anulowano = true
     }
-  }, [id, etapyKlucz, odswiez])
+  }, [id, etapyKlucz, odswiez, canSeeAudit])
 
   useEffect(() => {
     if (id == null || zakladka !== 'magazyn') return
@@ -167,6 +197,8 @@ export default function KartaZlecenia({
   useEffect(() => {
     setZakladka('przeglad')
     setWpisy(null)
+    setZdarzeniaRpc(null)
+    setTylkoKierownik(false)
     setRezerwacje(null)
   }, [id])
 
@@ -176,7 +208,8 @@ export default function KartaZlecenia({
   const pilne = isRushOrderSequence(order.sequence)
   const postep = useMemo(() => countCompletedStages(order), [order])
   const wartosci = useMemo(() => parseProductionStages(order.production_stages, kategoria), [order.production_stages, kategoria])
-  const zdarzenia = useMemo<ZdarzenieEtapu[]>(() => zdarzeniaEtapow(wpisy ?? []), [wpisy])
+  const zdarzenia = useMemo<ZdarzenieEtapu[]>(() => zdarzeniaRpc ?? zdarzeniaEtapow(wpisy ?? []), [zdarzeniaRpc, wpisy])
+  const historiaWczytana = zdarzeniaRpc !== null || wpisy !== null
   const kroki = useMemo(() => krokiSprawy(order, postep, anulowane), [order, postep, anulowane])
   const spec = useMemo(() => specyfikacja(order), [order])
   const etykietaEtapu = useMemo(() => {
@@ -304,9 +337,16 @@ export default function KartaZlecenia({
               Drukuj etykietę
             </button>
           )}
-          <button type="button" className="btn-secondary" onClick={() => onHistory(order)}>
-            Historia zmian
-          </button>
+          {canSeeAudit && (
+            <button type="button" className="btn-secondary" onClick={() => onHistory(order)}>
+              Historia zmian
+            </button>
+          )}
+          {onShowOnList && (
+            <button type="button" className="btn-secondary" title="Przechodzi do zakładki kategorii i wyszukuje to zlecenie na liście" onClick={() => onShowOnList(order)}>
+              Pokaż na liście
+            </button>
+          )}
         </div>
         <ol className="karta-zl-kroki" aria-label="Gdzie jest zlecenie">
           {kroki.map((k) => (
@@ -386,7 +426,7 @@ export default function KartaZlecenia({
                 {wiekTekst && <small className="karta-zl-kafel-dop">{wiekTekst}</small>}
               </div>
               {plan && (
-                <div className="karta-zl-kafel" title="Wstępny plan: dzień trasy klienta i termin z reguł; gotowe = dzień produkcji (2 dni robocze przed trasą). Święta pominięte.">
+                <div className="karta-zl-kafel" title="Wstępny plan: ostatnia trasa klienta przed terminem z reguł; gotowe = dzień produkcji (2 dni robocze przed trasą). Termin i plan liczą dni robocze bez świąt i przerw firmy.">
                   <span>Plan</span>
                   <b className={plan.zle ? 'karta-zl-zle' : ''}>{plan.tekst}</b>
                   {plan.dop && <small className="karta-zl-kafel-dop">{plan.dop}</small>}
@@ -535,7 +575,7 @@ export default function KartaZlecenia({
 
         {zakladka === 'historia' && (
           <section className="karta-zl-sekcja">
-            {wpisy === null ? (
+            {!historiaWczytana ? (
               <p className="muted">Wczytywanie…</p>
             ) : bladAudytu ? (
               <p className="muted">
@@ -545,7 +585,7 @@ export default function KartaZlecenia({
                 </button>
               </p>
             ) : zdarzenia.length === 0 ? (
-              <p className="muted">Brak zapisanych zmian etapów.</p>
+              <p className="muted">{tylkoKierownik ? 'Historię zmian widzi kierownik.' : 'Brak zapisanych zmian etapów.'}</p>
             ) : (
               <ul className="karta-zl-lista karta-zl-historia">
                 {[...zdarzenia].reverse().map((z, n) => (
@@ -558,9 +598,11 @@ export default function KartaZlecenia({
                 ))}
               </ul>
             )}
-            <button type="button" className="karta-zl-link" onClick={() => onHistory(order)}>
-              Pełna historia zmian zlecenia →
-            </button>
+            {canSeeAudit && (
+              <button type="button" className="karta-zl-link" onClick={() => onHistory(order)}>
+                Pełna historia zmian zlecenia →
+              </button>
+            )}
           </section>
         )}
       </div>

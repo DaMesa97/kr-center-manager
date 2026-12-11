@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { komunikatKonfliktuEdycji, wykryjKonfliktEdycji } from '../lib/konfliktEdycji'
+import { bladZakladkiZapisu, komunikatKonfliktuEdycji, wykryjKonfliktEdycji } from '../lib/konfliktEdycji'
 
 const baza = {
   id: 1, company: 'A', quantity: 1, notes: null, stock_status: 'ok', production_stages: {},
@@ -33,5 +33,27 @@ describe('konflikt edycji zlecenia (D29)', () => {
     const m = komunikatKonfliktuEdycji(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'])
     expect(m).toContain('odśwież')
     expect(m).toContain('i 2 więcej')
+  })
+})
+
+// 11.12 (T1): zapis z formularza otwartego poza zakładką kategorii zlecenia
+describe('bezpiecznik zakładki przy zapisie zlecenia', () => {
+  it('zakładka bez formularza zleceń (Hala, Pulpit) → przerwij, także przy nowym', () => {
+    expect(bladZakladkiZapisu('Hala', 'STA', true)).toMatch(/Nic nie zapisano/)
+    expect(bladZakladkiZapisu('Pulpit', null, false)).toMatch(/Nic nie zapisano/)
+  })
+  it('inny rodzaj formularza niż zlecenie (ST edytowane w STA, Bastion w Technicznych) → przerwij', () => {
+    expect(bladZakladkiZapisu('STA', 'ST', true)).not.toBeNull()
+    expect(bladZakladkiZapisu('Techniczne', 'Bastion', true)).not.toBeNull()
+    expect(bladZakladkiZapisu('STA', 'DrzwiWewnetrzne', true)).not.toBeNull()
+  })
+  it('ta sama zakładka albo ten sam formularz (STA ↔ Disting) → zapis idzie', () => {
+    expect(bladZakladkiZapisu('STA', 'STA', true)).toBeNull()
+    expect(bladZakladkiZapisu('Disting', 'STA', true)).toBeNull()
+    expect(bladZakladkiZapisu('DrzwiWewnetrzne', 'DrzwiWewnetrzne', true)).toBeNull()
+    expect(bladZakladkiZapisu('Bastion', null, false)).toBeNull()
+  })
+  it('nieznana kategoria z bota (Weryfikacja przełącza na Bastion) → nie blokuje', () => {
+    expect(bladZakladkiZapisu('Bastion', 'Drzwi zewn.', true)).toBeNull()
   })
 })

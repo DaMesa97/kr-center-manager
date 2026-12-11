@@ -79,7 +79,7 @@ import type React from 'react'
 import { zarejestrujNiezapisane } from '../lib/useUnsavedGuard'
 import type { StockReleaseRow } from './useMyStation'
 import { DRZWI_WEW_TYLKO_Z_OPTIMY, isOptimaClosed, isOrderCancelled, moznaEdytowacDrzwiWew } from '../lib/optimaRo'
-import { komunikatKonfliktuEdycji, wykryjKonfliktEdycji } from '../lib/konfliktEdycji'
+import { bladZakladkiZapisu, komunikatKonfliktuEdycji, wykryjKonfliktEdycji } from '../lib/konfliktEdycji'
 import { titanGroupId } from '../lib/titanGroup'
 import { stanSwiezegoOdczytu } from '../lib/orderCancelled'
 import { releaseErrorText, releaseFailureMessage } from '../lib/stockReleaseFailure'
@@ -1481,6 +1481,16 @@ export function useOrders({
       return
     }
     const editId = editingOrderId!
+
+    // 11.12 (T1): bezpiecznik — zakładka nie pasuje do formularza zlecenia (np. otwarty z karty w Hali)
+    {
+      const blad = bladZakladkiZapisu(activeTab, editingOrderBaseline?.category, isEditing)
+      if (blad) {
+        pushToast(blad, 'error')
+        setIsSaving(false)
+        return
+      }
+    }
 
     // testy 27.11 (runda 3): anulowanego zlecenia nie zapisujemy — przeliczenie
     // rezerwacji po edycji zakładało mu nowe rezerwacje. Świeży odczyt z bazy:

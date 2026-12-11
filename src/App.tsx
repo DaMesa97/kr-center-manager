@@ -28,6 +28,7 @@ import { useOrders } from './hooks/useOrders'
 import { useApiKeys } from './hooks/useApiKeys'
 import {
   CONFIG_DICTIONARIES,
+  EDITABLE_CATEGORIES,
   EXCLUSION_FIELD_LABELS,
   EXCLUSION_FIELD_TO_OPTION_TYPE,
   INITIAL_COMPLAINT_FORM_DATA,
@@ -79,6 +80,8 @@ import { DATE_FILTER_ALL, dateInRange, isDateFilterActive, resolveDateRange } fr
 const pokazFiltrDnia = (tab: string) => tab !== 'Aluminium' && tab !== 'DrzwiWewnetrzne'
 /** Zakładki z filtrem źródła bot / ręczne. */
 const pokazFiltrZrodla = (tab: string) => ['STA', 'Disting', 'ST', 'Techniczne', 'Bastion'].includes(tab)
+/** Kategorie, dla których jest karta zlecenia (DW i Aluminium mają własne okna). */
+const KATEGORIE_Z_KARTA: readonly string[] = ['STA', 'Disting', 'ST', 'Bastion', 'Techniczne']
 import ReleaseClearPopup from './components/ReleaseClearPopup'
 import UsersView from './components/UsersView'
 import ContractorsView from './components/ContractorsView'
@@ -182,6 +185,7 @@ import UpdateBlocker from './components/UpdateBlocker'
 import OverdueBanner from './components/OverdueBanner'
 import OrdersRowLegend from './components/OrdersRowLegend'
 import GlobalSearch, { type SearchResult } from './components/GlobalSearch'
+import { useWersjaKalendarza } from './hooks/usePrzerwyFirmy'
 import DashboardView from './components/DashboardView'
 import Spinner from './components/Spinner'
 import type {
@@ -379,7 +383,7 @@ function App() {
     handleUpdateExtensionProfileWidth,
     handleSaveExtensionProfile,
     handleDeleteExtensionProfile,
-    leadTimeRules,
+    leadTimeRules: leadTimeRulesBaza,
     fetchLeadTimeRules,
     handleSaveLeadTimeRule,
     handleDeleteLeadTimeRule,
@@ -414,6 +418,13 @@ function App() {
   // resetowały podzakładki, zwijały tabele spinnerem i przepinały kanały
   // realtime w trakcie pracy. user.id zmienia się tylko przy login/logout.
   const authUserId = authSession?.user?.id ?? null
+  // 11.12 (U44): Termin liczy dni robocze bez świąt i przerw firmy. Przerwy dochodzą z bazy po zalogowaniu —
+  // nowa tablica reguł przy zmianie wersji kalendarza przelicza wszystkie listy i liczniki zależne od reguł.
+  const wersjaKalendarza = useWersjaKalendarza(authUserId)
+  const leadTimeRules = useMemo(() => {
+    void wersjaKalendarza
+    return [...leadTimeRulesBaza]
+  }, [leadTimeRulesBaza, wersjaKalendarza])
 
   // Ładowanie konfiguracji przy starcie sesji
   useEffect(() => {
@@ -1213,9 +1224,25 @@ function App() {
       setHideCompletedOrders(true)
     }
   }, [activeTab, setHideCompletedOrders])
+  // Karta zlecenia (audyt UX etap 2a): klik w wiersz listy → panel z prawej, lista zostaje obok.
+  // (stan przeniesiony wyżej 11.12 — szukajka i dzwonek otwierają kartę na miejscu)
+  const [kartaZlecenia, setKartaZlecenia] = useState<Order | null>(null)
+  // 11.12 (etap 4): Hala otwiera kartę zlecenia NA MIEJSCU (bez przeskoku do zakładki kategorii)
+  const otworzKarteNaMiejscu = useCallback(
+    async (id: number) => {
+      const { data, error } = await supabase.from('orders').select('*').eq('id', id).maybeSingle()
+      if (error || !data) {
+        pushToast(error ? `Nie udało się otworzyć zlecenia: ${error.message}` : 'Nie znaleziono zlecenia', 'error')
+        return
+      }
+      setKartaZlecenia(data as Order)
+    },
+    [pushToast],
+  )
   // Wynik szukania (Ctrl+K / pole „Szukaj zlecenia”, CRM) otwiera też kartę zlecenia, gdy lista się wczyta
   const [kartaCzeka, setKartaCzeka] = useState<number | null>(null)
-  const handleGlobalSearchNavigate = useCallback((order: SearchResult) => {
+  // „Pokaż na liście”: przejście do zakładki kategorii z numerem w szukaniu (stara droga wyniku szukania)
+  const pokazNaLiscie = useCallback((order: SearchResult) => {
     if (order.archived) {
       // Wynik z orders_archive — prowadzi do zakładki Archiwum z prefiltrem
       setActiveTab('Archiwum')
@@ -1226,7 +1253,7 @@ function App() {
     if ((TABS as readonly string[]).includes(cat)) {
       setActiveTab(cat as (typeof TABS)[number])
       setActiveSubTab('Zamówienia')
-      if (Number.isFinite(order.id) && ['STA', 'Disting', 'ST', 'Bastion', 'Techniczne'].includes(cat)) setKartaCzeka(order.id)
+      if (Number.isFinite(order.id) && KATEGORIE_Z_KARTA.includes(cat)) setKartaCzeka(order.id)
       setSearchTerm(order.order_number)
       setShowCancelledOrders(true)
       // 27.11 (testy): „Ukryj wydane” wyłączamy tylko dla wydanego zlecenia (inaczej go nie widać) i tylko
@@ -1244,6 +1271,15 @@ function App() {
       setWykonawcaFilter([])
     }
   }, [setActiveTab, setActiveSubTab, setSearchTerm, setShowCancelledOrders, setHideCompletedOrders, setSelectedProductionDay, setSourceFilter, setWykonawcaFilter])
+  // 11.12 (U93/U29): wynik szukania dla kategorii z kartą otwiera kartę NA MIEJSCU — bez zmiany zakładki
+  // i filtrów (pracownik na stanowisku nie traci ekranu ani „Cofnij”). W karcie „Pokaż na liście” = stara droga.
+  const handleGlobalSearchNavigate = useCallback((order: SearchResult) => {
+    if (!order.archived && Number.isFinite(order.id) && KATEGORIE_Z_KARTA.includes(order.category)) {
+      void otworzKarteNaMiejscu(order.id)
+      return
+    }
+    pokazNaLiscie(order)
+  }, [otworzKarteNaMiejscu, pokazNaLiscie])
 
   // Powiadomienie → sprawa (audyt UX 2c): Weryfikacja podświetla i przewija do zlecenia; inne (wzmianka w
   // komentarzu) otwierają kartę zlecenia w jego kategorii. Bez zlecenia — sama zakładka jak dotąd.
@@ -1258,7 +1294,7 @@ function App() {
       void (async () => {
         const { data, error } = await supabase
           .from('orders')
-          .select('id, order_number, category, company, model, system, client_order_number, release_date, extra_fields')
+          .select('*')
           .eq('id', orderId)
           .maybeSingle()
         if (error || !data) {
@@ -1266,20 +1302,25 @@ function App() {
           pushToast(error ? `Nie udało się otworzyć zlecenia: ${error.message}` : 'Tego zlecenia nie ma już na liście (archiwum albo usunięte) — znajdziesz je przez Ctrl+K.', 'info')
           return
         }
-        handleGlobalSearchNavigate(data as SearchResult)
+        // 11.12 (U93): kategoria z kartą → karta na miejscu, bez zmiany zakładki i filtrów
+        if (KATEGORIE_Z_KARTA.includes(String((data as Order).category ?? ''))) {
+          setKartaZlecenia(data as Order)
+          return
+        }
+        pokazNaLiscie(data as SearchResult)
       })()
       return
     }
     if (tab) setActiveTab(tab as (typeof TABS)[number])
-  }, [setActiveTab, handleGlobalSearchNavigate, pushToast])
+  }, [setActiveTab, pokazNaLiscie, pushToast])
   useEffect(() => {
     if (activeTab !== 'Weryfikacja') setReviewFocusOrderId(null)
   }, [activeTab])
 
   // CRM → Zamówienia (25.11): „otwórz zlecenie” prowadzi do zakładki kategorii jak wynik szukania globalnego
   const openOrderFromCrm = useCallback((o: Order) => {
-    handleGlobalSearchNavigate({ id: Number(o.id), order_number: o.order_number, category: o.category ?? '', company: o.company, model: o.model ?? null, system: o.system ?? null, client_order_number: o.client_order_number ?? null, release_date: o.release_date ?? null, extra_fields: o.extra_fields })
-  }, [handleGlobalSearchNavigate])
+    pokazNaLiscie({ id: Number(o.id), order_number: o.order_number, category: o.category ?? '', company: o.company, model: o.model ?? null, system: o.system ?? null, client_order_number: o.client_order_number ?? null, release_date: o.release_date ?? null, extra_fields: o.extra_fields })
+  }, [pokazNaLiscie])
 
   // Bramka minimalnej wersji: migracje bazy wyprzedzają klientów — klient
   // starszy niż app_config.min_app_version dostaje blokadę zamiast pracować
@@ -2070,7 +2111,6 @@ function App() {
   const [printComboOrder, setPrintComboOrder] = useState<Order | null>(null)
   // Karta zlecenia (audyt UX etap 2a): klik w wiersz listy → panel z prawej, lista zostaje obok.
   // Drugi klik w ten sam wiersz (dwuklik) → formularz zlecenia jak dotąd (kierownik edytuje, reszta podgląd).
-  const [kartaZlecenia, setKartaZlecenia] = useState<Order | null>(null)
   const kartaKlik = useRef<{ id: number | undefined; t: number }>({ id: undefined, t: 0 })
   const otworzKarteZlecenia = useCallback((order: Order) => {
     const teraz = Date.now()
@@ -2091,18 +2131,6 @@ function App() {
   useEffect(() => {
     setKartaZlecenia(null)
   }, [activeTab])
-  // 11.12 (etap 4): Hala otwiera kartę zlecenia NA MIEJSCU (bez przeskoku do zakładki kategorii)
-  const otworzKarteNaMiejscu = useCallback(
-    async (id: number) => {
-      const { data, error } = await supabase.from('orders').select('*').eq('id', id).maybeSingle()
-      if (error || !data) {
-        pushToast(error ? `Nie udało się otworzyć zlecenia: ${error.message}` : 'Nie znaleziono zlecenia', 'error')
-        return
-      }
-      setKartaZlecenia(data as Order)
-    },
-    [pushToast],
-  )
   // 11.12 (etap 4): kierownik „Przyjąłem” / „Załatwione” na problemie z hali (karta zlecenia)
   const problemKierownika = useCallback(
     async (order: Order, co: 'ack' | 'clear') => {
@@ -2147,6 +2175,16 @@ function App() {
     })
   }, [])
   const clearLabelSelection = useCallback(() => setLabelSelection(new Set()), [])
+  // 11.12 (U109): akcje na zaznaczonych biorą tylko zaznaczone I widoczne na liście (filtr / szybkie filtry
+  // mogły schować zaznaczone wcześniej — „Pilne” i etapy zmieniały zlecenia, których nie widać)
+  const zaznaczoneWidoczne = useMemo(
+    () => (labelSelection.size === 0 ? [] : filteredOrders.filter((o) => o.id !== undefined && labelSelection.has(o.id))),
+    [filteredOrders, labelSelection],
+  )
+  const zaznaczoneUkryte = labelSelection.size - zaznaczoneWidoczne.length
+  const odznaczUkryte = useCallback(() => {
+    setLabelSelection(new Set(zaznaczoneWidoczne.map((o) => o.id as number)))
+  }, [zaznaczoneWidoczne])
   // audyt UX etap 5: akcje na wielu zaznaczonych zleceniach (kierownik)
   const [masoweEtapy, setMasoweEtapy] = useState<TrybMasowy | null>(null)
   const [masowoPilne, setMasowoPilne] = useState(false)
@@ -2157,6 +2195,8 @@ function App() {
     try {
       for (const o of doZmiany) await handleRushToggle(o, pilne)
       pushToast(pilne ? `Oznaczono jako PILNE: ${doZmiany.length} zleceń` : `Zdjęto PILNE z ${doZmiany.length} zleceń`, 'success')
+      // 11.12 (U109): po udanej akcji zaznaczenie znika (kolejna akcja nie trafi w te same zlecenia przez pomyłkę)
+      setLabelSelection(new Set())
     } finally {
       setMasowoPilne(false)
     }
@@ -2638,6 +2678,40 @@ function App() {
       setActiveTab(visibleTabs[0]!)
     }
   }, [currentUser, visibleTabs, activeTab])
+
+  // 11.12 (T1): „Edytuj” / „Pełne dane zlecenia” z karty otwartej poza zakładką kategorii (Hala, Pulpit,
+  // dzwonek, szukajka). Formularz i zapis wybierają rodzaj formularza po activeTab — z Hali otwierał się
+  // pusty formularz ogólny, a zapis wysyłał jego puste pola jako „zmiany” (czyszczenie danych zlecenia).
+  // Teraz najpierw przełączamy zakładkę na kategorię zlecenia, a formularz otwieramy po przełączeniu.
+  const [edycjaCzeka, setEdycjaCzeka] = useState<Order | null>(null)
+  const edytujZKarty = useCallback(
+    (o: Order) => {
+      const kat = String(o.category ?? '')
+      if (kat === activeTab) {
+        openEditOrderModal(o)
+        return
+      }
+      if (!(EDITABLE_CATEGORIES as readonly string[]).includes(kat)) {
+        pushToast(`Zlecenia z kategorii „${kat || 'brak'}” nie da się otworzyć w formularzu z tego miejsca.`, 'info')
+        return
+      }
+      if (!visibleTabs.includes(kat as (typeof TABS)[number])) {
+        pushToast(`Formularz zlecenia otwiera się w zakładce ${kat}, a nie masz do niej dostępu.`, 'info')
+        return
+      }
+      setEdycjaCzeka(o)
+      setActiveSubTab('Zamówienia')
+      setActiveTab(kat as (typeof TABS)[number])
+    },
+    [activeTab, openEditOrderModal, pushToast, visibleTabs, setActiveTab, setActiveSubTab],
+  )
+  useEffect(() => {
+    if (!edycjaCzeka) return
+    if (String(edycjaCzeka.category ?? '') !== activeTab) return
+    const o = edycjaCzeka
+    setEdycjaCzeka(null)
+    openEditOrderModal(o)
+  }, [edycjaCzeka, activeTab, openEditOrderModal])
 
   // Audyt UX, etap 3 (11.12): ekran startowy według roli + własny wybór (pinezka na dole menu)
   const [startRoli, setStartRoli] = useState<string | null>(null)
@@ -3286,9 +3360,15 @@ function App() {
           leadTimeRules={leadTimeRules}
           canEdit={isManager}
           canSeePrices={canSeePrices}
+          canSeeAudit={can(currentUser?.role, 'audit.view')}
           commentsCount={kartaAktualna.id != null ? orderCommentsCounts.get(kartaAktualna.id)?.total ?? 0 : 0}
           onClose={zamknijKarteZlecenia}
-          onOpenForm={openEditOrderModal}
+          onOpenForm={edytujZKarty}
+          onShowOnList={
+            String(kartaAktualna.category ?? '') !== activeTab
+              ? (o) => pokazNaLiscie({ id: Number(o.id), order_number: o.order_number, category: o.category ?? '', company: o.company, model: o.model ?? null, system: o.system ?? null, client_order_number: o.client_order_number ?? null, release_date: o.release_date ?? null, extra_fields: o.extra_fields })
+              : undefined
+          }
           onComments={handleOpenCommentsPanel}
           onHistory={handleShowOrderHistory}
           onPrint={can(currentUser?.role, 'labels.print') ? setPrintComboOrder : undefined}
@@ -3630,13 +3710,32 @@ function App() {
 
         {labelSelection.size > 0 && (
           <div className="label-batch-bar">
-            <span className="label-batch-bar-count">Zaznaczono {labelSelection.size}</span>
-            <button type="button" className="btn btn-sm btn-primary" onClick={() => setBatchComboOpen(true)}>
-              Drukuj komplet ({labelSelection.size})
+            <span className="label-batch-bar-count">
+              Zaznaczono {labelSelection.size}
+              {zaznaczoneUkryte > 0 && ` (${zaznaczoneUkryte} ukrytych)`}
+            </span>
+            {zaznaczoneUkryte > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                title="Akcje działają tylko na zaznaczonych zleceniach widocznych na liście — ukryte filtrem nie są zmieniane"
+                onClick={odznaczUkryte}
+              >
+                Odznacz ukryte
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              disabled={zaznaczoneWidoczne.length === 0}
+              onClick={() => setBatchComboOpen(true)}
+            >
+              Drukuj komplet ({zaznaczoneWidoczne.length})
             </button>
             {isManager && (() => {
               // audyt UX etap 5: akcje na zaznaczonych zleceniach (kierownik)
-              const zazn = orders.filter((o) => o.id !== undefined && labelSelection.has(o.id))
+              // 11.12 (U109): tylko zaznaczone I widoczne — filtr nie może chować zleceń, które akcja zmieni
+              const zazn = zaznaczoneWidoczne
               const wszystkiePilne = zazn.length > 0 && zazn.every((o) => isRushOrderSequence(o.sequence))
               const maEtapy = zazn.some((o) => etapyZlecenia(o).length > 0)
               return (
@@ -3644,7 +3743,7 @@ function App() {
                   <button
                     type="button"
                     className="btn btn-sm btn-secondary"
-                    disabled={masowoPilne}
+                    disabled={masowoPilne || zazn.length === 0}
                     title={wszystkiePilne ? 'Zdejmij oznaczenie PILNE z zaznaczonych' : 'Oznacz zaznaczone jako PILNE (X)'}
                     onClick={() => void ustawPilneMasowo(zazn, !wszystkiePilne)}
                   >
@@ -3672,11 +3771,14 @@ function App() {
         {masoweEtapy && (
           <MasoweEtapyDialog
             tryb={masoweEtapy}
-            zlecenia={orders.filter((o) => o.id !== undefined && labelSelection.has(o.id))}
+            zlecenia={zaznaczoneWidoczne}
             mojeInicjaly={String(currentUser?.initials ?? '').trim()}
             onStageComplete={handleStageComplete}
             onClose={() => setMasoweEtapy(null)}
-            onDone={() => void fetchOrders()}
+            onDone={(bezBledow) => {
+              if (bezBledow) clearLabelSelection()
+              void fetchOrders()
+            }}
             pushToast={pushToast}
           />
         )}
@@ -3688,11 +3790,8 @@ function App() {
                 ? [printComboOrder]
                 : dopOrder
                   ? [dopOrder]
-                  : [
-                      // kolejność jak na liście (filtr widoku), potem zaznaczone spoza widoku
-                      ...filteredOrders.filter((o) => o.id !== undefined && labelSelection.has(o.id)),
-                      ...orders.filter((o) => o.id !== undefined && labelSelection.has(o.id) && !filteredOrders.includes(o)),
-                    ]
+                  : // kolejność jak na liście; 11.12 (U109): tylko zaznaczone widoczne (ukryte filtrem — nie)
+                    zaznaczoneWidoczne
             }
             initialMode={dopOrder ? 'docs' : 'all'}
             onClose={() => { setBatchComboOpen(false); setDopOrder(null); setPrintComboOrder(null) }}

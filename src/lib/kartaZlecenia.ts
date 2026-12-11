@@ -51,6 +51,23 @@ export function zdarzeniaEtapow(wpisy: WpisAudytuEtapow[]): ZdarzenieEtapu[] {
   return wynik
 }
 
+/** Wiersz funkcji bazy historia_etapow_zlecenia (migracja 20261211170000) — już jedna zmiana jednego etapu. */
+export type WierszHistoriiEtapow = {
+  kiedy: string
+  kto: string | null
+  etap: string
+  bylo: string | null
+  jest: string | null
+}
+
+/** Wiersze z funkcji bazy → zdarzenia jak z audit_log (od najstarszej, bez pustych „zmian”). */
+export function zdarzeniaZFunkcji(wiersze: WierszHistoriiEtapow[]): ZdarzenieEtapu[] {
+  return [...wiersze]
+    .map((w) => ({ at: String(w.kiedy ?? ''), kto: w.kto ?? null, klucz: String(w.etap ?? ''), bylo: tekst(w.bylo), jest: tekst(w.jest) }))
+    .filter((z) => z.klucz && z.bylo !== z.jest)
+    .sort((a, b) => a.at.localeCompare(b.at))
+}
+
 /** Kiedy etap dostał swoją OBECNĄ wartość (ostatnia zmiana na nią). */
 export function kiedyEtap(zdarzenia: ZdarzenieEtapu[], klucz: string, obecna: string): ZdarzenieEtapu | null {
   const cel = obecna.trim()

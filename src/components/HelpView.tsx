@@ -25,7 +25,16 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone',
     body: (
       <>
-        <h4>Wersja 1.1.46: numer zamówienia klienta na stanowisku; korekta MM oddaje rezerwacje</h4>
+        <h4>Wersja 1.1.47: termin bez świąt i przerwy firmy; karta zlecenia na miejscu</h4>
+        <ul>
+          <li><b>Termin</b> zlecenia liczy dni robocze bez świąt i bez przerwy świątecznej firmy — tak samo jak Plan. Liczniki „po terminie” i „zbliża się termin” nie zrobią się czerwone w czasie przerwy. Plan wskazuje ostatnią trasę przed terminem.</li>
+          <li>Klik w <b>powiadomienie</b> albo wynik <b>szukania</b> otwiera kartę zlecenia na miejscu — bez zmiany ekranu (np. „Moje stanowisko” zostaje). Przycisk „Pokaż na liście” prowadzi do zakładki zlecenia.</li>
+          <li><b>Historia etapów</b> na karcie zlecenia jest widoczna także dla biura i hali.</li>
+          <li>„Edytuj” na karcie otwartej np. z ekranu Hala przełącza na zakładkę zlecenia i otwiera właściwy formularz.</li>
+          <li>Akcje na zaznaczonych zleceniach (druk, Pilne, etapy) działają tylko na widocznych; ukryte filtrem są policzone na pasku z przyciskiem „Odznacz ukryte”. W „Odhacz etap” trzeba wybrać, kto zrobił.</li>
+          <li>Przerwy firmy: pytanie przed usunięciem. „Przyjmij dostawę”: gdy listy ZD nie udało się wczytać, widać to od razu, z „Spróbuj ponownie”.</li>
+        </ul>
+        <h4>Wersja 1.1.46:numer zamówienia klienta na stanowisku; korekta MM oddaje rezerwacje</h4>
         <ul>
           <li><b>Moje stanowisko</b> i ekran <b>Hala</b>: przy zleceniu widać <b>numer zamówienia klienta</b> — pod nazwą firmy w tabeli, na karcie NASTĘPNE, w oknie „Kto zrobił?” i na telefonie.</li>
           <li>Korekta / storno <b>MM</b>: rezerwacje zleceń, które po korekcie nie mieszczą się na magazynie docelowym, wracają razem z towarem na magazyn źródłowy. Po zapisie okno mówi, ile rezerwacji wróciło.</li>

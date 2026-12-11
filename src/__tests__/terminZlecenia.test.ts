@@ -13,11 +13,11 @@ describe('Termin zlecenia na karcie (nie wiek)', () => {
     // pn 7.12 + 5 dni rob. = pn 14.12
     expect(addWorkingDays(new Date(2026, 11, 7), 5).getDate()).toBe(14)
   })
-  it('termin z reguły domyślnej: 14 dni rob. od 7.12 = 25.12', () => {
+  it('termin z reguły domyślnej: 14 dni rob. od 7.12 = 29.12 (24 i 25.12 to święta)', () => {
     const d = getOrderDeadline(zl({}), reguly)
     expect(d.overdueDays).toBe(14)
     expect(d.ruleName).toBe('Domyślne (2 tygodnie)')
-    expect(d.overdueFrom?.getDate()).toBe(25)
+    expect(d.overdueFrom?.getDate()).toBe(29)
   })
   it('naświetle → reguła 42 dni', () => {
     expect(matchLeadTimeRule(zl({ top_light: '900x300' }), reguly)?.overdue_days).toBe(42)

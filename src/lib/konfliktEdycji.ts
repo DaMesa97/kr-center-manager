@@ -91,3 +91,30 @@ export function komunikatKonfliktuEdycji(pola: string[]): string {
     'żeby zobaczyć aktualne dane. „Zapisz mimo to” zapisze tylko pola zmienione przez Ciebie (jeśli to te same pola — nadpisze cudze zmiany).'
   )
 }
+
+// 11.12 (T1): formularz i zapis zlecenia wybierają rodzaj formularza po aktywnej zakładce. Gdy zakładka nie
+// pasuje do zlecenia (np. „Edytuj” z karty otwartej w Hali), zapis brał pusty formularz innego rodzaju
+// i wysyłał jego puste pola jako „zmiany”. Bezpiecznik: taki zapis przerywamy, nic nie zapisując.
+const KATEGORIE_FORMULARZA = ['Bastion', 'Disting', 'STA', 'ST', 'Techniczne', 'DrzwiWewnetrzne']
+
+function rodzajFormularza(kat: string): string {
+  if (kat === 'STA' || kat === 'Disting') return 'sta'
+  if (kat === 'ST') return 'st'
+  if (kat === 'Techniczne') return 'techniczne'
+  if (kat === 'Bastion') return 'bastion'
+  return 'ogolny'
+}
+
+/**
+ * null = zapis może iść dalej; tekst = powód przerwania (do komunikatu).
+ * Nieznana kategoria zlecenia (np. zlecenie z bota w Weryfikacji) nie blokuje — tam formularz wybiera użytkownik.
+ */
+export function bladZakladkiZapisu(activeTab: string, kategoriaZlecenia: string | null | undefined, edycja: boolean): string | null {
+  const komunikat =
+    'Zapis przerwany — formularz otwarto poza zakładką kategorii zlecenia. Nic nie zapisano. Zamknij okno i otwórz zlecenie jeszcze raz (przycisk „Edytuj” na karcie sam przełączy zakładkę).'
+  if (!KATEGORIE_FORMULARZA.includes(activeTab)) return komunikat
+  if (!edycja) return null
+  const kat = String(kategoriaZlecenia ?? '')
+  if (KATEGORIE_FORMULARZA.includes(kat) && rodzajFormularza(kat) !== rodzajFormularza(activeTab)) return komunikat
+  return null
+}

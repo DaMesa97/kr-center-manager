@@ -27,8 +27,8 @@ type Props = {
     opts?: { force?: boolean; markInitials?: string; cicho?: boolean },
   ) => Promise<StageCompleteResult>
   onClose: () => void
-  /** po zapisie — odśwież listę */
-  onDone: () => void
+  /** po zapisie — odśwież listę; bezBledow = wszystko zapisane (wtedy App czyści zaznaczenie) */
+  onDone: (bezBledow: boolean) => void
   pushToast: (msg: string, variant: ToastVariant) => void
 }
 
@@ -55,7 +55,10 @@ type Wynik = { zrobione: string[]; pominiete: string[]; braki: string[]; bledy: 
  * (albo — przy odhaczaniu — wstrzymany), są pomijane i wymienione w podsumowaniu.
  * Przy brakach w magazynie zlecenie jest pomijane (odhacz je pojedynczo z „Wydaj mimo braku”).
  */
-export default function MasoweEtapyDialog({ tryb, zlecenia, mojeInicjaly, onStageComplete, onClose, onDone, pushToast }: Props) {
+export default function MasoweEtapyDialog({ tryb, zlecenia: zleceniaNaWejsciu, mojeInicjaly, onStageComplete, onClose, onDone, pushToast }: Props) {
+  // 11.12 (T10): lista zamrożona przy otwarciu — odświeżenie listy (realtime, zapis w trakcie) nie zmienia
+  // zleceń w oknie ani w trakcie zapisu
+  const [zlecenia] = useState<Order[]>(() => zleceniaNaWejsciu)
   // etapy z zaznaczonych zleceń (unia po kluczu; kolejność jak w definicjach)
   const etapy = useMemo(() => {
     const out: StageDef[] = []
@@ -64,8 +67,11 @@ export default function MasoweEtapyDialog({ tryb, zlecenia, mojeInicjaly, onStag
   }, [zlecenia])
   const [etap, setEtap] = useState<string>('')
   const [powod, setPowod] = useState('')
-  const [kto, setKto] = useState(mojeInicjaly)
+  // 11.12 (U108/U84): bez domyślnego „kto zrobił” — wcześniej szły inicjały kierownika, choć robił ktoś z hali
+  const [kto, setKto] = useState('')
   const [ludzie, setLudzie] = useState<Array<{ initials: string; name: string }>>([])
+  const [bladLudzi, setBladLudzi] = useState<string | null>(null)
+  const [ponowLudzi, setPonowLudzi] = useState(0)
   const [trwa, setTrwa] = useState<{ n: number; z: number } | null>(null)
   const [wynik, setWynik] = useState<Wynik | null>(null)
 
@@ -73,14 +79,23 @@ export default function MasoweEtapyDialog({ tryb, zlecenia, mojeInicjaly, onStag
 
   // osoby przypisane do wybranego etapu (podpowiedź „kto zrobił”)
   useEffect(() => {
+    setKto('')
+  }, [etap])
+  useEffect(() => {
     if (tryb !== 'odhacz' || !etap) return
     let ok = true
+    setLudzie([])
+    setBladLudzi(null)
     void (async () => {
       const [ws, pr] = await Promise.all([
         supabase.from('worker_stages').select('worker_id, category, stage_key').in('category', kategorie),
         supabase.from('profiles').select('id, initials, full_name'),
       ])
-      if (!ok || ws.error || pr.error) return
+      if (!ok) return
+      if (ws.error || pr.error) {
+        setBladLudzi((ws.error ?? pr.error)?.message ?? 'nieznany błąd')
+        return
+      }
       const ids = new Set(
         (ws.data ?? [])
           .filter((r) => r.stage_key === etap || r.stage_key === `titan_${etap}`)
@@ -96,7 +111,7 @@ export default function MasoweEtapyDialog({ tryb, zlecenia, mojeInicjaly, onStag
     return () => {
       ok = false
     }
-  }, [tryb, etap, kategorie])
+  }, [tryb, etap, kategorie, ponowLudzi])
 
   const plan = useMemo(() => {
     if (!etap) return { doZrobienia: [] as Order[], pominiete: [] as Order[] }
@@ -120,18 +135,23 @@ export default function MasoweEtapyDialog({ tryb, zlecenia, mojeInicjaly, onStag
     setTrwa({ n: 0, z: lista.length })
     for (let i = 0; i < lista.length; i++) {
       const o = lista[i]
-      if (tryb === 'odhacz') {
-        const res = await onStageComplete(o, etap, o.category ?? '', { markInitials: kto, cicho: true })
-        if (res.status === 'ok') w.zrobione.push(nr(o))
-        else if (res.status === 'shortage') w.braki.push(nr(o))
-        else w.bledy.push(nr(o))
-      } else {
-        const { error, mirrorError } = await ustawWartoscEtapu(o, etap, holdValue(powod))
-        if (error) w.bledy.push(`${nr(o)} (${error})`)
-        else {
-          w.zrobione.push(nr(o))
-          if (mirrorError) w.bledy.push(`${nr(o)}: powiązane niezsynchronizowane (${mirrorError})`)
+      try {
+        if (tryb === 'odhacz') {
+          const res = await onStageComplete(o, etap, o.category ?? '', { markInitials: kto, cicho: true })
+          if (res.status === 'ok') w.zrobione.push(nr(o))
+          else if (res.status === 'shortage') w.braki.push(nr(o))
+          else w.bledy.push(`${nr(o)} (nie zapisano — spróbuj pojedynczo w tabeli)`)
+        } else {
+          const { error, mirrorError } = await ustawWartoscEtapu(o, etap, holdValue(powod))
+          if (error) w.bledy.push(`${nr(o)} (${error})`)
+          else {
+            w.zrobione.push(nr(o))
+            if (mirrorError) w.bledy.push(`${nr(o)}: powiązane niezsynchronizowane (${mirrorError})`)
+          }
         }
+      } catch (e) {
+        // 11.12 (U24): błąd jednego zlecenia nie zatrzymuje okna w „Zapisuję…” — trafia do podsumowania
+        w.bledy.push(`${nr(o)} (${e instanceof Error ? e.message : String(e)})`)
       }
       setTrwa({ n: i + 1, z: lista.length })
     }
@@ -139,7 +159,7 @@ export default function MasoweEtapyDialog({ tryb, zlecenia, mojeInicjaly, onStag
     setWynik(w)
     const co = tryb === 'odhacz' ? `Odhaczono ${nazwaEtapu?.header ?? etap}` : `Wstrzymano ${nazwaEtapu?.header ?? etap}`
     pushToast(`${co} w ${w.zrobione.length} zleceniach${w.braki.length || w.bledy.length ? ' — część pominięta, szczegóły w oknie' : ''}`, w.bledy.length ? 'error' : 'success')
-    onDone()
+    onDone(w.bledy.length === 0 && w.braki.length === 0)
   }
 
   const tytul = tryb === 'odhacz' ? 'Odhacz etap na zaznaczonych zleceniach' : 'Wstrzymaj etap na zaznaczonych zleceniach'
@@ -195,6 +215,15 @@ export default function MasoweEtapyDialog({ tryb, zlecenia, mojeInicjaly, onStag
                 <>
                   {nazwaEtapu?.title && <p className="masowe-info">{nazwaEtapu.title}</p>}
                   {tryb === 'odhacz' ? (
+                    <>
+                    {bladLudzi && (
+                      <div className="pasek-bledu" role="alert">
+                        <span>Nie udało się wczytać osób przypisanych do etapu ({bladLudzi}). Możesz wybrać siebie albo spróbować ponownie.</span>
+                        <button type="button" className="btn btn-sm btn-secondary" onClick={() => setPonowLudzi((n) => n + 1)}>
+                          Spróbuj ponownie
+                        </button>
+                      </div>
+                    )}
                     <div className="masowe-kto">
                       <span>Kto zrobił?</span>
                       {ludzie.map((l) => (
@@ -217,7 +246,9 @@ export default function MasoweEtapyDialog({ tryb, zlecenia, mojeInicjaly, onStag
                           Ja ({mojeInicjaly})
                         </button>
                       )}
+                      {!kto && <span className="masowe-uwaga">wybierz, kto zrobił</span>}
                     </div>
+                    </>
                   ) : (
                     <label className="masowe-powod">
                       Powód wstrzymania (zobaczy go hala; można zostawić puste)
@@ -226,6 +257,7 @@ export default function MasoweEtapyDialog({ tryb, zlecenia, mojeInicjaly, onStag
                   )}
                   <p className="masowe-info">
                     Zmieni się: <b>{plan.doZrobienia.length}</b>
+                    {plan.doZrobienia.length > 0 && ` — ${listaNumerow(plan.doZrobienia.map(nr))}`}
                     {plan.pominiete.length > 0 && ` · pominięte ${plan.pominiete.length} (etap już zrobiony, wstrzymany albo nie dotyczy: ${plan.pominiete.map(nr).join(', ')})`}
                   </p>
                 </>
@@ -240,6 +272,11 @@ export default function MasoweEtapyDialog({ tryb, zlecenia, mojeInicjaly, onStag
             </button>
           ) : (
             <>
+              {tryb === 'odhacz' && etap && !kto && plan.doZrobienia.length > 0 && (
+                <span className="masowe-uwaga" style={{ marginRight: 'auto' }}>
+                  Najpierw wybierz, kto zrobił
+                </span>
+              )}
               <button type="button" className="btn btn-secondary" disabled={!!trwa} onClick={onClose}>
                 Anuluj
               </button>
@@ -262,4 +299,9 @@ export default function MasoweEtapyDialog({ tryb, zlecenia, mojeInicjaly, onStag
     </div>,
     document.body,
   )
+}
+
+/** „101, 102, 103 … i 12 więcej” — lista numerów w oknie bez ściany tekstu. */
+function listaNumerow(nr: string[], max = 30): string {
+  return nr.length <= max ? nr.join(', ') : `${nr.slice(0, max).join(', ')} … i ${nr.length - max} więcej`
 }

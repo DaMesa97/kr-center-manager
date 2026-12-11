@@ -14,6 +14,7 @@ import {
 import { supabase } from './supabaseClient'
 import { can, isAdminRole, isCategoryScoped, isManagerRole } from './lib/permissions'
 import { isStageDone } from './lib/stageSpecial'
+import { dniRoboczeMiedzy, dodajDniRobocze } from './lib/kalendarzRoboczy'
 import type {
   BastionOrderFormData,
   Company,
@@ -1122,24 +1123,10 @@ export function productionDaySortValue(day: string | null | undefined): number |
   return PRODUCTION_DAY_WEEKDAY[day.toUpperCase().trim()] ?? null
 }
 
-/** Dni ROBOCZE (pn–pt) w przedziale (start, end] — bez sobót i niedziel.
- *  Świąt nie znamy (brak kalendarza) — przy progach terminów to margines
- *  na korzyść produkcji. */
+/** Dni ROBOCZE w przedziale (start, end] — bez sobót, niedziel, świąt ustawowych i przerw firmy
+ *  (11.12, U44: ten sam kalendarz co Plan na karcie — lib/kalendarzRoboczy). */
 export function workingDaysBetween(start: Date, end: Date): number {
-  const s = new Date(start.getFullYear(), start.getMonth(), start.getDate())
-  const e = new Date(end.getFullYear(), end.getMonth(), end.getDate())
-  // round, nie floor: między północami w dniu zmiany czasu jest 23 h (marzec) — floor gubił dzień do października
-  const days = Math.round((e.getTime() - s.getTime()) / 86_400_000)
-  if (days <= 0) return 0
-  const fullWeeks = Math.floor(days / 7)
-  let count = fullWeeks * 5
-  const rem = days % 7
-  const dow = s.getDay()
-  for (let i = 1; i <= rem; i++) {
-    const d = (dow + i) % 7
-    if (d !== 0 && d !== 6) count++
-  }
-  return count
+  return dniRoboczeMiedzy(start, end)
 }
 
 /** Ile DNI ROBOCZYCH czeka zamówienie (decyzja Tymka 2026-10-21: weekendy
@@ -1192,16 +1179,9 @@ export function matchLeadTimeRule(order: Order, rules: LeadTimeRule[]): LeadTime
   return null
 }
 
-/** Data po dodaniu n dni roboczych (pn–pt). */
+/** Data po dodaniu n dni roboczych (bez weekendów, świąt i przerw firmy — jak workingDaysBetween). */
 export function addWorkingDays(start: Date, n: number): Date {
-  const d = new Date(start.getFullYear(), start.getMonth(), start.getDate())
-  let left = n
-  while (left > 0) {
-    d.setDate(d.getDate() + 1)
-    const dow = d.getDay()
-    if (dow !== 0 && dow !== 6) left--
-  }
-  return d
+  return dodajDniRobocze(start, n)
 }
 
 /**

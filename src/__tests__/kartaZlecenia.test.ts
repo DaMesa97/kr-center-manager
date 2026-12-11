@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { kiedyEtap, krokiSprawy, specyfikacja, zdarzeniaEtapow } from '../lib/kartaZlecenia'
+import { kiedyEtap, krokiSprawy, specyfikacja, zdarzeniaEtapow, zdarzeniaZFunkcji } from '../lib/kartaZlecenia'
 import type { Order } from '../types'
 
 describe('karta zlecenia — kto i kiedy odhaczył etap', () => {
@@ -58,5 +58,19 @@ describe('karta zlecenia — specyfikacja', () => {
       { etykieta: 'Model', wartosc: 'Classic 80' },
       { etykieta: 'Szerokość', wartosc: '90' },
     ])
+  })
+})
+
+// 11.12 (U1/U69): historia etapów z funkcji bazy historia_etapow_zlecenia (dla ról bez audit_log)
+describe('karta zlecenia — historia z funkcji bazy', () => {
+  it('wiersze → zdarzenia od najstarszej, bez pustych zmian; „kiedy” działa jak z audit_log', () => {
+    const z = zdarzeniaZFunkcji([
+      { kiedy: '2026-12-10T12:00:00+00:00', kto: 'AB', etap: 'stage2_1', bylo: '', jest: 'AB 10.12' },
+      { kiedy: '2026-12-10T08:00:00+00:00', kto: 'CD', etap: 'stage1', bylo: null, jest: 'CD' },
+      { kiedy: '2026-12-10T09:00:00+00:00', kto: 'CD', etap: 'stage1', bylo: 'CD', jest: ' CD ' },
+    ])
+    expect(z.map((x) => x.klucz)).toEqual(['stage1', 'stage2_1'])
+    expect(z[0]).toMatchObject({ kto: 'CD', bylo: '', jest: 'CD' })
+    expect(kiedyEtap(z, 'stage2_1', 'AB 10.12')?.at).toBe('2026-12-10T12:00:00+00:00')
   })
 })
