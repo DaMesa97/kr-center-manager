@@ -162,7 +162,7 @@ export default function PrintLabelModal({ order, onClose, pushToast }: Props) {
           <button type="button" className="btn btn-primary" disabled={printing || loading || templates.length === 0} onClick={() => void handlePrint()}>
             <Printer size={16} /> {printing ? 'Drukuję…' : 'Drukuj'}
           </button>
-          <button type="button" className="btn btn-sm btn-primary" onClick={onClose}>Anuluj</button>
+          <button type="button" className="btn btn-sm btn-secondary" onClick={onClose}>Anuluj</button>
         </div>
       </div>
     </div>,

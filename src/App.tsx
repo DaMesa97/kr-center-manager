@@ -3509,6 +3509,7 @@ function App() {
           onProblemClear={isManager ? (o) => problemKierownika(o, 'clear') : undefined}
           zakladkaStartowa={kartaStart ?? undefined}
           moznaKontrahentow={visibleTabs.includes('Kontrahenci')}
+          duza={isProductionWorker}
         />
       )}
       <OrderHistoryModal

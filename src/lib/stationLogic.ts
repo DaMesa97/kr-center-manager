@@ -260,6 +260,9 @@ export function buildTasks(orders: Order[], workerStages: WorkerStage[]): MyTask
   return sortTasks(tasks)
 }
 
+/** Jak długo po oznaczeniu etapu widać „Cofnij” — komputer i telefon (U99) */
+export const UNDO_MS = 5 * 60_000
+
 /**
  * Pozycja zadania w planie dnia (Plan produkcji) albo null. Reklamacje i aluminium nie są planowane
  * (reklamacja ma własną numerację id — nie wolno jej mylić ze zleceniem).
@@ -271,15 +274,15 @@ export function pozycjaWPlanie(t: MyTask, plan: PlanStanowiska | null | undefine
 
 /**
  * Wspólne sortowanie zadań (zamówienia + reklamacje), desktop i telefon.
- * Bez planu na dziś: gotowe → pilne → data (jak dotąd).
+ * Bez planu na dziś: gotowe → pilne → termin → data zamówienia.
  * Z planem (11.12, Plan produkcji): najpierw zadania z planu w jego kolejności (zaległe z wcześniejszych
  * dni na górze), potem spoza planu: gotowe → wg terminu. PILNE nie zmienia wtedy kolejności — pilne
  * kierownik stawia wyżej w planie.
- * @param terminOf termin zlecenia (RRRR-MM-DD) do kolejności spoza planu; brak = data zamówienia
+ * @param terminOf termin zlecenia (RRRR-MM-DD); brak = data zamówienia
  */
 export function sortTasks(tasks: MyTask[], plan?: PlanStanowiska | null, terminOf?: (o: Order) => string | null): MyTask[] {
+  const termin = (t: MyTask) => (terminOf ? terminOf(t.order) : null) ?? String(t.order.order_date ?? '')
   if (plan) {
-    const termin = (t: MyTask) => (terminOf ? terminOf(t.order) : null) ?? String(t.order.order_date ?? '')
     tasks.sort((a, b) => {
       const pa = pozycjaWPlanie(a, plan)
       const pb = pozycjaWPlanie(b, plan)
@@ -299,9 +302,10 @@ export function sortTasks(tasks: MyTask[], plan?: PlanStanowiska | null, terminO
     const aUrgent = a.isComplaint ? (a.order as unknown as Complaint).is_rush === true : isRushOrderSequence(a.order.sequence)
     const bUrgent = b.isComplaint ? (b.order as unknown as Complaint).is_rush === true : isRushOrderSequence(b.order.sequence)
     if (aUrgent !== bUrgent) return aUrgent ? -1 : 1
-    const aDate = a.order.order_date ?? ''
-    const bDate = b.order.order_date ?? ''
-    return aDate.localeCompare(bDate)
+    const ta = termin(a)
+    const tb = termin(b)
+    if (ta !== tb) return ta.localeCompare(tb)
+    return String(a.order.order_date ?? '').localeCompare(String(b.order.order_date ?? ''))
   })
   return tasks
 }

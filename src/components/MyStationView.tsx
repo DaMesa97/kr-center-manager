@@ -13,6 +13,7 @@ import {
   missingPrereqs,
   pozycjaWPlanie,
   sortTasks,
+  UNDO_MS,
   workersForTask,
   zadaniePilne,
   type MyTask,
@@ -123,6 +124,8 @@ export default function MyStationView({
     }
   }
   const [expandedKey, setExpandedKey] = useState<string | null>(null)
+  // karta NASTĘPNE: klucz zadania z rozwiniętymi wszystkimi polami („więcej”)
+  const [nastepneWiecej, setNastepneWiecej] = useState<string | null>(null)
   // Ostatnio oznaczone zadanie — pasek „Cofnij” przez UNDO_MS (pomyłka w hali)
   const [lastDone, setLastDone] = useState<{ task: MyTask; initials?: string } | null>(null)
   const [undoing, setUndoing] = useState(false)
@@ -273,8 +276,8 @@ export default function MyStationView({
     if (plan) return widoczneZadania.find((t) => t.readyToWork) ?? null
     const visible = activeFilter === 'all' ? groups : groups.filter((g) => g.key === activeFilter)
     const ready = visible.flatMap((g) => g.tasks.filter((t) => t.readyToWork))
-    return sortTasks(ready)[0] ?? null
-  }, [groups, activeFilter, plan, widoczneZadania])
+    return sortTasks(ready, null, terminOf)[0] ?? null
+  }, [groups, activeFilter, plan, widoczneZadania, terminOf])
 
   const nextKeys = useMemo(() => {
     const out = new Set<string>()
@@ -419,6 +422,8 @@ export default function MyStationView({
             <div>
               <strong>{task.stageHeader}</strong> — {task.stageTitle}
             </div>
+            {/* 3.21: przyciski w drugim wierszu, min. 44 px, odstęp 8 px */}
+            <div className="my-station-etap-akcje">
             {task.readyToWork ? (
               <button
                 type="button"
@@ -462,38 +467,47 @@ export default function MyStationView({
               </span>
             )}
             {isManager && !task.isComplaint && !task.alu && (
-              <>
-                {' '}
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  title="Zgłoś zniszczony komponent (drugi gatunek) — zdejmie z magazynu sztuki wzięte na poprawkę"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setDamageTask(task)
-                  }}
-                >
-                  ⚠️
-                </button>
-              </>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                title="Zgłoś zniszczony komponent (drugi gatunek) — zdejmie z magazynu sztuki wzięte na poprawkę"
+                aria-label="Zgłoś zniszczony komponent"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setDamageTask(task)
+                }}
+              >
+                ⚠️
+              </button>
             )}
             {onPrintOrder && !task.isComplaint && !task.alu && (
-              <>
-                {' '}
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  title="Drukuj etykietę / deklarację DoP tego zlecenia"
-                  aria-label={`Drukuj etykietę zlecenia ${task.order.order_number}`}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onPrintOrder(task.order)
-                  }}
-                >
-                  🖨️ Etykieta
-                </button>
-              </>
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                title="Drukuj etykietę / deklarację DoP tego zlecenia"
+                aria-label={`Drukuj etykietę / DoP zlecenia ${task.order.order_number}`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onPrintOrder(task.order)
+                }}
+              >
+                🖨️ Etykieta / DoP
+              </button>
             )}
+            {onProblemToggle && !task.alu && !getOrderProblem(task.order) && (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost my-station-problem-btn"
+                title="Zgłoś problem ze zleceniem (brak materiału, uszkodzony element, niejasny rysunek) — kierownik zobaczy pomarańczowy wiersz z powodem"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setProblemTask(task)
+                }}
+              >
+                ⚠ Problem
+              </button>
+            )}
+            </div>
             {onProblemToggle && !task.alu && (() => {
               // #87 (Mariusz): hala sama oznacza problem (brak materiału, uszkodzony
               // element) — kierownik zobaczy pomarańczowy wiersz z powodem w tabeli.
@@ -523,22 +537,7 @@ export default function MyStationView({
                     </button>
                   )}
                 </div>
-              ) : (
-                <>
-                  {' '}
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-ghost my-station-problem-btn"
-                    title="Zgłoś problem ze zleceniem (brak materiału, uszkodzony element, niejasny rysunek) — kierownik zobaczy pomarańczowy wiersz z powodem"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setProblemTask(task)
-                    }}
-                  >
-                    ⚠ Problem
-                  </button>
-                </>
-              )
+              ) : null
             })()}
           </>
         ),
@@ -671,6 +670,13 @@ export default function MyStationView({
         const t = nastepne
         const p = t.alu ? null : getOrderProblem(t.order)
         const notes = String(t.order.notes ?? '').trim()
+        // U32/U95: najważniejsze pola etapu od razu na karcie (reklamacja: co poprawić — na górze)
+        const pola = (t.alu
+          ? aluDetailFields(t.alu.position, t.order, t.stageKey)
+          : [...(t.isComplaint ? complaintFixFields(t.order) : []), ...fieldsForStage(t.order, t.category, t.actualStageKey)]
+        ).filter((f) => f.label !== 'Uwagi')
+        const wiecej = nastepneWiecej === taskKey(t)
+        const polaWidoczne = wiecej ? pola : pola.slice(0, NASTEPNE_POLA)
         return (
           <article className="station-next-card" aria-label="Następne zadanie">
             <div className="station-next-card__top">
@@ -695,13 +701,32 @@ export default function MyStationView({
                 <b>Uwagi:</b> {notes}
               </div>
             )}
+            {pola.length > 0 && (
+              <div className="my-station-details station-next-card__pola">
+                {polaWidoczne.map((f) => (
+                  <div key={f.label} className="my-station-detail-item">
+                    <span className="my-station-detail-label">{f.label}</span>
+                    <span className="my-station-detail-value">{f.value}</span>
+                  </div>
+                ))}
+                {pola.length > NASTEPNE_POLA && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost station-next-card__wiecej"
+                    onClick={() => setNastepneWiecej(wiecej ? null : taskKey(t))}
+                  >
+                    {wiecej ? 'mniej' : `więcej (${pola.length - NASTEPNE_POLA})`}
+                  </button>
+                )}
+              </div>
+            )}
             <div className="station-next-card__akcje">
               <button type="button" className="station-big-btn station-big-btn--done" onClick={() => setConfirmTask(t)}>
                 {oznaczLabel(t)}
               </button>
               {onPrintOrder && !t.isComplaint && !t.alu && (
                 <button type="button" className="station-big-btn" onClick={() => onPrintOrder(t.order)}>
-                  🖨️ Drukuj etykietę
+                  🖨️ Etykieta / DoP
                 </button>
               )}
               {onProblemToggle && !t.alu && !p && (
@@ -950,7 +975,8 @@ export default function MyStationView({
   )
 }
 
-const UNDO_MS = 5 * 60_000
+/** karta NASTĘPNE: tyle pól widać bez „więcej” */
+const NASTEPNE_POLA = 6
 
 /** Tekst zielonego przycisku — mówi, KTÓRY etap oznacza (#89) */
 const oznaczLabel = (task: MyTask): string =>

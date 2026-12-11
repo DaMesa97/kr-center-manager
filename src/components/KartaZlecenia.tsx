@@ -3,6 +3,7 @@
 // wiersz podmienia kartę). Tylko odczyt — edycja, komentarze, druk i pełna
 // historia otwierają dotychczasowe okna.
 import { useEffect, useMemo, useState } from 'react'
+import { X } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import type { LeadTimeRule, Order, OrderCategory } from '../types'
 import { CATEGORY_LABELS } from '../constants'
@@ -65,6 +66,8 @@ type Props = {
   zakladkaStartowa?: ZakladkaKarty
   /** 11.12 (Paczka 4, U3): rola ma Kontrahentów (admin) — inna rada, gdy firma nie ma dnia trasy */
   moznaKontrahentow?: boolean
+  /** U33/U96: pracownik hali — większe przyciski, zakładki i tekst; druk etykiety pierwszy */
+  duza?: boolean
 }
 
 const STATUS_REZERWACJI: Record<string, string> = {
@@ -91,6 +94,7 @@ export default function KartaZlecenia({
   onProblemClear,
   zakladkaStartowa,
   moznaKontrahentow = false,
+  duza = false,
 }: Props) {
   const [problemZapis, setProblemZapis] = useState(false)
   const [zakladka, setZakladka] = useState<Zakladka>(zakladkaStartowa ?? 'przeglad')
@@ -325,8 +329,15 @@ export default function KartaZlecenia({
     )
   }
 
+  // 3.20: jeden napis przycisku druku (stanowisko, NASTĘPNE, karta)
+  const przyciskDruku = onPrint ? (
+    <button type="button" className={`btn btn-sm ${duza ? 'btn-primary' : 'btn-secondary'}`} onClick={() => onPrint(order)}>
+      Etykieta / DoP
+    </button>
+  ) : null
+
   return (
-    <aside className="karta-zl" style={{ top: gora }} role="complementary" aria-label={`Karta zlecenia ${order.order_number}`}>
+    <aside className={duza ? 'karta-zl karta-zl--duza' : 'karta-zl'} style={{ top: gora }} role="complementary" aria-label={`Karta zlecenia ${order.order_number}`}>
       <div className="karta-zl-gora">
         <div className="karta-zl-tytul">
           <div className="karta-zl-tytul-tekst">
@@ -339,29 +350,26 @@ export default function KartaZlecenia({
             </div>
             {podtytul && <span className="karta-zl-podtytul">{podtytul}</span>}
           </div>
-          <button type="button" className="karta-zl-zamknij" aria-label="Zamknij kartę (Esc)" title="Zamknij (Esc)" onClick={onClose}>
-            ✕
+          <button type="button" className="btn btn-icon btn-ghost karta-zl-zamknij" aria-label="Zamknij" title="Zamknij (Esc)" onClick={onClose}>
+            <X size={18} />
           </button>
         </div>
         <div className="karta-zl-akcje">
-          <button type="button" className="btn-primary" onClick={() => onOpenForm(order)}>
+          {duza && przyciskDruku}
+          <button type="button" className={`btn btn-sm ${duza ? 'btn-secondary' : 'btn-primary'}`} onClick={() => onOpenForm(order)}>
             {canEdit ? 'Edytuj' : 'Pełne dane zlecenia'}
           </button>
-          <button type="button" className="btn-secondary" onClick={() => onComments(order)}>
+          <button type="button" className="btn btn-sm btn-secondary" onClick={() => onComments(order)}>
             Komentarze{commentsCount > 0 ? ` (${commentsCount})` : ''}
           </button>
-          {onPrint && (
-            <button type="button" className="btn-secondary" onClick={() => onPrint(order)}>
-              Drukuj etykietę
-            </button>
-          )}
+          {!duza && przyciskDruku}
           {canSeeAudit && (
-            <button type="button" className="btn-secondary" onClick={() => onHistory(order)}>
+            <button type="button" className="btn btn-sm btn-secondary" onClick={() => onHistory(order)}>
               Historia zmian
             </button>
           )}
           {onShowOnList && (
-            <button type="button" className="btn-secondary" title="Przechodzi do zakładki kategorii i wyszukuje to zlecenie na liście" onClick={() => onShowOnList(order)}>
+            <button type="button" className="btn btn-sm btn-secondary" title="Przechodzi do zakładki kategorii i wyszukuje to zlecenie na liście" onClick={() => onShowOnList(order)}>
               Pokaż na liście
             </button>
           )}

@@ -402,6 +402,18 @@ html, body, #root {
   white-space: nowrap;
 }
 .mstation-card-stage { font-size: 0.8rem; color: #64748b; }
+/* U77: zgłoszony problem na karcie i w potwierdzeniu */
+.mstation-problem-badge {
+  align-self: flex-start;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #9a3412;
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  border-radius: 4px;
+  padding: 0.1rem 0.35rem;
+}
+.mstation-problem-badge--confirm { display: block; margin-top: 0.5rem; font-size: 0.85rem; }
 /* Aluminium: zadanie = pozycja zlecenia + etap, odklikiwane per sztuka */
 .mstation-card-alu { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
 .mstation-card-alu-pos {

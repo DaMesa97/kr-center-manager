@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { X, Layers, Database, ShieldCheck, Zap, RefreshCw, CheckCircle, AlertTriangle } from 'lucide-react'
+import { X, Layers, Database, ShieldCheck, Zap, RefreshCw, CheckCircle, AlertTriangle, Search } from 'lucide-react'
 import packageJson from '../../package.json'
 import NotificationBell from './NotificationBell'
 import ChangePasswordModal from './ChangePasswordModal'
@@ -330,7 +330,7 @@ export default function AppHeader({
   return (
     <>
       <header className="app-toolbar">
-        <h2 className="app-toolbar-title">{sectionTitle[activeTab] ?? activeTab}</h2>
+        <h2 className="app-toolbar-title" title={sectionTitle[activeTab] ?? activeTab}>{sectionTitle[activeTab] ?? activeTab}</h2>
         {onOpenSearch && (
           <button
             type="button"
@@ -338,7 +338,7 @@ export default function AppHeader({
             onClick={onOpenSearch}
             title="Szukaj zlecenia we wszystkich kategoriach i w archiwum (Ctrl+K)"
           >
-            <span aria-hidden="true">🔍</span>
+            <Search size={15} aria-hidden="true" />
             <span className="app-toolbar-szukaj-tekst">Szukaj zlecenia: numer, firma, nr klienta…</span>
             <kbd>Ctrl+K</kbd>
           </button>

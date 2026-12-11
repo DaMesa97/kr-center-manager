@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { PROBLEM_POWODY } from '../lib/orderProblem'
+import { X } from 'lucide-react'
+import { PROBLEM_POWODY, problemZeSzczegolami } from '../lib/orderProblem'
 
 type Props = {
   /** „zlecenie 231/11 · E3” — w nagłówku okna */
@@ -10,15 +11,18 @@ type Props = {
 }
 
 /**
- * Zgłoszenie problemu z hali (audyt UX etap 4, #5): duże przyciski z najczęstszymi
- * powodami zamiast pisania; „Inne…” otwiera pole tekstowe.
+ * Zgłoszenie problemu z hali (audyt UX etap 4, #5): duże przyciski z najczęstszymi powodami.
+ * U31/U94: po wyborze kafla drugi krok — powód, opcjonalne „Szczegóły” (dopisane do powodu)
+ * i „Wyślij do kierownika” / „Wróć”. „Inne…” = ten sam krok z polem obowiązkowym.
  */
 export default function ProblemDialog({ title, onPick, onCancel }: Props) {
-  const [inne, setInne] = useState<string | null>(null)
+  // null = krok 1 (kafle); '' = „Inne…” (powód wpisywany); tekst = wybrany kafel
+  const [powod, setPowod] = useState<string | null>(null)
+  const [szczegoly, setSzczegoly] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
-    if (inne !== null) inputRef.current?.focus()
-  }, [inne])
+    if (powod !== null) inputRef.current?.focus()
+  }, [powod])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onCancel()
@@ -27,23 +31,30 @@ export default function ProblemDialog({ title, onPick, onCancel }: Props) {
     return () => window.removeEventListener('keydown', onKey)
   }, [onCancel])
 
+  const inne = powod === ''
+  const gotowe = inne ? szczegoly.trim() : powod
+  const wroc = () => {
+    setPowod(null)
+    setSzczegoly('')
+  }
+
   return createPortal(
     <div className="modal-overlay" onClick={onCancel}>
       <div className="problem-dialog" role="dialog" aria-modal="true" aria-label={`Zgłoś problem — ${title}`} onClick={(e) => e.stopPropagation()}>
         <div className="problem-dialog__head">
           <b>Zgłoś problem · {title}</b>
           <button type="button" className="btn btn-icon btn-ghost" aria-label="Zamknij" onClick={onCancel}>
-            ✕
+            <X size={18} />
           </button>
         </div>
-        {inne === null ? (
+        {powod === null ? (
           <div className="problem-dialog__grid">
             {PROBLEM_POWODY.map((p) => (
-              <button key={p} type="button" className="problem-dialog__tile" onClick={() => onPick(p)}>
+              <button key={p} type="button" className="problem-dialog__tile" onClick={() => setPowod(p)}>
                 {p}
               </button>
             ))}
-            <button type="button" className="problem-dialog__tile problem-dialog__tile--inne" onClick={() => setInne('')}>
+            <button type="button" className="problem-dialog__tile problem-dialog__tile--inne" onClick={() => setPowod('')}>
               Inne…
             </button>
           </div>
@@ -52,30 +63,31 @@ export default function ProblemDialog({ title, onPick, onCancel }: Props) {
             className="problem-dialog__inne"
             onSubmit={(e) => {
               e.preventDefault()
-              if (inne.trim()) onPick(inne.trim())
+              if (!gotowe) return
+              onPick(inne ? szczegoly.trim() : problemZeSzczegolami(powod, szczegoly))
             }}
           >
-            <label htmlFor="problem-inne">Co jest nie tak?</label>
+            {!inne && <div className="problem-dialog__powod">{powod}</div>}
+            <label htmlFor="problem-szczegoly">{inne ? 'Co jest nie tak?' : 'Szczegóły (opcjonalnie)'}</label>
             <input
-              id="problem-inne"
+              id="problem-szczegoly"
               ref={inputRef}
               className="search-input"
-              value={inne}
+              value={szczegoly}
               maxLength={200}
-              placeholder="np. pęknięty profil, zły wymiar na rysunku"
-              onChange={(e) => setInne(e.target.value)}
+              placeholder={inne ? 'np. pęknięty profil, zły wymiar na rysunku' : 'np. szyba 4 mm hartowana, lewe skrzydło'}
+              onChange={(e) => setSzczegoly(e.target.value)}
             />
             <div className="problem-dialog__actions">
-              <button type="button" className="btn btn-secondary" onClick={() => setInne(null)}>
+              <button type="button" className="btn btn-secondary" onClick={wroc}>
                 Wróć
               </button>
-              <button type="submit" className="btn btn-primary" disabled={!inne.trim()}>
-                Zgłoś problem
+              <button type="submit" className="btn btn-primary" disabled={!gotowe}>
+                Wyślij do kierownika
               </button>
             </div>
           </form>
         )}
-        <p className="problem-dialog__note">Kierownik dostanie powiadomienie. Gdy je przyjmie, zobaczysz to przy zleceniu.</p>
       </div>
     </div>,
     document.body,

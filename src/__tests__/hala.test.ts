@@ -8,6 +8,7 @@ import {
   isProblemMaterialowy,
   mozeZdjacProblem,
   problemHistoriaTekst,
+  problemZeSzczegolami,
   problemStatusText,
   problemWiersz,
 } from '../lib/orderProblem'
@@ -126,6 +127,11 @@ describe('Paczka 3 — pętla problemu', () => {
     expect(isProblemMaterialowy('Brak szyby')).toBe(true)
     expect(isProblemMaterialowy(' brak okuć ')).toBe(true)
     expect(isProblemMaterialowy('Niejasny rysunek')).toBe(false)
+    // U31/U94: szczegóły po „ — ” nie zmieniają odbiorców
+    expect(problemZeSzczegolami('Brak szyby', ' 4 mm hartowana ')).toBe('Brak szyby — 4 mm hartowana')
+    expect(problemZeSzczegolami('Brak okuć', '  ')).toBe('Brak okuć')
+    expect(isProblemMaterialowy('Brak szyby — 4 mm hartowana')).toBe(true)
+    expect(isProblemMaterialowy('Niejasny rysunek — brak wymiaru')).toBe(false)
     expect(problemWiersz('231/11', { reason: 'Brak szyby', seenAt: '', seenBy: '' })).toBe('231/11 · Brak szyby · czeka')
     expect(problemWiersz('231/11', { reason: 'Brak szyby', seenAt: 'x', seenBy: 'KP' })).toBe('231/11 · Brak szyby · przyjął KP')
   })

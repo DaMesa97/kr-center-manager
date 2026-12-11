@@ -869,6 +869,11 @@ html, body, #root {
   font-weight: 600;
   color: var(--color-text);
   white-space: nowrap;
+  /* U55: długi tytuł nie wypycha pola szukania */
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .app-toolbar-right {
@@ -1268,6 +1273,19 @@ html, body, #root {
 .recipe-editor-modal > .order-modal-header,
 .recipe-editor-modal > .order-form-actions {
   flex-shrink: 0;
+}
+
+/* U64: okno przewija się w całości — nagłówek i przyciski zostają widoczne */
+.recipe-editor-modal > .order-modal-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--color-surface-container);
+}
+.recipe-editor-modal > .order-form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
 }
 
 
@@ -3854,6 +3872,8 @@ html.hl-off-priority:not(.hl-off-notes) .orders-table tbody tr.orders-table-row-
 .doc-korekta-tabela th, .doc-korekta-tabela td { padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; }
 .doc-korekta-tabela th:nth-child(n+2), .doc-korekta-tabela td:nth-child(n+2) { text-align: right; }
 .doc-korekta-tabela input { width: 96px; text-align: right; }
+/* U63: .search-input ma min-width 280 px i flex 1 — w tabeli korekty rozpychało kolumny */
+.doc-korekta-tabela input.search-input { min-width: 0; flex: none; width: 96px; }
 .doc-korekta-zmiana { color: #9a3412; font-weight: 600; }
 .doc-korekta-powod { display: flex; flex-direction: column; gap: 4px; font-size: 0.88rem; font-weight: 600; }
 .doc-korekta-powod input { font-weight: 400; }
@@ -8059,9 +8079,13 @@ html.hl-off-priority:not(.hl-off-notes) .orders-table tbody tr.orders-table-row-
 /* #21 — masowy druk etykiet */
 .order-select-check { margin-right: 6px; cursor: pointer; vertical-align: middle; }
 .label-batch-bar {
+  /* U57: na dole, na środku — nie zasłania paska narzędzi ani karty */
   position: fixed;
-  top: 14px;
-  right: 18px;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  flex-wrap: wrap;
   z-index: 60;
   display: flex;
   align-items: center;
@@ -8073,6 +8097,8 @@ html.hl-off-priority:not(.hl-off-notes) .orders-table tbody tr.orders-table-row-
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
 }
 .label-batch-bar-count { font-weight: 600; font-size: 0.9rem; }
+.label-batch-bar .btn-ghost { color: #fff; border-color: rgba(255, 255, 255, 0.35); }
+.label-batch-bar .btn-ghost:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
 
 /* #21 — lista zamówień w oknie druku wsadowego */
 .batch-label-list { max-height: 260px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
@@ -8770,6 +8796,14 @@ html.hl-off-priority:not(.hl-off-notes) .orders-table tbody tr.orders-table-row-
 }
 .my-station-waiting-text { display: inline-block; margin-top: 0.3rem; color: #854d0e; font-size: 0.9rem; font-weight: 600; }
 .my-station-done-btn { min-height: 40px; margin-top: 0.3rem; }
+/* 3.21: przyciski komórki ETAP w drugim wierszu — min. 44 px, odstęp 8 px */
+.my-station-etap-akcje { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.my-station-etap-akcje .btn { min-height: 44px; margin-top: 0; }
+.my-station-etap-akcje .my-station-waiting-text { min-height: 44px; display: inline-flex; align-items: center; }
+/* U32/U95: pola etapu na karcie NASTĘPNE */
+.station-next-card__pola { padding: 10px 12px; background: var(--surface-2, #f8fafc); border-radius: 10px; }
+.station-next-card__pola .my-station-detail-value { font-size: 1rem; }
+.station-next-card__wiecej { align-self: end; justify-self: start; }
 
 /* zoom w nagłówku */
 .app-zoom-group { display: inline-flex; gap: 2px; }
@@ -10855,7 +10889,9 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
 .crm-nowa-akcje-prawo { display: flex; gap: 8px; }
 
 /* ── Karta zlecenia w panelu bocznym (audyt UX etap 2a) ─────────────── */
-.karta-zl { position: fixed; top: 0; right: 0; bottom: 0; width: min(620px, 100vw); z-index: 900; background: #fff; border-left: 1px solid #e3e6eb; box-shadow: -12px 0 32px rgba(17, 24, 39, 0.10); display: flex; flex-direction: column; color: #111827; animation: karta-zl-wjazd 0.16s ease-out; }
+/* U54/U6: szerokość karty zależna od ekranu */
+:root { --karta-zl-szer: min(100vw, clamp(440px, 40vw, 620px)); }
+.karta-zl { position: fixed; top: 0; right: 0; bottom: 0; width: var(--karta-zl-szer); z-index: 900; background: #fff; border-left: 1px solid #e3e6eb; box-shadow: -12px 0 32px rgba(17, 24, 39, 0.10); display: flex; flex-direction: column; color: #111827; animation: karta-zl-wjazd 0.16s ease-out; }
 @keyframes karta-zl-wjazd { from { transform: translateX(24px); opacity: 0.4; } to { transform: none; opacity: 1; } }
 .karta-zl .muted { color: #6b7280; }
 .karta-zl-gora { padding: 16px 20px 12px; border-bottom: 1px solid #e3e6eb; display: flex; flex-direction: column; gap: 10px; }
@@ -10868,10 +10904,9 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
 .karta-zl-chip--anul { background: #e5e7eb; color: #374151; }
 .karta-zl-chip--problem { background: #ffedd5; color: #9a3412; }
 .karta-zl-podtytul { font-size: 14px; color: #374151; }
-.karta-zl-zamknij { width: 36px; height: 36px; flex-shrink: 0; border-radius: 8px; border: 1px solid #e3e6eb; background: #fff; font-size: 16px; cursor: pointer; }
-.karta-zl-zamknij:hover { background: #f3f4f6; }
+.karta-zl-zamknij { flex-shrink: 0; }
 .karta-zl-akcje { display: flex; flex-wrap: wrap; gap: 8px; }
-.karta-zl-akcje button { height: 34px; padding: 0 14px; font-size: 13px; border-radius: 8px; }
+.karta-zl-akcje .btn { height: 34px; padding: 0 14px; }
 .karta-zl-kroki { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .karta-zl-krok { display: flex; flex-direction: column; gap: 2px; padding: 7px 10px; border-radius: 10px; background: #f3f4f6; color: #374151; font-size: 12px; }
 .karta-zl-krok span { font-size: 11px; }
@@ -10880,7 +10915,7 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
 .karta-zl-zakladki { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 0 20px; border-bottom: 1px solid #e3e6eb; }
 .karta-zl-zakladki button { height: 40px; border: 0; background: none; padding: 0; font: inherit; font-size: 14px; color: #374151; cursor: pointer; }
 .karta-zl-zakladki button.is-active { color: #1e3a8a; font-weight: 600; box-shadow: inset 0 -2px 0 #1e3a8a; }
-.karta-zl-tresc { flex: 1; overflow-y: auto; padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 14px; }
+.karta-zl-tresc { flex: 1; overflow-y: auto; padding: 16px 20px 72px; display: flex; flex-direction: column; gap: 14px; }
 .karta-zl-problem { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: #7c2d12; }
 .karta-zl-problem b { font-size: 14px; color: #9a3412; }
 .karta-zl-kafle { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
@@ -10918,13 +10953,21 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
 .karta-zl-link:hover { color: #111827; }
 .karta-zl-link:disabled { color: #9ca3af; cursor: default; text-decoration: none; }
 .karta-zl-sekcja-naglowek { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-right: min(620px, 100vw); }
-@media (max-width: 1100px) { body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-right: 0; } }
-.app-toolbar-szukaj { display: inline-flex; align-items: center; gap: 8px; height: 32px; min-width: 0; flex: 0 1 380px; margin: 0 12px; padding: 0 10px; border: 1px solid #d1d5db; border-radius: 8px; background: #f9fafb; color: #6b7280; font: inherit; font-size: 13px; cursor: text; text-align: left; }
+/* lista robi miejsce dopiero od 1600 px; węższy ekran — karta nachodzi na listę */
+@media (min-width: 1600px) { body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-right: var(--karta-zl-szer); } }
+/* U66: przycisk zgłoszeń nie zasłania karty */
+@media (min-width: 700px) { body.karta-zl-otwarta .feedback-fab { right: calc(var(--karta-zl-szer) + 18px); } }
+/* U33/U96: karta dla pracownika hali — większe przyciski, zakładki i tekst */
+.karta-zl--duza .karta-zl-akcje .btn { height: 48px; padding: 0 18px; font-size: 16px; }
+.karta-zl--duza .karta-zl-zamknij { width: 48px; height: 48px; }
+.karta-zl--duza .karta-zl-zakladki button { height: 48px; font-size: 16px; }
+.karta-zl--duza .karta-zl-etap,
+.karta-zl--duza .karta-zl-spec > div { font-size: 15px; }
+.app-toolbar-szukaj { display: inline-flex; align-items: center; gap: 8px; height: 32px; flex: 1 1 320px; min-width: 220px; max-width: 420px; margin: 0 12px; padding: 0 10px; border: 1px solid #d1d5db; border-radius: 8px; background: #f9fafb; color: #6b7280; font: inherit; font-size: 13px; cursor: text; text-align: left; }
 .app-toolbar-szukaj:hover { border-color: #9ca3af; background: #fff; }
 .app-toolbar-szukaj-tekst { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-toolbar-szukaj kbd { font: inherit; font-size: 11px; padding: 1px 6px; border: 1px solid #d1d5db; border-radius: 4px; background: #fff; color: #4b5563; }
-@media (max-width: 900px) { .app-toolbar-szukaj-tekst, .app-toolbar-szukaj kbd { display: none; } .app-toolbar-szukaj { flex: 0 0 auto; } }
+@media (max-width: 900px) { .app-toolbar-szukaj-tekst, .app-toolbar-szukaj kbd { display: none; } .app-toolbar-szukaj { flex: 0 0 auto; min-width: 0; } }
 .orders-review-row--focus td { background: #fef9c3 !important; box-shadow: inset 0 2px 0 #facc15, inset 0 -2px 0 #facc15; }
 
 /* Audyt UX, etap 3 (11.12): stopka menu — pomoc, zgłoszenia, ekran startowy */
@@ -10996,6 +11039,7 @@ body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-r
 .problem-dialog__tile--inne { color: #374151; font-weight: 500; }
 .problem-dialog__inne { padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; font-size: 16px; }
 .problem-dialog__inne input { height: 48px; font-size: 17px; }
+.problem-dialog__powod { font-size: 20px; font-weight: 700; color: #9a3412; background: #fff7ed; border: 2px solid #fdba74; border-radius: 12px; padding: 12px 16px; }
 .problem-dialog__actions { display: flex; justify-content: flex-end; gap: 8px; }
 .problem-dialog__note { margin: 0; padding: 0 20px 16px; font-size: 14px; color: #4b5563; }
 .karta-zl-problem-akcje { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
@@ -11033,7 +11077,7 @@ body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-r
 .hala-wiersz-opis { flex: 1 1 360px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 14px; }
 .hala-nr { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; font-size: 14px; color: #1e3a8a; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .hala-wiersz-tekst { color: #374151; }
-.hala-stan-tekst { font-size: 13px; color: #4b5563; }
+.hala-stan-tekst { font-size: 13px; color: #4b5563; display: inline-flex; align-items: center; gap: 4px; }
 .hala-stan-tekst--stop { color: #9a3412; font-weight: 600; }
 .hala-stan-tekst--problem { color: #9a3412; font-weight: 600; }
 .hala-wiersz-akcje { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -11043,7 +11087,7 @@ body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-r
 .hala-btn-stop:hover:not(:disabled) { background: #ffedd5; }
 .hala-obsada { display: flex; flex-direction: column; gap: 10px; }
 .hala-obsada-gora { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 13px; color: #4b5563; }
-.hala-obsada-gora .search-input { width: 220px; }
+.hala-obsada-gora .search-input { min-width: 0; flex: none; width: 220px; }
 .hala-ostrzezenie { color: #b45309; font-weight: 600; }
 .hala-obsada-tabela { background: #fff; border: 1px solid var(--color-border); border-radius: 12px; overflow-x: auto; }
 .hala-obsada-tabela table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -11053,7 +11097,9 @@ body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-r
 .hala-obsada-tabela input[type='checkbox'] { width: 18px; height: 18px; cursor: pointer; }
 
 /* ── Audyt UX etap 5 (11.12): szybkie filtry i zapisane widoki nad listą zleceń ── */
-.szybkie-pasek { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 8px; }
+/* U65: filtry i widoki w jednym wierszu (zawijają się), tabela pod nimi bez podwójnego przewijania */
+.szybkie-pasek { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: 2px 0 8px; }
+.szybkie-pasek ~ .orders-table-wrapper, .szybkie-pasek ~ * .orders-table-wrapper { max-height: calc(100vh - 250px); }
 .szybkie-filtry, .szybkie-widoki { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .szybkie-etykieta { font-size: 12px; color: #4b5563; margin-right: 2px; }
 .szybki-filtr { height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid #d1d5db; background: #fff; font: inherit; font-size: 12px; color: #1f2937; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
@@ -11159,3 +11205,13 @@ body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-r
 .ldesk-kpi.plan-kpi .ldesk-kpi__value { color: #1e1b4b; }
 .ldesk-kpis.ldesk-kpis--5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 @media (max-width: 1100px) { .ldesk-kpis.ldesk-kpis--5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ── Paczka 5 (12.12): „Przyjmij dostawę” (U62/3.29) ── */
+.dostawa-start { display: flex; flex-direction: column; gap: 10px; padding-top: 1rem; }
+.dostawa-start__pytanie { margin: 0; }
+.dostawa-start__szukaj { width: 100%; }
+.dostawa-start__tabela { width: 100%; }
+.dostawa-start__tabela td { vertical-align: top; }
+.dostawa-start__status { font-size: 11px; color: var(--color-text-muted); }
+.dostawa-start__pozycje { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.po-dostawa--late { color: var(--color-danger); font-weight: 600; }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { X } from 'lucide-react'
 import type { AuditLogRow } from '../types'
 import { supabase } from '../supabaseClient'
 import { AUDIT_PAGE_SIZE, type AuditQueryFilters } from '../hooks/useAudit'
@@ -30,7 +31,40 @@ const AUDITED_TABLES = [
   'warehouse_movements',
   'warehouse_recipes',
   'warehouse_stock',
+  'worker_stages',
+  'purchase_orders',
 ]
+
+// 3.24: polskie nazwy tabel i operacji (w bazie i w filtrze zostają nazwy techniczne)
+const NAZWY_TABEL: Record<string, string> = {
+  orders: 'Zlecenia',
+  config_options: 'Opcje konfiguracji',
+  config_exclusions: 'Wykluczenia konfiguracji',
+  profiles: 'Użytkownicy',
+  stock_reservations: 'Rezerwacje',
+  warehouse_components: 'Komponenty',
+  warehouse_movements: 'Ruchy magazynowe',
+  warehouse_recipes: 'Receptury',
+  warehouse_recipe_components: 'Składniki receptur',
+  warehouse_recipe_criteria: 'Warunki receptur',
+  warehouse_stock: 'Stany magazynowe',
+  warehouse_assignment: 'Przypisania magazynów',
+  worker_stages: 'Etapy pracowników',
+  purchase_orders: 'Zamówienia u dostawców (ZD)',
+  order_lead_time_rules: 'Reguły terminów',
+  label_templates: 'Szablony etykiet',
+  bastion_rules: 'Reguły Bastion',
+  dimension_map: 'Mapa wymiarów',
+  complaints: 'Reklamacje',
+}
+const nazwaTabeli = (t: string | null | undefined): string => (t ? NAZWY_TABEL[t] ?? t : '—')
+
+const NAZWY_OPERACJI: Record<string, string> = {
+  INSERT: 'Dodanie',
+  UPDATE: 'Zmiana',
+  DELETE: 'Usunięcie',
+}
+const nazwaOperacji = (op: string): string => NAZWY_OPERACJI[op] ?? op
 
 const SEARCH_DEBOUNCE_MS = 300
 
@@ -102,12 +136,12 @@ function AuditDetailsModal({ row, userLabel, onClose }: DetailsModalProps) {
       <div className="audit-details-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="audit-details-header">
           <h2>Szczegóły audytu</h2>
-          <button type="button" className="btn btn-icon btn-ghost" onClick={onClose}>
-            X
+          <button type="button" className="btn btn-icon btn-ghost" aria-label="Zamknij" onClick={onClose}>
+            <X size={18} />
           </button>
         </div>
         <p className="audit-details-meta">
-          <strong>{row.table_name}</strong> • {row.operation} • {formatDateTime(row.created_at)} •{' '}
+          <strong title={row.table_name}>{nazwaTabeli(row.table_name)}</strong> • {nazwaOperacji(row.operation)} • {formatDateTime(row.created_at)} •{' '}
           {userLabel}
         </p>
 
@@ -204,7 +238,7 @@ export default function AuditLogView({ rows, loading, onRefresh, onFilterChange 
   const tableOptions = useMemo(
     () =>
       Array.from(new Set([...AUDITED_TABLES, ...rows.map((r) => r.table_name).filter(Boolean)])).sort((a, b) =>
-        a.localeCompare(b),
+        nazwaTabeli(a).localeCompare(nazwaTabeli(b), 'pl'),
       ),
     [rows],
   )
@@ -221,13 +255,18 @@ export default function AuditLogView({ rows, loading, onRefresh, onFilterChange 
         sortValue: (r) => label(r),
         render: (r) => <span title={r.user_email || r.user_id || undefined}>{label(r)}</span>,
       },
-      { key: 'table_name', label: 'TABELA', sortValue: (r) => r.table_name, render: (r) => r.table_name },
+      {
+        key: 'table_name',
+        label: 'TABELA',
+        sortValue: (r) => nazwaTabeli(r.table_name),
+        render: (r) => <span title={r.table_name}>{nazwaTabeli(r.table_name)}</span>,
+      },
       {
         key: 'operation',
         label: 'OPERACJA',
         stackUnder: 'table_name',
         sortValue: (r) => r.operation,
-        render: (r) => <span className={`audit-op-badge audit-op-badge--${r.operation.toLowerCase()}`}>{r.operation}</span>,
+        render: (r) => <span className={`audit-op-badge audit-op-badge--${r.operation.toLowerCase()}`}>{nazwaOperacji(r.operation)}</span>,
       },
       {
         key: 'record_id',
@@ -284,7 +323,7 @@ export default function AuditLogView({ rows, loading, onRefresh, onFilterChange 
           <option value="">Wszystkie tabele</option>
           {tableOptions.map((table) => (
             <option key={table} value={table}>
-              {table}
+              {nazwaTabeli(table)}
             </option>
           ))}
         </select>
@@ -295,9 +334,9 @@ export default function AuditLogView({ rows, loading, onRefresh, onFilterChange 
           onChange={(e) => updateFilters({ operation: e.target.value || undefined })}
         >
           <option value="">Wszystkie operacje</option>
-          <option value="INSERT">INSERT</option>
-          <option value="UPDATE">UPDATE</option>
-          <option value="DELETE">DELETE</option>
+          <option value="INSERT">{nazwaOperacji('INSERT')}</option>
+          <option value="UPDATE">{nazwaOperacji('UPDATE')}</option>
+          <option value="DELETE">{nazwaOperacji('DELETE')}</option>
         </select>
 
         <select className="day-filter" value={filters.userId ?? ''} onChange={(e) => updateFilters({ userId: e.target.value || undefined })}>

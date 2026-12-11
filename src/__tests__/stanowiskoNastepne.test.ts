@@ -51,7 +51,7 @@ describe('Moje stanowisko — karta NASTĘPNE (audyt UX etap 4)', () => {
     expect(html).toContain('station-next-card')
     expect(html).toContain('231/11')
     expect(html).toContain('✓ Oznacz E3 jako zrobione')
-    expect(html).toContain('Drukuj etykietę')
+    expect(html).toContain('Etykieta / DoP')
     expect(html).toContain('Zgłoś problem')
     expect(html).toContain('klamka czarna')
   })
@@ -60,6 +60,16 @@ describe('Moje stanowisko — karta NASTĘPNE (audyt UX etap 4)', () => {
     const html = render([zl(231, { problem: { reason: 'Brak szyby', at: '', by: 'JK' } })])
     expect(html).toContain('Zgłoszono: Brak szyby — JK · czeka na kierownika')
     expect(html).not.toContain('⚠ Zgłoś problem')
+  })
+
+  it('pola etapu na karcie: najważniejsze od razu, reszta pod „więcej”', () => {
+    const html = render([
+      zl(231, {}),
+    ].map((o) => ({ ...o, wing_color: 'Antracyt', direction: 'Lewe', width: 90, height: 200, glazing: 'Satyna', hardware: 'Hoppe', handle: 'Pochwyt 80' }) as unknown as Order))
+    expect(html).toContain('station-next-card__pola')
+    expect(html).toContain('Kolor skrzydła')
+    expect(html).toContain('Antracyt')
+    expect(html).toContain('więcej (')
   })
 
   it('bez gotowych zadań nie ma karty', () => {

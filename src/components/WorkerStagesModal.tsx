@@ -223,7 +223,7 @@ export default function WorkerStagesModal({ open, worker, onClose, onSaved, onEr
         </div>
 
         <div className="worker-stages-modal__footer">
-          <button type="button" className="btn btn-sm btn-primary" onClick={onClose} disabled={saving}>
+          <button type="button" className="btn btn-sm btn-secondary" onClick={onClose} disabled={saving}>
             Anuluj
           </button>
           <button type="button" className="btn btn-primary" onClick={() => void onSave()} disabled={saving || loading || !!loadError}>

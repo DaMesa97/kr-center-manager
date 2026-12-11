@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { X } from 'lucide-react'
 import { supabase } from '../../supabaseClient'
 import { appAlert, appConfirm } from '../../lib/appDialogs'
 import { isInventoryLockError } from '../../lib/inventory'
@@ -160,8 +161,8 @@ export default function PurchaseOrderReceiveModal({
       <div className="order-modal" onClick={(e) => e.stopPropagation()} style={{ width: 'min(1180px, 96vw)' }}>
         <div className="order-modal-header">
           <h2>Przyjmij dostawę: {purchaseOrder.zd_number}</h2>
-          <button type="button" className="btn btn-icon btn-ghost" onClick={() => void requestClose()}>
-            X
+          <button type="button" className="btn btn-icon btn-ghost" aria-label="Zamknij" onClick={() => void requestClose()}>
+            <X size={18} />
           </button>
         </div>
 

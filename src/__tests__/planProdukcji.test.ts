@@ -154,12 +154,19 @@ describe('stanowisko: kolejność z planu (wspólna logika desktop / telefon)', 
     ({ readyToWork: true, category: 'STA', stageKey: 'e4', actualStageKey: 'e4', stageHeader: 'E4', order: { ...sta(id), ...order }, ...over }) as unknown as MyTask
   const plan = planStanowiska([wpis(10, '2026-12-14', 1), wpis(20, '2026-12-14', 2)], '2026-12-14', () => false)!
 
-  it('bez planu: gotowe → pilne → data (jak dotąd)', () => {
+  it('bez planu: gotowe → pilne → termin/data', () => {
     const zwykle = t(1, {}, { order_date: '2026-11-01' })
     const pilne = t(2, {}, { order_date: '2026-12-01', sequence: 'X' })
     const czeka = t(3, { readyToWork: false }, { sequence: 'X' })
     expect(sortTasks([czeka, zwykle, pilne])).toEqual([pilne, zwykle, czeka])
     expect(zadaniePilne(pilne, null)).toBe(true)
+  })
+  it('bez planu: w tej samej pilności wg terminu, nie daty zamówienia', () => {
+    const starszeZam = t(1, {}, { order_date: '2026-11-01' })
+    const wczesniejszyTermin = t(2, {}, { order_date: '2026-12-01' })
+    const termin = (o: Order) => (o.id === 2 ? '2026-12-15' : '2026-12-20')
+    expect(sortTasks([starszeZam, wczesniejszyTermin], null, termin)).toEqual([wczesniejszyTermin, starszeZam])
+    expect(sortTasks([wczesniejszyTermin, starszeZam])).toEqual([starszeZam, wczesniejszyTermin])
   })
   it('z planem: najpierw plan (także niegotowe), PILNE bez znaczenia, reszta wg terminu', () => {
     const p2 = t(20)

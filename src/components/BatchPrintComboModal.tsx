@@ -455,7 +455,7 @@ export default function BatchPrintComboModal({ orders, onClose, onDone, initialM
               Przerwij drukowanie
             </button>
           ) : (
-            <button type="button" className="btn btn-sm btn-primary" onClick={onClose}>Anuluj</button>
+            <button type="button" className="btn btn-sm btn-secondary" onClick={onClose}>Anuluj</button>
           )}
         </div>
       </div>

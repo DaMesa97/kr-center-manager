@@ -25,6 +25,15 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone',
     body: (
       <>
+        <h4>Wersja 1.1.52: hala i wygląd</h4>
+        <ul>
+          <li>Moje stanowisko i telefon: zadania spoza planu idą wg terminu, nie daty zamówienia.</li>
+          <li>Karta NASTĘPNE: najważniejsze dane etapu, reszta pod „więcej”. Zgłoś problem: można dopisać szczegóły przed wysłaniem.</li>
+          <li>Telefon: zgłoszony problem widać na karcie zadania; „Cofnij” przez 5 minut, jak na komputerze.</li>
+          <li>Większe przyciski na stanowisku i na karcie zlecenia dla hali. Druk: „Etykieta / DoP”.</li>
+          <li>„Przyjmij dostawę”: lista pozycji ZD, spóźnione na czerwono; bez otwartych ZD od razu PZ.</li>
+          <li>Kierownik magazynu zaznacza „gotowe do fakturowania”. Karta zlecenia dopasowana do ekranu, pasek zaznaczonych na dole, polskie nazwy w Audycie.</li>
+        </ul>
         <h4>Wersja 1.1.51: Plan produkcji</h4>
         <ul>
           <li>Nowe: Produkcja → Plan produkcji. Kierownik układa tydzień pn–pt — każdy dzień to zlecenia gotowe tego dnia. Podpowiedź z tras, „Zatwierdź tydzień”.</li>

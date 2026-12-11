@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, Check, ChevronDown, Hourglass, Pause, X } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import type { Order, ToastVariant, WorkerStage } from '../types'
 import { fetchStationOrders } from '../lib/stationFetch'
@@ -419,7 +420,7 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
                       </button>
                       {c.order_number && <span className="hala-wiersz-tekst">zlecenie {c.order_number}</span>}
                       <span className="hala-stan-tekst hala-stan-tekst--problem">
-                        ⚠ {p.reason}
+                        <AlertTriangle size={14} aria-hidden="true" /> {p.reason}
                         {p.by ? ` — ${p.by}` : ''} · {problemStatusText(p)}
                       </span>
                     </div>
@@ -517,12 +518,12 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
                           {[t.order.company, String(t.order.client_order_number ?? '').trim() ? `nr klienta: ${String(t.order.client_order_number).trim()}` : '', t.order.model, t.order.quantity ? `${t.order.quantity} szt.` : ''].filter((x) => String(x ?? '').trim()).join(' · ')}
                         </span>
                         {t.holdReason != null && (
-                          <span className="hala-stan-tekst hala-stan-tekst--stop">⏸ Wstrzymane{t.holdReason ? `: ${t.holdReason}` : ''}</span>
+                          <span className="hala-stan-tekst hala-stan-tekst--stop"><Pause size={14} aria-hidden="true" /> Wstrzymane{t.holdReason ? `: ${t.holdReason}` : ''}</span>
                         )}
-                        {czekaNa.length > 0 && <span className="hala-stan-tekst">⏳ Czeka na {czekaNa.join(' i ')}</span>}
+                        {czekaNa.length > 0 && <span className="hala-stan-tekst"><Hourglass size={14} aria-hidden="true" /> Czeka na {czekaNa.join(' i ')}</span>}
                         {p && (
                           <span className="hala-stan-tekst hala-stan-tekst--problem">
-                            ⚠ {p.reason}
+                            <AlertTriangle size={14} aria-hidden="true" /> {p.reason}
                             {p.by ? ` — ${p.by}` : ''} · {problemStatusText(p)}
                           </span>
                         )}
@@ -542,13 +543,13 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
                                   Ja ({mojeInicjaly})
                                 </button>
                               )}
-                              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setOtwarte(null)}>
-                                ✕
+                              <button type="button" className="btn btn-sm btn-ghost" aria-label="Zamknij" onClick={() => setOtwarte(null)}>
+                                <X size={16} />
                               </button>
                             </span>
                           ) : (
                             <button type="button" className="btn btn-sm btn-primary" disabled={zajety} onClick={() => setOtwarte(k)}>
-                              ✓ Zrobione za… ▾
+                              <Check size={16} aria-hidden="true" /> Zrobione za… <ChevronDown size={14} aria-hidden="true" />
                             </button>
                           ))}
                         {t.holdReason != null ? (

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { X } from 'lucide-react'
 import type { PurchaseOrder, PurchaseOrderItem, Supplier, Warehouse, WarehouseComponent } from '../../types'
 import { PURCHASE_ORDER_STATUS_LABELS } from '../../constants'
 import { useBladPobrania } from '../../lib/bledyPobrania'
@@ -84,11 +85,16 @@ export default function DeliveryStartModal({
         const items = purchaseOrderItems.filter(
           (it) => it.purchase_order_id === po.id && (it.status_per_item === 'pending' || it.status_per_item === 'partial'),
         )
-        const names = items.map((it) => {
+        const pozycje = items.map((it) => {
           const c = componentById.get(it.component_id)
-          return `${c?.code ?? ''} ${c?.name ?? ''}`
+          return {
+            id: it.id,
+            nazwa: [c?.code, c?.name].filter(Boolean).join(' ') || `komponent #${it.component_id}`,
+            zostalo: Math.max(0, Number(it.quantity_ordered ?? 0) - Number(it.quantity_received ?? 0)),
+            jm: c?.unit ?? '',
+          }
         })
-        return { po, left: items.length, hay: `${po.zd_number} ${supplierById.get(po.supplier_id)?.name ?? ''} ${names.join(' ')}`.toLowerCase() }
+        return { po, pozycje, hay: `${po.zd_number} ${supplierById.get(po.supplier_id)?.name ?? ''} ${pozycje.map((p) => p.nazwa).join(' ')}`.toLowerCase() }
       })
       .filter((r) => !q || r.hay.includes(q))
     // ZD na wybrany magazyn najpierw, potem najwcześniejsza planowana dostawa
@@ -100,55 +106,63 @@ export default function DeliveryStartModal({
     })
   }, [purchaseOrders, purchaseOrderItems, search, supplierById, componentById, warehouseId])
 
+  // 3.29: brak otwartych ZD (po udanym wczytaniu) — od razu zwykłe PZ, bez kroku wyboru
+  const ileOtwartych = useMemo(
+    () => purchaseOrders.filter((po) => po.status === 'sent' || po.status === 'partial').length,
+    [purchaseOrders],
+  )
+  useEffect(() => {
+    if (open && wczytanie === 'ok' && ileOtwartych === 0) onWithoutZd(warehouseId)
+  }, [open, wczytanie, ileOtwartych, onWithoutZd, warehouseId])
+
   if (!open) return null
+  const dzis = dzisIso()
 
   return createPortal(
     <div className="modal-overlay" role="dialog" aria-modal="true" onClick={onClose}>
       <div className="order-modal" onClick={(e) => e.stopPropagation()} style={{ width: 'min(860px, 96vw)' }}>
         <div className="order-modal-header">
           <h2>Przyjmij dostawę</h2>
-          <button type="button" className="btn btn-icon btn-ghost" onClick={onClose}>
-            X
+          <button type="button" className="btn btn-icon btn-ghost" aria-label="Zamknij" onClick={onClose}>
+            <X size={18} />
           </button>
         </div>
 
-        <p style={{ margin: '4px 0 10px' }}>
-          <strong>Czy ta dostawa jest do zamówienia u dostawcy (ZD)?</strong> Jeśli tak — wybierz ZD poniżej. Przyjęcie przez
-          ZD zamyka pozycje „w drodze”; zwykłe PZ na taką dostawę liczyłoby towar podwójnie.
-        </p>
+        <div className="modal-body dostawa-start">
+          <p className="dostawa-start__pytanie">
+            <strong>Czy ta dostawa jest do zamówienia u dostawcy (ZD)?</strong>
+          </p>
 
-        <input
-          type="search"
-          className="search-input"
-          style={{ width: '100%', marginBottom: 8 }}
-          placeholder="Szukaj: nr ZD, dostawca, komponent…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          autoFocus
-        />
+          <input
+            type="search"
+            className="search-input dostawa-start__szukaj"
+            placeholder="Szukaj: nr ZD, dostawca, komponent…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            autoFocus
+          />
 
-        {wczytanie === 'blad' && (
-          <div className="pasek-bledu" role="alert">
-            <span>
-              <b>Nie udało się wczytać ZD — to nie znaczy, że ich nie ma.</b> {blad?.komunikat}
-            </span>
-            {blad?.ponow && (
-              <button type="button" className="btn btn-sm btn-secondary" onClick={blad.ponow}>
-                Spróbuj ponownie
-              </button>
-            )}
-          </div>
-        )}
+          {wczytanie === 'blad' && (
+            <div className="pasek-bledu" role="alert">
+              <span>
+                <b>Nie udało się wczytać ZD — to nie znaczy, że ich nie ma.</b> {blad?.komunikat}
+              </span>
+              {blad?.ponow && (
+                <button type="button" className="btn btn-sm btn-secondary" onClick={blad.ponow}>
+                  Spróbuj ponownie
+                </button>
+              )}
+            </div>
+          )}
 
-        <div style={{ maxHeight: '50vh', overflowY: 'auto' }}>
           {(loading || wczytanie === 'czeka') && openZd.length === 0 ? (
-            <p style={{ opacity: 0.7 }}>Ładowanie zamówień u dostawców…</p>
+            <p className="muted">Ładowanie zamówień u dostawców…</p>
           ) : wczytanie === 'blad' && openZd.length === 0 ? null : openZd.length === 0 ? (
-            <p style={{ opacity: 0.8 }}>
+            <p className="muted">
               {search.trim() ? 'Żadne otwarte ZD nie pasuje do szukania.' : 'Brak otwartych ZD (wysłanych albo częściowo przyjętych).'}
             </p>
           ) : (
-            <table className="data-table" style={{ width: '100%' }}>
+            <table className="data-table dostawa-start__tabela">
               <thead>
                 <tr>
                   <th>ZD</th>
@@ -160,23 +174,43 @@ export default function DeliveryStartModal({
                 </tr>
               </thead>
               <tbody>
-                {openZd.map(({ po, left }) => (
-                  <tr key={po.id}>
-                    <td>
-                      <strong>{po.zd_number}</strong>
-                      <div style={{ fontSize: 11, opacity: 0.7 }}>{PURCHASE_ORDER_STATUS_LABELS[po.status]}</div>
-                    </td>
-                    <td>{supplierById.get(po.supplier_id)?.name ?? '—'}</td>
-                    <td>{warehouses.find((w) => w.id === po.warehouse_id)?.code ?? '—'}</td>
-                    <td>{po.expected_delivery_date ?? '—'}</td>
-                    <td>{left} poz.</td>
-                    <td>
-                      <button type="button" className="btn btn-sm btn-success" onClick={() => onReceiveZd(po)}>
-                        Przyjmij z tego ZD
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {openZd.map(({ po, pozycje }) => {
+                  const spozniona = !!po.expected_delivery_date && po.expected_delivery_date < dzis
+                  return (
+                    <tr key={po.id}>
+                      <td>
+                        <strong>{po.zd_number}</strong>
+                        <div className="dostawa-start__status">{PURCHASE_ORDER_STATUS_LABELS[po.status]}</div>
+                      </td>
+                      <td>{supplierById.get(po.supplier_id)?.name ?? '—'}</td>
+                      <td>{warehouses.find((w) => w.id === po.warehouse_id)?.code ?? '—'}</td>
+                      <td>
+                        {spozniona ? (
+                          <span className="po-dostawa--late" title="Termin dostawy minął">
+                            {po.expected_delivery_date}
+                          </span>
+                        ) : (
+                          po.expected_delivery_date ?? '—'
+                        )}
+                      </td>
+                      <td>
+                        <ul className="dostawa-start__pozycje">
+                          {pozycje.slice(0, POZYCJI_NA_ZD).map((p) => (
+                            <li key={p.id}>
+                              {p.nazwa} <b>{p.zostalo}{p.jm ? ` ${p.jm}` : ''}</b>
+                            </li>
+                          ))}
+                          {pozycje.length > POZYCJI_NA_ZD && <li className="muted">+{pozycje.length - POZYCJI_NA_ZD} poz.</li>}
+                        </ul>
+                      </td>
+                      <td>
+                        <button type="button" className="btn btn-sm btn-primary" onClick={() => onReceiveZd(po)}>
+                          Przyjmij z tego ZD
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           )}
@@ -192,14 +226,14 @@ export default function DeliveryStartModal({
           )}
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-secondary"
             disabled={bezZdZablokowane}
             title={bezZdZablokowane ? 'Najpierw musi się wczytać lista ZD — dostawa do ZD przyjęta zwykłym PZ liczy towar podwójnie' : undefined}
             onClick={() => onWithoutZd(warehouseId)}
           >
             Bez ZD — zwykłe przyjęcie (PZ)
           </button>
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
             Wróć
           </button>
         </div>
@@ -207,4 +241,12 @@ export default function DeliveryStartModal({
     </div>,
     document.body,
   )
+}
+
+/** tyle pozycji ZD widać w wierszu; reszta jako „+N poz.” */
+const POZYCJI_NA_ZD = 4
+
+const dzisIso = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }

@@ -29,8 +29,17 @@ export const PROBLEM_POWODY = ['Brak szyby', 'Brak okuć', 'Brak materiału', 'U
  * i magazynierów. Ta sama lista w bazie: _station_problem_material (migracja 20261211190000).
  */
 export const PROBLEM_POWODY_MATERIAL = ['Brak szyby', 'Brak okuć', 'Brak materiału'] as const
-export const isProblemMaterialowy = (reason: string): boolean =>
-  (PROBLEM_POWODY_MATERIAL as readonly string[]).some((p) => p.toLowerCase() === reason.trim().toLowerCase())
+/** U31/U94: szczegóły dopisane do powodu: „Brak szyby — 4 mm hartowana”. Baza dzieli po tym samym znaku. */
+export const PROBLEM_SZCZEGOLY_SEP = ' — '
+export const isProblemMaterialowy = (reason: string): boolean => {
+  const powod = reason.split(PROBLEM_SZCZEGOLY_SEP)[0].trim().toLowerCase()
+  return (PROBLEM_POWODY_MATERIAL as readonly string[]).some((p) => p.toLowerCase() === powod)
+}
+
+export const problemZeSzczegolami = (powod: string, szczegoly: string): string => {
+  const s = szczegoly.trim()
+  return s ? `${powod.trim()}${PROBLEM_SZCZEGOLY_SEP}${s}` : powod.trim()
+}
 
 export const getOrderProblem = (order: Pick<Order, 'extra_fields'>): OrderProblem | null => {
   const ef = order.extra_fields

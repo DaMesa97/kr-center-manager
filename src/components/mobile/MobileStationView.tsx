@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, Check, RefreshCw, Zap } from 'lucide-react'
 import { supabase } from '../../supabaseClient'
 import { humanizeAndLog } from '../../lib/friendlyError'
 import { mirrorStageKey } from '../../lib/stageMirror'
-import { parseProductionStages } from '../../utils'
+import { getOrderDeadline, parseProductionStages } from '../../utils'
 import {
   buildComplaintTasks,
   buildTasks,
@@ -14,6 +14,7 @@ import {
   pozycjaWPlanie,
   sortTasks,
   stationEventNeedsRefetch,
+  UNDO_MS,
   workersForTask,
   zadaniePilne,
   type MyTask,
@@ -39,9 +40,10 @@ import { ALU_CATEGORY } from '../../constants'
 import { czyLimitCzasu, komunikatWyjatku, zLimitemCzasu } from '../../lib/zLimitemCzasu'
 import { releaseErrorText, releaseFailureMessage } from '../../lib/stockReleaseFailure'
 import { reportStockReleaseFailure } from '../../lib/stockReleaseFailureRpc'
-import type { AluPosition, AluPositionStages, Complaint, Order, WorkerStage } from '../../types'
+import type { AluPosition, AluPositionStages, Complaint, LeadTimeRule, Order, WorkerStage } from '../../types'
 import { CAT_COLORS } from './mobileKategorie'
 import { isExtraCancelled } from '../../lib/orderCancelled'
+import { getOrderProblem, orderProblemText, problemStatusText } from '../../lib/orderProblem'
 
 type ShortageRow = {
   r_component_name: string
@@ -72,6 +74,7 @@ export default function MobileStationView({ userId }: Props) {
   const [aluPositions, setAluPositions] = useState<Record<number, AluPosition[]>>({})
   const [complaints, setComplaints] = useState<Complaint[]>([])
   const [loading, setLoading] = useState(true)
+  const [leadTimeRules, setLeadTimeRules] = useState<LeadTimeRule[] | null>(null)
   const [expandedKey, setExpandedKey] = useState<string | null>(null)
   const [confirmTask, setConfirmTask] = useState<MyTask | null>(null)
   const [askPin, pinDialog] = useMobilePinAsk()
@@ -103,12 +106,12 @@ export default function MobileStationView({ userId }: Props) {
   useEffect(() => {
     ordersRef.current = orders
   }, [orders])
-  // „Cofnij” po pomyłce — pasek przez 60 s po oznaczeniu
+  // „Cofnij” po pomyłce — pasek przez UNDO_MS po oznaczeniu (jak na komputerze)
   const [lastDone, setLastDone] = useState<{ task: MyTask; initials: string } | null>(null)
   const [undoing, setUndoing] = useState(false)
   useEffect(() => {
     if (!lastDone) return
-    const t = setTimeout(() => setLastDone(null), 60_000)
+    const t = setTimeout(() => setLastDone(null), UNDO_MS)
     return () => clearTimeout(t)
   }, [lastDone])
 
@@ -124,12 +127,14 @@ export default function MobileStationView({ userId }: Props) {
   const load = useCallback(async () => {
     if (!userId) return
     setLoading(true)
-    const [stagesRes, profileRes, complaintsRes, allWsRes, profilesRes] = await Promise.all([
+    const [stagesRes, profileRes, complaintsRes, allWsRes, profilesRes, rulesRes] = await Promise.all([
       supabase.from('worker_stages').select('*').eq('worker_id', userId),
       supabase.from('profiles').select('initials').eq('id', userId).single(),
       supabase.from('complaints').select('*').is('release_date', null),
       supabase.from('worker_stages').select('*'),
       supabase.from('profiles').select('id, initials, full_name'),
+      // reguły terminów — kolejność zadań wg terminu (jak na komputerze); błąd = kolejność wg daty zamówienia
+      supabase.from('order_lead_time_rules').select('*').order('priority', { ascending: false }).order('id', { ascending: true }),
     ])
     // Tylko kategorie z etapami pracownika (+ partnerzy zleceń łączonych) —
     // wcześniej telefon ciągnął WSZYSTKIE otwarte zlecenia (~5,8 tys.)
@@ -166,6 +171,7 @@ export default function MobileStationView({ userId }: Props) {
       setMyInitials(String((profileRes.data as { initials?: string } | null)?.initials ?? '').trim())
     }
     setWorkerStages((stagesRes.data ?? []) as WorkerStage[])
+    if (!rulesRes.error) setLeadTimeRules((rulesRes.data ?? []) as LeadTimeRule[])
     if (!allWsRes.error) setAllWorkerStages((allWsRes.data ?? []) as WorkerStage[])
     if (!profilesRes.error) {
       setStationProfiles(
@@ -273,13 +279,25 @@ export default function MobileStationView({ userId }: Props) {
       return o ? zlecenieGotowe(o) : true
     })
   }, [orders, planDane.wpisy, planDane.zlecenia, dzisPlanu])
+  const terminOf = useMemo(() => {
+    if (!leadTimeRules) return undefined
+    const cache = new Map<number, string | null>()
+    return (o: Order) => {
+      const id = o.id ?? -1
+      if (!cache.has(id)) {
+        const d = getOrderDeadline(o, leadTimeRules).overdueFrom
+        cache.set(id, d ? isoDnia(d) : null)
+      }
+      return cache.get(id) ?? null
+    }
+  }, [leadTimeRules])
   const tasks = useMemo(
     () => [
-      ...sortTasks([...buildTasks(orders, workerStages), ...buildComplaintTasks(complaints, workerStages)], plan),
+      ...sortTasks([...buildTasks(orders, workerStages), ...buildComplaintTasks(complaints, workerStages)], plan, terminOf),
       // aluminium osobno: własna kolejność (termin → zlecenie → pozycja → etap)
       ...buildAluTasks(orders, aluPositions, workerStages),
     ],
-    [orders, complaints, workerStages, aluPositions, plan],
+    [orders, complaints, workerStages, aluPositions, plan, terminOf],
   )
   const readyCount = tasks.filter((t) => t.readyToWork).length
 
@@ -712,6 +730,7 @@ export default function MobileStationView({ userId }: Props) {
             const expanded = expandedKey === key
             const urgent = zadaniePilne(task, plan)
             const pozPlanu = pozycjaWPlanie(task, plan)
+            const problem = task.alu ? null : getOrderProblem(task.order)
             const details = !expanded
               ? []
               : task.alu
@@ -739,6 +758,11 @@ export default function MobileStationView({ userId }: Props) {
                         </span>
                       )}
                     </span>
+                    {problem && (
+                      <span className="mstation-problem-badge" title={orderProblemText(problem)}>
+                        ⚠ {problem.reason} · {problemStatusText(problem)}
+                      </span>
+                    )}
                     {task.alu && (
                       <span className="mstation-card-alu">
                         <span className="mstation-card-alu-pos">{aluPosLabel(task)}</span>
@@ -793,6 +817,7 @@ export default function MobileStationView({ userId }: Props) {
 
       {confirmTask && (() => {
         const workers = workersForTask(confirmTask, allWorkerStages, stationProfiles)
+        const problem = confirmTask.alu ? null : getOrderProblem(confirmTask.order)
         return (
           <div className="mstation-confirm-overlay" onClick={() => !saving && setConfirmTask(null)}>
             <div className="mstation-confirm" onClick={(e) => e.stopPropagation()}>
@@ -819,6 +844,11 @@ export default function MobileStationView({ userId }: Props) {
                       <b>{f.label}:</b> {f.value}
                     </div>
                   ))}
+                {problem && (
+                  <div className="mstation-problem-badge mstation-problem-badge--confirm" title={orderProblemText(problem)}>
+                    ⚠ Problem: {problem.reason} · {problemStatusText(problem)}
+                  </div>
+                )}
               </div>
               {workers.length > 0 && (
                 <>

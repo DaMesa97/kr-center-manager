@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { X } from 'lucide-react'
 import { supabase } from '../../supabaseClient'
 import Spinner from '../Spinner'
 import DataTable, { type DataTableColumn } from '../DataTable'
@@ -345,7 +346,7 @@ export default function DocumentDetailsModal({
         <div className="order-modal-header">
           <h2>{wpisane ? `Korekta ${movementType} ${referenceDoc ?? ''}` : title}</h2>
           <button type="button" className="btn btn-icon btn-ghost" onClick={() => void zamknij()} disabled={zapis} aria-label="Zamknij">
-            X
+            <X size={18} />
           </button>
         </div>
 
@@ -463,7 +464,7 @@ export default function DocumentDetailsModal({
         <div className="order-form-actions">
           {wpisane ? (
             <>
-              <button type="button" className="btn btn-sm" disabled={zapis} onClick={() => { setWpisane(null); setPowod('') }}>
+              <button type="button" className="btn btn-sm btn-secondary" disabled={zapis} onClick={() => { setWpisane(null); setPowod('') }}>
                 Wróć bez zmian
               </button>
               <button type="button" className="btn btn-sm btn-primary" disabled={zapis} onClick={() => void zapiszKorekte()}>
@@ -473,14 +474,14 @@ export default function DocumentDetailsModal({
           ) : (
             <>
               {fetchError && (
-                <button type="button" className="btn btn-sm" onClick={() => setOdswiez((n) => n + 1)}>
+                <button type="button" className="btn btn-sm btn-secondary" onClick={() => setOdswiez((n) => n + 1)}>
                   Spróbuj ponownie
                 </button>
               )}
               {moznaKorygowac && !loading && (
                 <button
                   type="button"
-                  className="btn btn-sm"
+                  className="btn btn-sm btn-secondary"
                   title="Popraw ilość, gdy przyjęto / przesunięto mniej niż na dokumencie — tylko w dół, z powodem"
                   onClick={() => { setWpisane({}); setPowod('') }}
                 >

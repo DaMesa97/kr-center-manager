@@ -63,7 +63,7 @@ export default function SzybkieFiltryPasek({
         )}
       </div>
       <div className="szybkie-widoki" role="group" aria-label="Zapisane widoki">
-        <span className="szybkie-etykieta">Moje widoki:</span>
+        {widoki.length > 0 && <span className="szybkie-etykieta">Moje widoki:</span>}
         {widoki.map((w) => (
           <span key={w.id} className={`szybki-widok ${w.id === aktywnyWidokId ? 'szybki-widok--on' : ''}`}>
             <button type="button" className="szybki-widok-nazwa" onClick={() => onZastosuj(w)} title="Ustaw filtry z tego widoku">
