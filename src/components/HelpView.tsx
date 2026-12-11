@@ -22,9 +22,18 @@ const SECTIONS: Section[] = [
   {
     id: 'co-nowego',
     title: '✨ Co nowego',
-    keywords: 'nowości zmiany changelog wersja beta stare zlecenia ukryto stare pokaż hala karta zlecenia kliknięcie plan produkcji kategoria zatwierdź tydzień kierownik działu podgląd plan dnia titan disting plus gotowe już odhaczony reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone zmień dzień produkcji hurtem kolumny biuro produkcja dane z na żywo wspólny okres audyt historia zmian kto zmienił szczegóły otwórz zlecenie statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
+    keywords: 'nowości zmiany changelog wersja beta para disting plus titan dzień wolny święto przerwa zaległe strzałki kolejność wstrzymana reklamacja stare zlecenia ukryto stare pokaż hala karta zlecenia kliknięcie plan produkcji kategoria zatwierdź tydzień kierownik działu podgląd plan dnia titan disting plus gotowe już odhaczony reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone zmień dzień produkcji hurtem kolumny biuro produkcja dane z na żywo wspólny okres audyt historia zmian kto zmienił szczegóły otwórz zlecenie statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
     body: (
       <>
+        <h4>Wersja 1.1.59: Plan produkcji — podpowiedź pod trasy, pary, dni wolne, kolejność</h4>
+        <ul>
+          <li><b>+ Podpowiedź</b> dobiera zlecenia pod trasę: produkcja w poniedziałek → klienci z trasą w środę, wtorek → czwartek, środa → piątek, czwartek → poniedziałek, piątek → wtorek. Bierze te, które nie mogą czekać do tego samego dnia za tydzień (także przed przerwą świąteczną). Zlecenia bez trasy (odbiór osobisty) — na dzień przed terminem.</li>
+          <li>Przycisk „+ Podpowiedź (N)” jest zawsze widoczny; wyszarzony mówi dlaczego (dzień minął albo nic nie pasuje). Na dni, które minęły, podpowiedzi nie ma — plan na przyszły tydzień: strzałka przy datach w prawym górnym rogu.</li>
+          <li>Przy zleceniach Disting Plus i Titan plakietka <b>para:</b> pokazuje drugą część (np. „STA 1234 · pt 19.12”, „bez planu” albo „wydane”) — każdą część planuje jej kategoria.</li>
+          <li>Zlecenie zaplanowane na dzień, który później stał się wolny (święto, przerwa firmy), nie znika — pokazuje się na najbliższym dniu roboczym z plakietką „Z …”.</li>
+          <li>Strzałki ▲▼ układają tylko zlecenia danego dnia. Zaległe z wcześniejszych dni (opis „zaległe →”) wpisuje się na wybrany dzień z listy dni — jedno kliknięcie nie przepisuje już wszystkich zaległych naraz.</li>
+          <li>Moje stanowisko: wstrzymany etap reklamacji pokazuje „⏸ Wstrzymane” z powodem, jak w zwykłych zleceniach.</li>
+        </ul>
         <h4>Wersja 1.1.58: bez starych zleceń w Hali i Planie</h4>
         <ul>
           <li><b>Hala</b> i lista <b>Do zaplanowania</b> w Planie produkcji nie pokazują już zleceń zamówionych ponad 60 dni temu, w których w aplikacji nic się nie działo (w etapach tylko jednoliterowe kody z Excela, bez problemu i bez wstrzymania). Przycisk „Ukryto stare: N · Pokaż” wyświetla je z powrotem.</li>

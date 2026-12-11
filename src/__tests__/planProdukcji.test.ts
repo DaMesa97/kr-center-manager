@@ -131,6 +131,16 @@ describe('podpowiedź szkicu', () => {
     expect(podpowiedzDnia('2026-12-14', [i])).toHaveLength(1)
     expect(podpowiedzDnia('2026-12-15', [i])).toHaveLength(0)
   })
+  it('12.12: trasa środa = produkcja poniedziałek — także przy przerwie świątecznej (nie piątek)', () => {
+    // termin w przerwie → trasa 13.01, gotowe liczone przez przerwę = pt 18.12; podpowiedź i tak w pn (trasa środa)
+    const k = { order: sta(9), termin: '2027-01-14', poTerminie: false, trasa: 'ŚRODA' as const, gotoweDo: '2026-12-18' }
+    expect(podpowiedzDnia('2026-12-14', [k])).toHaveLength(1)
+    expect(podpowiedzDnia('2026-12-18', [k])).toHaveLength(0)
+    // termin daleko (gotowe za ponad tydzień) — może poczekać do kolejnego poniedziałku
+    expect(podpowiedzDnia('2026-12-14', [{ ...k, gotoweDo: '2026-12-21' }])).toHaveLength(0)
+    // bez trasy (odbiór osobisty) — dzień „gotowe do”
+    expect(podpowiedzDnia('2026-12-16', [{ ...k, trasa: null, gotoweDo: '2026-12-16' }])).toHaveLength(1)
+  })
   it('po terminie → najbliższa możliwa trasa', () => {
     const i = infoZlecenia(sta(2, { order_date: '2026-11-02' }), [], firmy, dzis, [])
     expect(i.poTerminie).toBe(true)

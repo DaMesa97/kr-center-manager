@@ -10,6 +10,7 @@ import type { LeadTimeRule, Order } from '../types'
 import { countCompletedStages, getOrderDeadline, isReleaseDateEmpty } from '../utils'
 import { isExtraCancelled } from './orderCancelled'
 import { etapyPartnera } from './stationLogic'
+import { titanGroupId } from './titanGroup'
 import { findCompanyInfo, isPersonalPickup, type CompanyShippingInfo } from './companyMatch'
 import { czyDzienRoboczy, dodajDniRobocze, przerwyKalendarza, type PrzerwaFirmy } from './kalendarzRoboczy'
 import { dzienTrasy, minusDniRobocze, planTrasy } from './planTrasy'
@@ -27,6 +28,8 @@ export type PlanWpis = {
   dopisane: boolean
   /** dzień planu, z którego przeniesiono zaległe zlecenie (plakietka „Z PT 11.12”) */
   przeniesione_z: string | null
+  /** tylko widok: dzień w bazie stał się wolny, wpis pokazany na najbliższym roboczym (naDniRobocze) */
+  zDniaWolnego?: boolean
 }
 
 /** Zatwierdzenie tygodnia — OSOBNO dla każdej kategorii (każdą planuje inna osoba, ustalenia 11.12). */
@@ -225,7 +228,7 @@ export function naDniRobocze(wpisy: PlanWpis[], dzis: string, przerwy: PrzerwaFi
       if (czyDzienRoboczy(n, przerwy)) break
     }
     zmiana = true
-    return { ...w, dzien: isoDnia(n), pozycja: w.pozycja + 1000, przeniesione_z: w.przeniesione_z ?? w.dzien }
+    return { ...w, dzien: isoDnia(n), pozycja: w.pozycja + 1000, przeniesione_z: w.przeniesione_z ?? w.dzien, zDniaWolnego: true }
   })
   return zmiana ? out : wpisy
 }
@@ -247,8 +250,8 @@ export function indeksPartnerow(zlecenia: ReadonlyMap<number, Order>): Map<numbe
       dodaj(id, o.linked_order_id)
       dodaj(o.linked_order_id, id)
     }
-    const g = (o.extra_fields as Record<string, unknown> | null)?.titan_group
-    if (g != null && g !== '') {
+    const g = titanGroupId(o) // D51: tylko dodatnia liczba całkowita — śmieci nie sklejają zleceń w „grupę”
+    if (g != null) {
       const k = String(g)
       if (!grupy.has(k)) grupy.set(k, [])
       grupy.get(k)!.push(id)
@@ -321,11 +324,17 @@ export function infoZlecenia(
 }
 
 /**
- * Podpowiedź na dzień: zlecenia, które mają być gotowe właśnie tego dnia — ostatnia trasa klienta
- * przed terminem wypada 2 dni robocze później (pn → śr …); po terminie: najbliższa możliwa trasa.
+ * Podpowiedź na dzień produkcji (12.12, uwaga właściciela: „trasa środa to produkcja poniedziałek, a mam 0”):
+ * zlecenia klientów, których trasa jedzie z produkcji TEGO dnia (pn → śr, wt → czw, śr → pt, czw → pn, pt → wt)
+ * i które nie mogą czekać do tego samego dnia za tydzień (gotowe-do < dzień + 7). Wcześniej było „gotowe-do ==
+ * dzień” — przy przerwie świątecznej zlecenia ze środową trasą lądowały w piątek (gotowe liczone przez przerwę).
+ * Bez trasy (odbiór osobisty, firma bez dnia trasy): dzień roboczy przed terminem.
  */
 export function podpowiedzDnia(dzien: string, kandydaci: InfoZlecenia[]): InfoZlecenia[] {
-  return kandydaci.filter((k) => k.gotoweDo === dzien)
+  const zaTydzien = isoDnia(dodajDni(zIso(dzien), 7))
+  return kandydaci.filter((k) =>
+    k.trasa ? trasaPasujeDoDnia(dzien, k.trasa) && k.gotoweDo != null && k.gotoweDo < zaTydzien : k.gotoweDo === dzien,
+  )
 }
 
 /** Trasa tego dnia produkcji pasuje do trasy klienta (pn → ŚRODA). */

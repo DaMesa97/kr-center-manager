@@ -812,7 +812,9 @@ export default function MobileStationView({ userId }: Props) {
                           : 'Oznacz jako zrobione'}
                       </button>
                     ) : (
-                      <div className="mstation-waiting-note">⏳ Czeka na poprzedni etap</div>
+                      <div className="mstation-waiting-note">
+                        {task.holdReason != null ? `⏸ Wstrzymane${task.holdReason ? `: ${task.holdReason}` : ''}` : '⏳ Czeka na poprzedni etap'}
+                      </div>
                     )}
                   </div>
                 )}

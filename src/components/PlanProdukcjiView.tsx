@@ -254,7 +254,16 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
           : x,
       ),
     )
-    void wykonaj(() => planRpc.przestaw(dzien, nowa))
+    // przegląd 12.12: wpis pokazany tu z dnia, który stał się wolny — najpierw zapis dnia przez plan_ustaw_dzien
+    // (DOPISANE w zatwierdzonym tygodniu + powiadomienie), dopiero potem kolejność
+    const zWolnego = wierszeDnia.filter((x) => x.wpis.zDniaWolnego).map((x) => x.wpis.order_id)
+    void wykonaj(async () => {
+      for (const id of zWolnego) {
+        const err = await planRpc.ustawDzien(id, dzien)
+        if (err) return err
+      }
+      return planRpc.przestaw(dzien, nowa)
+    })
   }
   const zatwierdz = () => void wykonaj(() => planRpc.zatwierdzTydzien(pnIso, kategoria), `Tydzień ${katLabel(kategoria)} zatwierdzony`)
 
@@ -369,8 +378,21 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
                 <span className="pulpit-opis">
                   trasa {krotkoMale(dzienTrasyDlaProdukcji(dzien))} · etapy do zrobienia: {etapyDoZrobienia}
                 </span>
-                {mozeDodac && podpowiedz.length > 0 && (
-                  <button type="button" className="btn btn-sm btn-secondary" onClick={dodajPodpowiedz}>
+                {canEdit && (
+                  // 12.12: przycisk zawsze widoczny — znikał, gdy kategoria nie miała podpowiedzi na ten dzień
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-secondary"
+                    disabled={!mozeDodac || podpowiedz.length === 0}
+                    title={
+                      minal
+                        ? 'Dzień minął — podpowiedź tylko na dziś i dni następne'
+                        : podpowiedz.length === 0
+                          ? `Brak zleceń ${katLabel(kategoria)}, które muszą być gotowe ${krotkoMale(dzien)}, żeby zdążyć na trasę`
+                          : `Dodaj do planu zlecenia ${katLabel(kategoria)}, które muszą być gotowe ${krotkoMale(dzien)}, żeby zdążyć na trasę`
+                    }
+                    onClick={dodajPodpowiedz}
+                  >
                     + Podpowiedź ({podpowiedz.length})
                   </button>
                 )}
