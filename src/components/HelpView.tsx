@@ -25,7 +25,14 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone',
     body: (
       <>
-        <h4>Wersja 1.1.45: Przyjmij dostawę — najpierw ZD czy bez ZD; okno zlecenia znów się przewija</h4>
+        <h4>Wersja 1.1.46: numer zamówienia klienta na stanowisku; korekta MM oddaje rezerwacje</h4>
+        <ul>
+          <li><b>Moje stanowisko</b> i ekran <b>Hala</b>: przy zleceniu widać <b>numer zamówienia klienta</b> — pod nazwą firmy w tabeli, na karcie NASTĘPNE, w oknie „Kto zrobił?” i na telefonie.</li>
+          <li>Korekta / storno <b>MM</b>: rezerwacje zleceń, które po korekcie nie mieszczą się na magazynie docelowym, wracają razem z towarem na magazyn źródłowy. Po zapisie okno mówi, ile rezerwacji wróciło.</li>
+          <li>Korekta <b>PZ z zamówienia ZD</b>: okno mówi przed zapisem, że zrealizowane ZD wróci do „częściowo przyjęte”, a po zapisie pokazuje, które ZD znów czeka na dostawę.</li>
+          <li>Biuro znów może zrobić WZ reklamacyjny w drzwiach wewnętrznych. „Podpisana” na umowie ma czerwone potwierdzenie.</li>
+        </ul>
+        <h4>Wersja 1.1.45:Przyjmij dostawę — najpierw ZD czy bez ZD; okno zlecenia znów się przewija</h4>
         <ul>
           <li><b>Przyjmij dostawę</b> (Stany, Przyjęcia) pyta najpierw: dostawa do zamówienia u dostawcy (ZD) czy bez ZD. Lista otwartych ZD ma szukajkę (numer, dostawca, komponent); ZD wybranego magazynu są na górze.</li>
           <li>Przyjęcie z ZD: „<b>Wpisz wszystko jak w zamówieniu</b>”, przycisk „= zostało” w każdym wierszu i podsumowanie pod tabelą (komplet / częściowe / brak). Kliknięcie obok okna pyta, zanim skasuje wpisane ilości.</li>
