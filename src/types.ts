@@ -807,6 +807,7 @@ export type MmGroupRow = {
 }
 
 export type StatsSubTab =
+  | 'Cała firma'
   | 'STA'
   | 'Disting'
   | 'ST'

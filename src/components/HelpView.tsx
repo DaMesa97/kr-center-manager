@@ -22,9 +22,16 @@ const SECTIONS: Section[] = [
   {
     id: 'co-nowego',
     title: '✨ Co nowego',
-    keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone',
+    keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
     body: (
       <>
+        <h4>Wersja 1.1.53: Statystyki — Cała firma</h4>
+        <ul>
+          <li>Nowa pierwsza zakładka <b>Statystyki → Cała firma</b>: jeden okres dla wszystkiego na ekranie — Dziś, Wczoraj, Ten tydzień, Ten miesiąc, Poprzedni miesiąc albo własny zakres dat. Okres zostaje zapamiętany.</li>
+          <li>Kafle: przyjęte i wydane zlecenia (ze sztukami), po terminie teraz, reklamacje i średni czas realizacji (od zamówienia do wydania).</li>
+          <li>Tabela kategorii z wierszem „Cała firma” na dole. Kliknięcie nazwy kategorii otwiera jej szczegółowe statystyki.</li>
+          <li>Pary Disting Plus i zestawy Titan liczą się jako jedno zlecenie, anulowane nie liczą się wcale. Zlecenia przeniesione hurtem z Excela 06.11 (jedna wspólna data wydania) są pokazane osobno z gwiazdką.</li>
+        </ul>
         <h4>Wersja 1.1.52: hala i wygląd</h4>
         <ul>
           <li>Moje stanowisko i telefon: zadania spoza planu idą wg terminu, nie daty zamówienia.</li>

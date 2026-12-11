@@ -9,6 +9,7 @@ import InternalDoorStatsDashboard from './stats/InternalDoorStatsDashboard'
 import ProductivityView from './stats/ProductivityView'
 import LeadTimeStatsView from './stats/LeadTimeStatsView'
 import ConfiguratorShareView from './stats/ConfiguratorShareView'
+import FirmaStatsView from './stats/FirmaStatsView'
 import MonthlyConsumptionView from './warehouse/MonthlyConsumptionView'
 import { useMemo, type ComponentProps } from 'react'
 import { useCompanyAliases } from '../hooks/useCompanyAliases'
@@ -80,6 +81,14 @@ function StatsView({
           Nie udało się wczytać danych statystyk ({error}) — liczby poniżej mogą być niepełne.{' '}
           {onRetry && <button type="button" className="btn btn-sm btn-secondary" onClick={onRetry}>Odśwież</button>}
         </div>
+      )}
+      {/* audyt UX etap 6: przegląd całej firmy z jednym okresem (pierwsza zakładka) */}
+      {activeSubTab === 'Cała firma' && (
+        <FirmaStatsView
+          onKategoria={(k) => {
+            if ((STATS_SUB_TABS as readonly string[]).includes(k)) onSubTabChange(k as StatsSubTab)
+          }}
+        />
       )}
       {PRODUCTION_SUB_TABS.includes(activeSubTab) && (
         <>

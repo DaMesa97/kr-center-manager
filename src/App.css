@@ -11215,3 +11215,34 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
 .dostawa-start__status { font-size: 11px; color: var(--color-text-muted); }
 .dostawa-start__pozycje { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
 .po-dostawa--late { color: var(--color-danger); font-weight: 600; }
+
+/* ── Audyt UX etap 6 (12.12): Statystyki → Cała firma ── */
+.firma-stat { display: flex; flex-direction: column; gap: 14px; margin-top: 8px; }
+.firma-stat__pasek { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.firma-stat__okresy { display: flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; }
+.firma-stat__okresy button { height: 32px; padding: 0 12px; border: 0; border-left: 1px solid #e5e7eb; background: #fff; font: inherit; font-size: 13px; color: #1f2937; cursor: pointer; }
+.firma-stat__okresy button:first-child { border-left: 0; }
+.firma-stat__okresy button.on { background: #111827; color: #fff; }
+.firma-stat__zakres { display: flex; gap: 8px; align-items: center; font-size: 13px; color: #4b5563; }
+.firma-stat__zakres label { display: flex; gap: 6px; align-items: center; }
+.firma-stat__okres-tekst { font-size: 13px; color: #4b5563; }
+.firma-stat__kafle { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.firma-stat__kafel { background: #fff; border: 1px solid #e3e6eb; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.firma-stat__kafel > span { font-size: 12px; color: #4b5563; }
+.firma-stat__kafel > b { font-size: 24px; font-weight: 700; color: #111827; }
+.firma-stat__kafel > b.czerwony { color: #b91c1c; }
+.firma-stat__kafel > small { font-size: 12px; color: #6b7280; }
+.firma-stat__tabela-box { background: #fff; border: 1px solid #e3e6eb; border-radius: 12px; overflow: auto; }
+.firma-stat__tabela { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 640px; }
+.firma-stat__tabela thead th { text-align: left; background: #f9fafb; color: #4b5563; font-weight: 600; padding: 10px 12px; }
+.firma-stat__tabela th[scope='row'] { text-align: left; font-weight: 600; padding: 10px 12px; }
+.firma-stat__tabela td { padding: 10px 12px; border-top: 1px solid #eef0f3; }
+.firma-stat__tabela tbody th { border-top: 1px solid #eef0f3; }
+.firma-stat__tabela .num { text-align: right; font-variant-numeric: tabular-nums; }
+.firma-stat__tabela .czerwony { color: #b91c1c; font-weight: 600; }
+.firma-stat__tabela tr.suma th, .firma-stat__tabela tr.suma td { border-top: 2px solid #e3e6eb; background: #f9fafb; font-weight: 700; }
+.firma-stat__kat { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: #1e3a8a; cursor: pointer; }
+.firma-stat__kat:hover { text-decoration: underline; }
+.firma-stat__szac { color: #9ca3af; font-weight: 400; }
+.firma-stat__info { text-align: center; color: #6b7280; padding: 18px; }
+.firma-stat__przypis { margin: 0; font-size: 12px; color: #6b7280; max-width: 900px; }

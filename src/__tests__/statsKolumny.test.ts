@@ -22,7 +22,7 @@ describe('Statystyki: lista kolumn zleceń', () => {
       '../lib/optimaRo.ts',
     ]
     // komponenty, które NIE dostają listy zleceń ze Statystyk (pobierają własne dane / RPC)
-    const wlasneDane = ['ProductivityView.tsx', 'LeadTimeStatsView.tsx', 'ConfiguratorShareView.tsx', 'InternalDoorStatsDashboard.tsx', 'CategoryTrendShortages.tsx', 'MonthlyConsumptionView.tsx']
+    const wlasneDane = ['FirmaStatsView.tsx', 'ProductivityView.tsx', 'LeadTimeStatsView.tsx', 'ConfiguratorShareView.tsx', 'InternalDoorStatsDashboard.tsx', 'CategoryTrendShortages.tsx', 'MonthlyConsumptionView.tsx']
     const brakujace = new Set<string>()
     for (const p of pliki) {
       if (wlasneDane.some((w) => p.endsWith(w))) continue

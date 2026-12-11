@@ -44,7 +44,7 @@ async function fetchAllRows(table: 'orders' | 'complaints'): Promise<{ data: unk
 export type PobierzZleceniaFirm = (nazwy: string[]) => Promise<{ data: Order[]; error: string | null }>
 
 export function useStats({ touchSession }: UseStatsParams) {
-  const [activeStatsSubTab, setActiveStatsSubTab] = useState<StatsSubTab>('STA')
+  const [activeStatsSubTab, setActiveStatsSubTab] = useState<StatsSubTab>('Cała firma')
   /** D47: gotowe zestawienia zleceń (z bazy albo — na starej bazie — policzone tu ze zleceń) */
   const [statsSummary, setStatsSummary] = useState<PodsumowanieZlecen | null>(null)
   const [statsComplaints, setStatsComplaints] = useState<Complaint[]>([])
