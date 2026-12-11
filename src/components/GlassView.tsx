@@ -63,6 +63,8 @@ type GlassViewProps = {
   /** 3.8: kategorie szkła, które rola widzi (STA / Disting) — przełącznik w nagłówku przy dwóch */
   kategorieSzkla?: string[]
   onZmienKategorie?: (kat: 'STA' | 'Disting') => void
+  /** 11.12 (Paczka 4, 3.30): zamawianie szyb u szklarza (Make, PDF) tylko kierownik; reszta widzi daty */
+  mozeZamawiac?: boolean
 }
 
 export default function GlassView({
@@ -75,6 +77,7 @@ export default function GlassView({
   tableWrapperRef,
   kategorieSzkla = [],
   onZmienKategorie,
+  mozeZamawiac = false,
 }: GlassViewProps) {
   // Guard przeciw podwójnej wysyłce zamówienia szyby (double-click)
   const [sendingIds, setSendingIds] = useState<Set<number>>(new Set())
@@ -245,6 +248,8 @@ export default function GlassView({
       render: ({ order }) =>
         order.glass_order_date ? (
           <span className="release-date-value">{order.glass_order_date}</span>
+        ) : !mozeZamawiac ? (
+          <span className="release-date-value">—</span>
         ) : (
           <button
             type="button"
@@ -309,6 +314,7 @@ export default function GlassView({
           </div>
         )}
       </div>
+      {mozeZamawiac && (
       <div style={{ margin: '0 0 10px', display: 'flex', gap: 10, alignItems: 'center' }}>
         <button
           type="button"
@@ -323,6 +329,7 @@ export default function GlassView({
           zbiera wszystkie pozycje bez „Daty zam. szyby"
         </span>
       </div>
+      )}
       <DataTable
         rows={glassRows}
         rowKey={(r, i) => r.order.id ?? `i-${i}`}

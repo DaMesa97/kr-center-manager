@@ -18,6 +18,7 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import { CATEGORY_LABELS } from '../constants'
 import { moznaUstawicNaStart } from '../lib/ekranStartowy'
+import { can } from '../lib/permissions'
 
 type TabGroupDef =
   | { type: 'standalone'; tab: string; Icon: LucideIcon; label: string }
@@ -98,14 +99,35 @@ const KOLEJNOSC_MAGAZYN = ['Pulpit', 'Moje stanowisko', 'warehouse', 'logistics'
 
 const kluczGrupy = (g: TabGroupDef) => (g.type === 'group' ? g.id : g.tab)
 
-export function grupyDlaRoli(role: string | null | undefined): TabGroupDef[] {
+/**
+ * Układ menu dla roli.
+ * 11.12 (Paczka 4, U12/U78): „Szkło” w Magazynie tylko dla ról z ruchami magazynowymi — reszta ma je
+ * w Produkcji (biuro i handlowiec nie mają innych pozycji Magazynu). Obsługa klienta z CRM ma CRM
+ * na górze, przed Zleceniami (od niego zaczyna dzień).
+ */
+export function grupyDlaRoli(role: string | null | undefined, opts?: { maCrm?: boolean }): TabGroupDef[] {
   const r = String(role ?? '')
-  if (r !== 'magazynier' && r !== 'kierownik_magazynu') return TAB_GROUPS
+  let grupy = TAB_GROUPS
+  if (!can(r, 'warehouse.movements')) {
+    grupy = grupy.map((g) => {
+      if (g.type !== 'group') return g
+      if (g.id === 'warehouse') return { ...g, tabs: g.tabs.filter((t) => t !== 'Szkło') }
+      if (g.id === 'production') return { ...g, tabs: [...g.tabs, 'Szkło'] }
+      return g
+    })
+  }
+  if (opts?.maCrm && r === 'obsluga_klienta') {
+    const crm = grupy.filter((g) => kluczGrupy(g) === 'CRM')
+    const reszta = grupy.filter((g) => kluczGrupy(g) !== 'CRM')
+    const i = reszta.findIndex((g) => kluczGrupy(g) === 'orders')
+    return i < 0 ? grupy : [...reszta.slice(0, i), ...crm, ...reszta.slice(i)]
+  }
+  if (r !== 'magazynier' && r !== 'kierownik_magazynu') return grupy
   const poz = (g: TabGroupDef) => {
     const i = KOLEJNOSC_MAGAZYN.indexOf(kluczGrupy(g))
     return i < 0 ? KOLEJNOSC_MAGAZYN.length : i
   }
-  return [...TAB_GROUPS].sort((a, b) => poz(a) - poz(b))
+  return [...grupy].sort((a, b) => poz(a) - poz(b))
 }
 
 /** Powyżej tylu pozycji menu działa jak akordeon: otwarta tylko grupa z bieżącym ekranem */
@@ -139,6 +161,8 @@ type Props = {
   overdueCount?: number
   /** rola — kolejność grup (magazyn zaczyna od Magazynu) */
   role?: string | null
+  /** dostęp do CRM — obsługa klienta ma CRM na górze menu */
+  maCrm?: boolean
   /** ekran, od którego program startuje (własny albo domyślny dla roli) */
   startTab?: string | null
   /** czy startTab to własny wybór (a nie domyślny dla roli) */
@@ -151,10 +175,10 @@ const SIDEBAR_COLLAPSED_KEY = 'sidebar-collapsed'
 
 export default function Sidebar({
   visibleTabs, activeTab, onChange, reviewCount = 0, warehouseAlertsCount = 0, overdueCount = 0,
-  role, startTab, startWlasny = false, onSetStart,
+  role, maCrm = false, startTab, startWlasny = false, onSetStart,
 }: Props) {
   const visible = useMemo(() => new Set(visibleTabs), [visibleTabs])
-  const grupy = useMemo(() => grupyDlaRoli(role), [role])
+  const grupy = useMemo(() => grupyDlaRoli(role, { maCrm }), [role, maCrm])
   const akordeon = useMemo(
     () => grupy.reduce((n, g) => n + (g.type === 'group' ? g.tabs.filter((t) => visible.has(t)).length : 0), 0) > PROG_AKORDEONU,
     [grupy, visible],
@@ -168,13 +192,13 @@ export default function Sidebar({
   }, [collapsed])
 
   const activeGroupId = useMemo(() => {
-    for (const group of TAB_GROUPS) {
+    for (const group of grupy) {
       if (group.type === 'group' && (group.tabs as readonly string[]).includes(activeTab)) {
         return group.id
       }
     }
     return null
-  }, [activeTab])
+  }, [activeTab, grupy])
 
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => {
     const initial = new Set<string>()

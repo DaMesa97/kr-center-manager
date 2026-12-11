@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DbProfileRow, ToastVariant } from '../../types'
 import { fetchCrmDostep, grantCrmDostep, revokeCrmDostep, type CrmError } from '../../hooks/useCrm'
 import Spinner from '../Spinner'
+import { appConfirm } from '../../lib/appDialogs'
 
 type Props = {
   profiles: DbProfileRow[]
@@ -39,6 +40,8 @@ export default function CrmAccessSection({ profiles, currentUserId, pushToast, o
 
   const toggle = async (row: DbProfileRow, on: boolean) => {
     if (!currentUserId) return
+    // 11.12 (Paczka 4, TOP 8): odebranie dostępu jednym odznaczeniem — pytamy
+    if (!on && !(await appConfirm(`Odebrać ${row.full_name || 'tej osobie'} dostęp do CRM Po Drzwi? Zakładka CRM zniknie z jej menu.`, { title: 'Dostęp do CRM', confirmLabel: 'Odbierz dostęp', cancelLabel: 'Nie, zostaw', tone: 'danger' }))) return
     setBusy((prev) => new Set(prev).add(row.id))
     const err = on ? await grantCrmDostep(row.id, currentUserId) : await revokeCrmDostep(row.id)
     setBusy((prev) => {

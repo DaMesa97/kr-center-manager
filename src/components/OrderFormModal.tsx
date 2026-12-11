@@ -296,12 +296,12 @@ function OrderFormModal(props: OrderFormModalProps) {
               <div className="order-modal-header">
                 <h2>
                   {editingOrderId !== null
-                    ? `${readOnlyView ? 'Zamówienie' : 'Edytuj zamówienie'} ${editingOrderBaseline?.order_number ?? ''}`
+                    ? `${readOnlyView ? 'Zlecenie' : 'Edytuj zlecenie'} ${editingOrderBaseline?.order_number ?? ''}`
                     : usesStructuredOrderForm
-                      ? `Nowe zamówienie (${activeTab})${newOrderFormNumber ? ` - nr ${newOrderFormNumber}` : ''}`
+                      ? `Nowe zlecenie (${activeTab})${newOrderFormNumber ? ` - nr ${newOrderFormNumber}` : ''}`
                       : newOrderFormNumber
-                        ? `Nowe zamówienie - nr ${newOrderFormNumber}`
-                        : 'Nowe zamówienie'}
+                        ? `Nowe zlecenie - nr ${newOrderFormNumber}`
+                        : 'Nowe zlecenie'}
                 </h2>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                   {editingOrderId !== null && isManager && typeof pushToast === 'function' && (
@@ -341,7 +341,7 @@ function OrderFormModal(props: OrderFormModalProps) {
               </div>
               {readOnlyView && (
                 <div className="order-form-readonly-note" role="note" style={{ margin: '10px 24px 0', padding: '8px 12px', borderRadius: 8, background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e3a8a', fontSize: 13 }}>
-                  Podgląd zlecenia — zmiany wprowadza kierownik. Etykietę i DoP wydrukujesz przyciskami u góry.
+                  Podgląd zlecenia — zmiany wprowadza kierownik.
                 </div>
               )}
               {/* 09.12: podgląd dla biura / hali — wszystkie pola zablokowane jednym fieldsetem */}
@@ -359,7 +359,8 @@ function OrderFormModal(props: OrderFormModalProps) {
                     fontWeight: 600,
                   }}
                 >
-                  🚫 Zlecenie anulowane — najpierw przywróć. Formularz jest tylko do podglądu, zapis zablokowany.
+                  {/* 11.12 (Paczka 4, 3.28): przywraca kierownik — reszta nie ma przycisku „Przywróć” */}
+                  {isManager ? '🚫 Zlecenie anulowane — najpierw przywróć. Zapis zablokowany.' : '🚫 Zlecenie anulowane. Przywrócić może kierownik.'}
                   {cancelledReason(editingOrderBaseline) && (
                     <div style={{ fontWeight: 400, marginTop: 4 }}>{cancelledReason(editingOrderBaseline)}</div>
                   )}

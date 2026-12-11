@@ -3,6 +3,7 @@ import { Copy, Check, Key, Plus, Power, PowerOff } from 'lucide-react'
 import type { ApiKey } from '../types'
 import Spinner from './Spinner'
 import DataTable, { type DataTableColumn } from './DataTable'
+import { appConfirm } from '../lib/appDialogs'
 
 type Filter = 'all' | 'active' | 'inactive'
 
@@ -138,7 +139,11 @@ export default function ApiKeysView({
           <button
             type="button"
             className={`btn btn-sm ${k.is_active ? 'btn-danger' : 'btn-secondary'}`}
-            onClick={() => onSetActive(k.id, !k.is_active)}
+            onClick={async () => {
+              // 11.12 (Paczka 4, TOP 8): dezaktywacja odcina od razu systemy, które używają klucza
+              if (k.is_active && !(await appConfirm(`Dezaktywować klucz „${k.name}”? Systemy, które go używają, przestaną działać.`, { title: 'Dezaktywacja klucza API', confirmLabel: 'Dezaktywuj klucz', cancelLabel: 'Nie, zostaw', tone: 'danger' }))) return
+              onSetActive(k.id, !k.is_active)
+            }}
             disabled={deactivatingId === k.id}
             title={k.is_active ? 'Dezaktywuj klucz' : 'Reaktywuj klucz'}
           >

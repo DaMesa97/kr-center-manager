@@ -373,7 +373,7 @@ export function complaintFixFields(order: Order): DetailField[] {
   return [
     { label: 'Reklamowane', value: str(o.what_complained) },
     { label: 'Powód reklamacji', value: str(o.reason) },
-    { label: 'Wady do poprawy', value: str(o.defects) },
+    { label: 'Braki z pierwotnego zlecenia', value: str(o.defects) },
   ].filter((f) => f.value)
 }
 

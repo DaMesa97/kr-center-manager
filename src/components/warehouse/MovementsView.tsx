@@ -60,9 +60,9 @@ function formatMovementDate(iso: string): string {
 
 const MOVEMENT_TYPE_DESCRIPTIONS: Record<string, string> = {
   PZ: 'PZ — Przyjęcie zewnętrzne (dostawa do magazynu)',
-  WZ: 'WZ — Wydanie zewnętrzne (pobranie na zamówienie)',
+  WZ: 'WZ — Wydanie zewnętrzne (pobranie na zlecenie)',
   MM: 'MM — Przesunięcie międzymagazynowe',
-  ZWR: 'ZWR — Zwrot (np. z anulowanego zamówienia)',
+  ZWR: 'ZWR — Zwrot (np. z anulowanego zlecenia)',
   INW: 'INW — Korekta inwentaryzacyjna (spis z natury)',
   ZN: 'ZN — Zniszczenie / drugi gatunek',
   KOR: 'KOR — Korekta PZ lub MM (ilość na dokumencie zmniejszona, z powodem)',
@@ -285,7 +285,7 @@ function MovementsView({ movements, loading, truncated, onLoadMore, warehouses, 
     { key: 'qty', label: 'ILOŚĆ', render: single((r) => formatQuantityDisplay(r.row)) },
     { key: 'from', label: 'MAGAZYN Z', render: single((r) => r.row.warehouse_from_code ?? '') },
     { key: 'to', label: 'MAGAZYN DO', render: single((r) => r.row.warehouse_to_code ?? '') },
-    { key: 'order', label: 'ZAMÓWIENIE', render: single((r) => linkZlecenia(r.row.order_number, r.row.order_id)) },
+    { key: 'order', label: 'ZLECENIE', render: single((r) => linkZlecenia(r.row.order_number, r.row.order_id)) },
     { key: 'doc', label: 'DOKUMENT', render: single((r) => r.row.reference_doc ?? '') },
     { key: 'notes', label: 'UWAGI', render: single((r) => r.row.notes ?? '') },
     ...(isManager
@@ -392,7 +392,7 @@ function MovementsView({ movements, loading, truncated, onLoadMore, warehouses, 
           <input
             type="text"
             className="search-input"
-            placeholder="Kod/nazwa komponentu, zamówienie, dokument…"
+            placeholder="Kod/nazwa komponentu, zlecenie, dokument…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -400,7 +400,7 @@ function MovementsView({ movements, loading, truncated, onLoadMore, warehouses, 
         <label
           className="movements-view-filter"
           style={{ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-end' }}
-          title="Pozycje jednego dokumentu (np. zbiorczego WZ na zamówienie×etap) zwinięte do jednego wiersza"
+          title="Pozycje jednego dokumentu (np. zbiorczego WZ na zlecenie×etap) zwinięte do jednego wiersza"
         >
           <input type="checkbox" checked={groupDocs} onChange={(e) => setGroupDocs(e.target.checked)} />
           <span>Grupuj dokumenty</span>

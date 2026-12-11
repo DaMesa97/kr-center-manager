@@ -203,3 +203,20 @@ export function prosbyOferty(lancuch: WersjaMin[]): ProsbaOferty[] {
   }
   return out.sort((a, b) => b.kiedy.localeCompare(a.kiedy))
 }
+
+/**
+ * 11.12 (Paczka 4, U56): ważność oferty ze sklepu w wierszu na karcie klienta — „ważna do 18.12” albo „wygasła”
+ * (link do koszyka ma termin). null = nie pokazujemy: oferta PDF, bez terminu, już przyjęta / odrzucona / stara.
+ */
+export function waznoscOferty(
+  o: { status?: string | null; rodzaj?: string | null; link_wazny_do?: string | null },
+  teraz: number = Date.now(),
+): { tekst: string; wygasla: boolean } | null {
+  if (o.rodzaj === 'oficjalna' || !o.link_wazny_do) return null
+  if (o.status !== 'wyslana' && o.status !== 'do_sprawdzenia') return null
+  const t = Date.parse(o.link_wazny_do)
+  if (!Number.isFinite(t)) return null
+  if (t <= teraz) return { tekst: 'wygasła', wygasla: true }
+  const d = new Date(t)
+  return { tekst: `ważna do ${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`, wygasla: false }
+}

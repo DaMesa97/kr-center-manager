@@ -157,9 +157,9 @@ const POLA_SPECYFIKACJI: Array<[keyof Order, string]> = [
   ['sta_sheet', 'Arkusz STA'],
   ['st_sheet', 'Arkusz ST'],
   ['entered_by', 'Wprowadził'],
-  ['notes', 'Uwagi'],
+  // 'notes' — osobna sekcja „Uwagi” na karcie (bez powtórzenia w specyfikacji); 11.12 (Paczka 4, słownik): „Braki”
   ['info', 'Informacje'],
-  ['defects', 'Usterki'],
+  ['defects', 'Braki'],
 ]
 
 const PUSTE = new Set(['', '-', '—', 'NIE', 'BRAK', '0'])
@@ -186,4 +186,12 @@ export function zostaloZRezerwacji(r: { quantity_reserved: number | string | nul
   if (r.status === 'cancelled') return null
   const zost = (Number(r.quantity_reserved) || 0) - (Number(r.quantity_released) || 0)
   return Math.max(0, Math.round(zost * 1000) / 1000)
+}
+
+/**
+ * 11.12 (Paczka 4, U3/U17): dopisek pod planem, gdy firma nie ma dnia trasy — dzień trasy wpisuje się
+ * w Kontrahentach (tylko admin), reszta pyta logistykę.
+ */
+export function radaBezDniaTrasy(moznaKontrahentow: boolean): string {
+  return moznaKontrahentow ? 'uzupełnij dzień trasy w Kontrahentach' : 'zapytaj logistykę o dzień trasy'
 }

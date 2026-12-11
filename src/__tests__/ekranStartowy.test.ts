@@ -14,10 +14,15 @@ describe('ekran startowy według roli (audyt UX, etap 3)', () => {
     expect(domyslnyStart('magazynier', true)).toBe('Moje stanowisko')
   })
 
-  it('pracownik produkcji z etapami — stanowisko; bez etapów i obsługa klienta — lista zleceń', () => {
+  it('pracownik produkcji z etapami — stanowisko; bez etapów — lista zleceń', () => {
     expect(domyslnyStart('pracownik_produkcji', true)).toBe('Moje stanowisko')
     expect(domyslnyStart('pracownik_produkcji', false)).toBeNull()
-    expect(domyslnyStart('obsluga_klienta', false)).toBeNull()
+  })
+
+  it('obsługa klienta zaczyna w CRM, a bez dostępu do CRM — od listy zleceń (P4, U11)', () => {
+    expect(domyslnyStart('obsluga_klienta', false)).toBe('CRM')
+    expect(wybierzStart(null, 'CRM', ['STA', 'Disting', 'CRM'])).toBe('CRM')
+    expect(wybierzStart(null, 'CRM', ['STA', 'Disting'])).toBe('STA')
   })
 
   it('etapy sprawdzamy tylko dla ról stanowiskowych', () => {
@@ -36,8 +41,10 @@ describe('ekran startowy według roli (audyt UX, etap 3)', () => {
     expect(wybierzStart(null, null, [])).toBeNull()
   })
 
-  it('CRM nie może być ekranem startowym', () => {
-    expect(moznaUstawicNaStart('CRM')).toBe(false)
-    expect(wybierzStart('CRM', 'Pulpit', ['Pulpit', 'CRM'])).toBe('Pulpit')
+  it('CRM może być ekranem startowym, skrót „Szkło” nie (P4, U11)', () => {
+    expect(moznaUstawicNaStart('CRM')).toBe(true)
+    expect(wybierzStart('CRM', 'Pulpit', ['Pulpit', 'CRM'])).toBe('CRM')
+    expect(moznaUstawicNaStart('Szkło')).toBe(false)
+    expect(wybierzStart('Szkło', 'Pulpit', ['Pulpit', 'Szkło'])).toBe('Pulpit')
   })
 })

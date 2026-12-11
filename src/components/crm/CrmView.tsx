@@ -10,6 +10,7 @@
 // =====================================================================
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CrmActiveContext, useCrmActive, useOnCrmReshow } from './crmActive'
+import { czytajSzkicNotatki, szkicDoPrzywrocenia, usunSzkicNotatki, zapiszSzkicNotatki } from '../../lib/crmSzkicNotatki'
 import CrmFirmaPolaForm from './CrmFirmaPola'
 import { FIRMA_PUSTA, firmaZLeada, type CrmFirmaPola } from '../../hooks/useCrm'
 import { ZRODLO_FIRMY, adresFirmy, formatNip } from '../../lib/nip'
@@ -129,7 +130,7 @@ import { etapyKlienta, zamowilBezMontazu } from '../../lib/crmKarta'
 /** Kolor pigułki statusu klienta w nagłówku karty (v3) */
 const LEAD_PILL: Record<string, string> = { nowy: '', oferta: 'crm-pill--blue', wygrany: 'crm-pill--ok', przegrany: '' }
 import { ileOdm } from '../../utils/odmiana'
-import { KROKI_OFERTY, brakCenOferty, brakCenOpis, brakDoboruOferty, krokOferty, prosbyOferty, pytaniaOferty, stanOferty, tekstOdpowiedzi, ustaleniaLista, wersjeOferty } from '../../lib/crmOferta'
+import { KROKI_OFERTY, brakCenOferty, brakCenOpis, brakDoboruOferty, krokOferty, prosbyOferty, pytaniaOferty, stanOferty, tekstOdpowiedzi, ustaleniaLista, waznoscOferty, wersjeOferty } from '../../lib/crmOferta'
 import CrmZadanieDialog from './CrmZadanieDialog'
 import CrmOfertaOficjalnaForm from './CrmOfertaOficjalnaForm'
 import CrmOfertaTabela from './CrmOfertaTabela'
@@ -2222,6 +2223,26 @@ function LeadScreen({
   }, [load])
   useOnCrmReshow(() => void load(true))
 
+  // 11.12 (Paczka 4, U13/U79): niezapisana notatka nie ginie po wyjściu z karty — szkic w localStorage,
+  // przywracany przy powrocie do klienta; zapis / zlecenie oferty / „Anuluj” go usuwa
+  const szkicSprawdzonyRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!lead || lead.id !== id) return
+    if (szkicSprawdzonyRef.current !== lead.id) {
+      szkicSprawdzonyRef.current = lead.id
+      const szkic = szkicDoPrzywrocenia(czytajSzkicNotatki(lead.id), lead.podsumowanie)
+      if (szkic != null && !notatkaDirty) {
+        setNotatka(szkic)
+        setNotatkaDirty(true)
+        setNotatkaEdit(true)
+        pushToast('Przywrócono niezapisaną notatkę', 'info')
+        return
+      }
+    }
+    if (notatkaDirty) zapiszSzkicNotatki(lead.id, notatka)
+    else usunSzkicNotatki(lead.id)
+  }, [lead, id, notatka, notatkaDirty, pushToast])
+
   const silentReload = useCallback(() => void load(true), [load])
   const czekaNaOferte = zleconoAt != null && Date.now() - zleconoAt < 120_000
   usePolling(oferty.some((o) => o.status === 'przelicz') || czekaNaOferte, silentReload)
@@ -2250,7 +2271,7 @@ function LeadScreen({
   const handleZapiszNotatke = async () => {
     if (!lead) return
     setSaving(true)
-    const err = await zapiszNotatkeLeada(lead.id, notatka)
+    const err = await zapiszNotatkeLeada(lead.id, notatka, currentUser?.id ?? null)
     setSaving(false)
     if (err) {
       pushToast(`Nie zapisano notatki: ${err.message}`, 'error')
@@ -2390,7 +2411,7 @@ function LeadScreen({
     } else if (d.status === 'wyslana' && status === 'projekt') {
       if (!(await appConfirm('Klient dostał już tę umowę do podpisu (Autenti). Cofnąć na „Projekt”? Nowy PDF będzie się różnił od wysłanego.', { title: 'Cofnięcie wysłanej umowy', confirmLabel: 'Cofnij na projekt', tone: 'danger' }))) return
     }
-    const err = await updateDokumentStatus(d.id, status)
+    const err = await updateDokumentStatus(d.id, status, { dokument: d, userId: currentUser?.id ?? null })
     if (err) {
       pushToast(`Nie udało się zmienić statusu: ${err.message}`, 'error')
       return
@@ -2481,6 +2502,7 @@ function LeadScreen({
   const handleDelete = async () => {
     const ok = await appConfirm(
       `Usunąć klienta „${leadName(lead)}”? Razem z nim znikną: ${ileOdm(oferty.length, 'oferta', 'oferty', 'ofert')}, ${ileOdm(dokumenty.length, 'dokument', 'dokumenty', 'dokumentów')}, ${ileOdm(rozmowy.length, 'rozmowa', 'rozmowy', 'rozmów')} i cała historia. Maile zostaną, ale bez powiązania. Tego nie da się cofnąć.`,
+      { title: 'Usuwanie klienta', confirmLabel: 'Usuń klienta', cancelLabel: 'Nie, zostaw', tone: 'danger' },
     )
     if (!ok) return
     setSaving(true)
@@ -2509,7 +2531,10 @@ function LeadScreen({
     })),
   ])
   // oferta w karcie: tytuł, kwota, stan, data, „Otwórz” — wynik (zamówił / nie) tylko w „Co teraz” (makieta: bez dublowania przy ofercie)
-  const OfertaWiersz = ({ o }: { o: CrmOferta }) => (
+  const OfertaWiersz = ({ o }: { o: CrmOferta }) => {
+    // 11.12 (Paczka 4, U56): oferta ze sklepu — do kiedy ważny link do koszyka
+    const waznosc = waznoscOferty(o)
+    return (
     <li className={`crm-k3-oferta${o.status === 'robocza' ? ' crm-k3-oferta--old' : ''}`}>
       <div className="crm-k3-oferta-top">
         <button type="button" className="crm-k3-oferta-tytul" onClick={() => onOpenOferta(o.id)} title={o.produkt || o.streszczenie || 'Otwórz ofertę'}>{tytulOferty(o)}</button>
@@ -2518,11 +2543,13 @@ function LeadScreen({
       <div className="crm-k3-oferta-top">
         <span className="crm-muted" title={CRM_OFERTA_RODZAJ[o.rodzaj ?? 'sklep']?.title}>
           <StatusBadge status={o.status} /> {o.rodzaj === 'oficjalna' ? `PDF${o.numer ? ` ${o.numer}` : ''}${o.z_montazem === false ? ' bez montażu' : ''}` : 'sklep'} · v{o.wersja} · {fmtDate(o.created_at)}
+          {waznosc && <> · <span className={waznosc.wygasla ? 'crm-text-bad' : undefined}>{waznosc.tekst}</span></>}
         </span>
         <button type="button" className="crm-link" onClick={() => onOpenOferta(o.id)}>Otwórz</button>
       </div>
     </li>
-  )
+    )
+  }
   const etapy = etapyKlienta(lead.status, oferty, dokumenty)
   const bezMontazu = zamowilBezMontazu(lead.status, oferty)
   const ofertyDoUmowy = wybierzOfertyDoUmowy(oferty)
@@ -3099,7 +3126,7 @@ function LeadScreen({
                       {nowyFlow && (
                         <button type="button" className="btn btn-sm btn-secondary" disabled={saving || !notatka.trim() || oficForm} title="Notatka jako rozpiska → wiersze z cennika producenta (wybierzesz producenta i cennik, np. Katalog Bastion)" onClick={() => void (async () => {
                           if (notatkaDirty && lead) {
-                            const err = await zapiszNotatkeLeada(lead.id, notatka)
+                            const err = await zapiszNotatkeLeada(lead.id, notatka, currentUser?.id ?? null)
                             if (err) { pushToast(`Nie zapisano notatki: ${err.message}`, 'error'); return }
                             setNotatkaDirty(false)
                           }
@@ -3405,7 +3432,7 @@ export default function CrmView({ currentUser, pushToast, mode = 'pelny', onOpen
       case 'oferta':
         return <OfertaScreen id={s.id} mode={mode} currentUser={currentUser} pushToast={pushToast} onBack={back} onOpenLead={openLead} onOpenOferta={openOferta} onZastapOferte={zastapOferte} onOpenMail={openMail} />
       case 'lead':
-        return <LeadScreen id={s.id} mode={mode} currentUser={currentUser} pushToast={pushToast} onBack={back} onDeleted={() => goTop('kontakty')} onOpenOferta={openOferta} onOpenMail={openMail} onOpenLead={openLead} onOpenReklamacja={openReklamacja} />
+        return <LeadScreen key={s.id} id={s.id} mode={mode} currentUser={currentUser} pushToast={pushToast} onBack={back} onDeleted={() => goTop('kontakty')} onOpenOferta={openOferta} onOpenMail={openMail} onOpenLead={openLead} onOpenReklamacja={openReklamacja} />
     }
   }
 

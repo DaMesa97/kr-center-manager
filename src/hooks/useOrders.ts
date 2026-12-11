@@ -2651,27 +2651,37 @@ export function useOrders({
     setInternalDoorDetailsModal({ open: false, order: null })
   }
 
+  /**
+   * PILNE (sequence 'X'). 11.12 (Paczka 4, U110/T5): zwraca, czy zmiana jest w bazie — `.select('id')`
+   * wykrywa zapis, który RLS po cichu pominął (0 wierszy, bez błędu). `cicho` = akcja masowa: jedno
+   * podsumowanie robi wywołujący, bez komunikatu na każde zlecenie.
+   */
   const handleRushToggle = useCallback(
-    async (order: Order, checked: boolean) => {
-      if (!isManager) return
+    async (order: Order, checked: boolean, opts?: { cicho?: boolean }): Promise<boolean> => {
+      if (!isManager) return false
       const id = order.id
       if (id === undefined) {
-        pushToast('Brak identyfikatora zamówienia', 'error')
-        return
+        if (!opts?.cicho) pushToast('Brak identyfikatora zlecenia', 'error')
+        return false
       }
       const nextSeq = checked ? 'X' : ''
       const wasRush = isRushOrderSequence(order.sequence)
-      if (wasRush === checked) return
+      if (wasRush === checked) return true
       setRushUpdatingOrderId(id)
-      const { error } = await supabase.from('orders').update({ sequence: nextSeq }).eq('id', id)
+      const { data, error } = await supabase.from('orders').update({ sequence: nextSeq }).eq('id', id).select('id')
       setRushUpdatingOrderId(null)
       if (error) {
-        pushToast(`Wystąpił błąd: ${error.message}`, 'error')
-        return
+        if (!opts?.cicho) pushToast(`Wystąpił błąd: ${error.message}`, 'error')
+        return false
+      }
+      if (!data || data.length === 0) {
+        if (!opts?.cicho) pushToast(`Nie zmieniono PILNE w zleceniu ${order.order_number ?? id} — brak uprawnień albo zlecenie zniknęło`, 'error')
+        return false
       }
       setOrders((prev) =>
         prev.map((o) => (o.id === id ? { ...o, sequence: nextSeq } : o)),
       )
+      return true
     },
     [isManager, pushToast],
   )

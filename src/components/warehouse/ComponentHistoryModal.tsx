@@ -166,7 +166,7 @@ function ComponentHistoryModal({ open, component, stockRows, movements, onClose,
     { key: 'doc', label: 'Dokument', render: (m) => m.reference_doc || '—' },
     {
       key: 'order',
-      label: 'Zamówienie',
+      label: 'Zlecenie',
       render: (m) =>
         m.order_number && onOpenOrder && m.order_id != null ? (
           <button type="button" className="btn-link" title="Otwórz kartę zlecenia" onClick={() => onOpenOrder(m)}>

@@ -55,8 +55,32 @@ describe('menu boczne — kolejność według roli', () => {
 
   it('pozostałe role mają układ podstawowy, bez gubienia grup', () => {
     expect(grupyDlaRoli('admin')).toBe(TAB_GROUPS)
-    expect(grupyDlaRoli('obsluga_klienta')).toBe(TAB_GROUPS)
+    expect(klucze('obsluga_klienta')).toEqual(klucze('admin'))
     expect([...klucze('magazynier')].sort()).toEqual([...klucze('admin')].sort())
+  })
+
+  const grupa = (role: string, id: string, maCrm = false) => {
+    const g = grupyDlaRoli(role, { maCrm }).find((x) => x.type === 'group' && x.id === id)
+    return g && g.type === 'group' ? [...g.tabs] : []
+  }
+
+  it('Szkło w Magazynie tylko dla ról z ruchami magazynowymi, u reszty w Produkcji (P4, U12)', () => {
+    for (const r of ['magazynier', 'kierownik_magazynu', 'kierownik_produkcji', 'admin']) {
+      expect(grupa(r, 'warehouse'), r).toContain('Szkło')
+      expect(grupa(r, 'production'), r).not.toContain('Szkło')
+    }
+    for (const r of ['obsluga_klienta', 'pracownik_produkcji']) {
+      expect(grupa(r, 'warehouse'), r).not.toContain('Szkło')
+      expect(grupa(r, 'production'), r).toContain('Szkło')
+    }
+  })
+
+  it('obsługa klienta z CRM ma CRM przed Zleceniami; bez CRM i inne role — bez zmian (P4, U12)', () => {
+    const zCrm = grupyDlaRoli('obsluga_klienta', { maCrm: true }).map((g) => (g.type === 'group' ? g.id : g.tab))
+    expect(zCrm.indexOf('CRM')).toBe(zCrm.indexOf('orders') - 1)
+    expect(klucze('obsluga_klienta').at(-1)).toBe('CRM')
+    expect(grupyDlaRoli('admin', { maCrm: true })).toBe(TAB_GROUPS)
+    expect([...zCrm].sort()).toEqual([...klucze('admin')].sort())
   })
 })
 

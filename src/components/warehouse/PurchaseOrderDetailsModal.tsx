@@ -228,6 +228,9 @@ export default function PurchaseOrderDetailsModal({
 
   const markSent = async () => {
     if (!purchaseOrder) return
+    // 11.12 (Paczka 4, TOP 8): „wysłane” nie wraca do szkicu — pytamy przed zmianą
+    const nrZd = purchaseOrder.zd_number ? ` ${purchaseOrder.zd_number}` : ''
+    if (!(await appConfirm(`Oznaczyć zamówienie${nrZd} jako wysłane do dostawcy? Szkicu nie da się już edytować.`, { title: 'Zamówienie wysłane', confirmLabel: 'Oznacz jako wysłane', cancelLabel: 'Nie, zostaw', tone: 'danger' }))) return
     const { error } = await supabase.rpc('mark_purchase_order_sent', { p_po_id: purchaseOrder.id })
     if (error) {
       pushToast(`Błąd: ${error.message}`, 'error')
@@ -256,8 +259,12 @@ export default function PurchaseOrderDetailsModal({
     onAfterAction()
   }
 
-  const cancelItem = async (itemId: number) => {
-    const { error } = await supabase.rpc('cancel_purchase_order_item', { p_po_item_id: itemId })
+  const cancelItem = async (item: PurchaseOrderItem) => {
+    // 11.12 (Paczka 4, TOP 8): zamknięta pozycja nie wraca — reszta nie przyjdzie z tego zamówienia
+    const name = componentById.get(item.component_id)?.name ?? `SKU #${item.component_id}`
+    const reszta = Math.max(0, Number(item.quantity_ordered ?? 0) - Number(item.quantity_received ?? 0))
+    if (!(await appConfirm(`Zamknąć pozycję „${name}”? Nieprzyjęta reszta (${reszta}) nie będzie już przyjmowana z tego zamówienia.`, { title: 'Zamknięcie pozycji', confirmLabel: 'Zamknij pozycję', cancelLabel: 'Nie, zostaw', tone: 'danger' }))) return
+    const { error } = await supabase.rpc('cancel_purchase_order_item', { p_po_item_id: item.id })
     if (error) {
       pushToast(`Błąd: ${error.message}`, 'error')
       return
@@ -336,7 +343,7 @@ export default function PurchaseOrderDetailsModal({
             Usuń
           </button>
         ) : canOperate && purchaseOrder.status !== 'draft' && (item.status_per_item === 'pending' || item.status_per_item === 'partial') ? (
-          <button type="button" className="btn btn-sm btn-danger" onClick={() => void cancelItem(item.id)}>
+          <button type="button" className="btn btn-sm btn-danger" onClick={() => void cancelItem(item)}>
             Zamknij pozycję
           </button>
         ) : null,

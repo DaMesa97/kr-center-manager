@@ -161,11 +161,15 @@ export default function OrderHistoryModal({ open, orderId, orderNumber, onClose 
   const [rows, setRows] = useState<AuditLogRow[]>([])
   const [loading, setLoading] = useState(false)
   const [orderCreatedAt, setOrderCreatedAt] = useState<string | null>(null)
+  // 11.12 (Paczka 4, U115): błąd odczytu ≠ „brak wpisów”
+  const [blad, setBlad] = useState(false)
+  const [ponow, setPonow] = useState(0)
 
   useEffect(() => {
     if (!open || !orderId) {
       setRows([])
       setOrderCreatedAt(null)
+      setBlad(false)
       return
     }
     let cancelled = false
@@ -185,7 +189,9 @@ export default function OrderHistoryModal({ open, orderId, orderNumber, onClose 
       ])
 
       if (!cancelled) {
+        setBlad(!!error)
         if (error) {
+          console.error('historia zlecenia (audit_log):', error)
           setRows([])
         } else {
           setRows((data ?? []) as AuditLogRow[])
@@ -203,7 +209,7 @@ export default function OrderHistoryModal({ open, orderId, orderNumber, onClose 
     return () => {
       cancelled = true
     }
-  }, [open, orderId])
+  }, [open, orderId, ponow])
 
   const timelineRows = useMemo(() => rows, [rows])
   const createdMeta = useMemo(() => {
@@ -223,17 +229,24 @@ export default function OrderHistoryModal({ open, orderId, orderNumber, onClose 
     <div className="modal-overlay" role="presentation" onClick={onClose}>
       <div className="order-history-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="audit-details-header">
-          <h2>Historia zmian zamówienia nr {orderNumber ?? '-'}</h2>
+          <h2>Historia zmian zlecenia nr {orderNumber ?? '-'}</h2>
           <button type="button" className="btn btn-icon btn-ghost" onClick={onClose}>
             X
           </button>
         </div>
-        <p className="audit-details-meta">Data utworzenia zamówienia: {createdMeta ?? '—'}</p>
+        <p className="audit-details-meta">Data utworzenia zlecenia: {createdMeta ?? '—'}</p>
 
         {loading ? (
           <Spinner center label="Ładowanie historii…" />
+        ) : blad ? (
+          <p className="no-results">
+            Nie udało się wczytać historii.{' '}
+            <button type="button" className="btn btn-sm btn-secondary" onClick={() => setPonow((n) => n + 1)}>
+              Spróbuj ponownie
+            </button>
+          </p>
         ) : timelineRows.length === 0 ? (
-          <p className="no-results">Brak wpisów historii dla tego zamówienia.</p>
+          <p className="no-results">Brak wpisów historii dla tego zlecenia.</p>
         ) : (
           <div>
             {timelineRows.map((row) => {

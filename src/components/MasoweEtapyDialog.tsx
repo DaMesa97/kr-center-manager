@@ -24,7 +24,7 @@ type Props = {
     order: Order,
     stageKey: string,
     category: string,
-    opts?: { force?: boolean; markInitials?: string; cicho?: boolean },
+    opts?: { force?: boolean; markInitials?: string; cicho?: boolean; zrodlo?: string },
   ) => Promise<StageCompleteResult>
   onClose: () => void
   /** po zapisie — odśwież listę; bezBledow = wszystko zapisane (wtedy App czyści zaznaczenie) */
@@ -47,7 +47,7 @@ export function etapyZlecenia(o: Order): StageDef[] {
   }
 }
 
-type Wynik = { zrobione: string[]; pominiete: string[]; braki: string[]; bledy: string[] }
+type Wynik = { zrobione: string[]; pominiete: string[]; braki: string[]; bledy: string[]; magazyn: string[] }
 
 /**
  * Audyt UX etap 5 (makieta „Wszystkie zlecenia” — pasek zaznaczonych): odhacz albo wstrzymaj
@@ -130,15 +130,20 @@ export default function MasoweEtapyDialog({ tryb, zlecenia: zleceniaNaWejsciu, m
   const nr = (o: Order) => String(o.order_number ?? o.id)
 
   const uruchom = async () => {
-    const w: Wynik = { zrobione: [], pominiete: plan.pominiete.map(nr), braki: [], bledy: [] }
+    const w: Wynik = { zrobione: [], pominiete: plan.pominiete.map(nr), braki: [], bledy: [], magazyn: [] }
     const lista = plan.doZrobienia
     setTrwa({ n: 0, z: lista.length })
     for (let i = 0; i < lista.length; i++) {
       const o = lista[i]
       try {
         if (tryb === 'odhacz') {
-          const res = await onStageComplete(o, etap, o.category ?? '', { markInitials: kto, cicho: true })
+          const res = await onStageComplete(o, etap, o.category ?? '', { markInitials: kto, cicho: true, zrodlo: 'komputer: akcja masowa' })
           if (res.status === 'ok') w.zrobione.push(nr(o))
+          else if (res.status === 'ok_magazyn_blad') {
+            // 11.12 (Paczka 4, U111): etap zapisany, magazyn trafił do Weryfikacji — jedno podsumowanie zamiast toastu na zlecenie
+            w.zrobione.push(nr(o))
+            w.magazyn.push(nr(o))
+          }
           else if (res.status === 'shortage') w.braki.push(nr(o))
           else w.bledy.push(`${nr(o)} (nie zapisano — spróbuj pojedynczo w tabeli)`)
         } else {
@@ -158,7 +163,8 @@ export default function MasoweEtapyDialog({ tryb, zlecenia: zleceniaNaWejsciu, m
     setTrwa(null)
     setWynik(w)
     const co = tryb === 'odhacz' ? `Zrobione: ${nazwaEtapu?.header ?? etap}` : `Wstrzymano ${nazwaEtapu?.header ?? etap}`
-    pushToast(`${co} w ${w.zrobione.length} zleceniach${w.braki.length || w.bledy.length ? ' — część pominięta, szczegóły w oknie' : ''}`, w.bledy.length ? 'error' : 'success')
+    const dopisek = w.braki.length || w.bledy.length ? ' — część pominięta, szczegóły w oknie' : w.magazyn.length ? ` — magazyn do sprawdzenia: ${w.magazyn.length}` : ''
+    pushToast(`${co} w ${w.zrobione.length} zleceniach${dopisek}`, w.bledy.length ? 'error' : w.magazyn.length ? 'info' : 'success')
     onDone(w.bledy.length === 0 && w.braki.length === 0)
   }
 
@@ -187,8 +193,11 @@ export default function MasoweEtapyDialog({ tryb, zlecenia: zleceniaNaWejsciu, m
               )}
               {wynik.braki.length > 0 && (
                 <p className="masowe-uwaga">
-                  Braki w magazynie — nie odhaczone: {wynik.braki.join(', ')}. Oznacz je pojedynczo w tabeli („Wydaj mimo braku”).
+                  Braki w magazynie — nie zapisane: {wynik.braki.join(', ')}. Oznacz je pojedynczo w tabeli („Wydaj mimo braku”).
                 </p>
+              )}
+              {wynik.magazyn.length > 0 && (
+                <p className="masowe-uwaga">Magazyn do sprawdzenia w Weryfikacji: {wynik.magazyn.join(', ')}</p>
               )}
               {wynik.bledy.length > 0 && <p className="masowe-blad">Błędy: {wynik.bledy.join('; ')}</p>}
             </div>

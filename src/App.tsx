@@ -144,6 +144,7 @@ import {
   type SzybkiFiltr,
   type ZapisanyWidok,
 } from './lib/szybkieFiltry'
+import { podsumowaniePilnych } from './lib/pilneMasowo'
 import { ackStationProblem, clearStationProblem, zapytajCoZrobiono } from './lib/stationProblemRpc'
 import { getOrderProblem } from './lib/orderProblem'
 import MyStationView from './components/MyStationView'
@@ -447,7 +448,7 @@ function App() {
   const [intDoorFilter, setIntDoorFilter] = useState<IntDoorFilter>(INT_DOOR_FILTER_DEFAULT)
   // CRM Po Drzwi: widoczność WYŁĄCZNIE z rpc current_user_has_crm() (superadmin
   // albo wpis w crm.dostep). Brak funkcji w bazie / brak dostępu = brak zakładki.
-  const { hasCrm, refreshCrmAccess } = useCrmAccess(currentUser?.id)
+  const { hasCrm, wczytane: crmWczytane, refreshCrmAccess } = useCrmAccess(currentUser?.id)
   // Ceny: legacy role bez zmian (manager/worker/sprzedawca widzą), nowe role wg uprawnień
   const canSeePrices = (() => {
     const r = currentUser?.role ?? ''
@@ -2302,10 +2303,15 @@ function App() {
     if (doZmiany.length === 0) return
     setMasowoPilne(true)
     try {
-      for (const o of doZmiany) await handleRushToggle(o, pilne)
-      pushToast(pilne ? `Oznaczono jako PILNE: ${doZmiany.length} zleceń` : `Zdjęto PILNE z ${doZmiany.length} zleceń`, 'success')
+      // 11.12 (Paczka 4, U110/T5): liczymy tylko zapisane w bazie; niezapisane zostają zaznaczone
+      const nieudane: Order[] = []
+      for (const o of doZmiany) {
+        if (!(await handleRushToggle(o, pilne, { cicho: true }))) nieudane.push(o)
+      }
+      const { tekst, wariant } = podsumowaniePilnych(pilne, doZmiany.length - nieudane.length, doZmiany.length, nieudane.map((o) => String(o.order_number ?? o.id)))
+      pushToast(tekst, wariant)
       // 11.12 (U109): po udanej akcji zaznaczenie znika (kolejna akcja nie trafi w te same zlecenia przez pomyłkę)
-      setLabelSelection(new Set())
+      setLabelSelection(new Set(nieudane.map((o) => o.id as number)))
     } finally {
       setMasowoPilne(false)
     }
@@ -2844,6 +2850,9 @@ function App() {
       return
     }
     if (didSetDefaultTabRef.current) return
+    // 11.12 (Paczka 4, U11): widoczność CRM przychodzi osobnym zapytaniem — bez czekania start w CRM
+    // (handlowiec) albo zapisany CRM przepadał, bo zakładki jeszcze nie było na liście
+    if (!crmWczytane) return
     const zapisany = czytajZapisanyStart(currentUser.id)
     setZapisanyStart(zapisany)
     const widoczne = visibleTabs as readonly string[]
@@ -2867,8 +2876,8 @@ function App() {
       if (error) console.error('Failed to check worker_stages:', error)
       ustaw(domyslnyStart(currentUser.role, !error && (data?.length ?? 0) > 0))
     })()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- tylko przy zalogowaniu; visibleTabs z tego samego renderu
-  }, [currentUser])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- tylko przy zalogowaniu (i po odpowiedzi o CRM); visibleTabs z tego samego renderu
+  }, [currentUser, crmWczytane])
 
   const startTab = useMemo(
     () => wybierzStart(zapisanyStart, startRoli, visibleTabs as readonly string[]),
@@ -3497,6 +3506,7 @@ function App() {
           onProblemAck={isManager ? (o) => problemKierownika(o, 'ack') : undefined}
           onProblemClear={isManager ? (o) => problemKierownika(o, 'clear') : undefined}
           zakladkaStartowa={kartaStart ?? undefined}
+          moznaKontrahentow={visibleTabs.includes('Kontrahenci')}
         />
       )}
       <OrderHistoryModal
@@ -3683,6 +3693,7 @@ function App() {
         warehouseAlertsCount={alertsBadgeCount}
         overdueCount={overdueCount + warningCount}
         role={currentUser?.role}
+        maCrm={hasCrm}
         startTab={startTab}
         startWlasny={zapisanyStart != null && zapisanyStart === startTab}
         onSetStart={currentUser ? ustawEkranStartowy : undefined}
@@ -3769,8 +3780,9 @@ function App() {
               isManager,
               pushToast,
               onRequestClose: handleRequestCloseOrderModal,
-              onPrintLabel: (o: Order) => setPrintLabelOrder(o),
-              onPrintDop: (o: Order) => setDopOrder(o),
+              // 11.12 (Paczka 4, 3.5): druk z bieżącego wiersza listy (realtime), nie z kopii z chwili otwarcia okna
+              onPrintLabel: (o: Order) => setPrintLabelOrder(orders.find((x) => x.id === o.id) ?? o),
+              onPrintDop: (o: Order) => setDopOrder(orders.find((x) => x.id === o.id) ?? o),
               onErpRetry: isManager
                 ? (o: Order) => {
                     if (o.id !== undefined) void retryErp({ id: o.id, order_number: o.order_number, category: o.category })
@@ -4966,6 +4978,7 @@ function App() {
                       onGlassReceived={(orderId) => void handleGlassReceived(orderId)}
                       tableWrapperRef={glassTableWrapperRef}
                       kategorieSzkla={visibleTabs.filter((t) => t === 'STA' || t === 'Disting')}
+                      mozeZamawiac={isManager}
                       onZmienKategorie={(k) => {
                         if (k === activeTab) return
                         pendingSubTabRef.current = 'Naświetla'

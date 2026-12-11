@@ -16,7 +16,7 @@ import {
   type MyTask,
   type StationWorker,
 } from '../lib/stationLogic'
-import type { StageCompleteResult, StockReleaseRow } from '../hooks/useMyStation'
+import { etapZapisany, type StageCompleteResult, type StockReleaseRow } from '../hooks/useMyStation'
 import StageWorkerConfirmDialog from './StageWorkerConfirmDialog'
 import { appConfirm } from '../lib/appDialogs'
 import { getOrderProblem, mozeZdjacProblem, orderProblemText, problemStatusText } from '../lib/orderProblem'
@@ -748,7 +748,7 @@ export default function MyStationView({
                   ],
                   // 09.12: przy reklamacji w oknie też widać, co było do poprawy
                   ...(confirmTask.isComplaint
-                    ? [complaintFixFields(confirmTask.order).slice(0, 2).map((f) => ({ label: f.label, value: f.value }))].filter((r) => r.length > 0)
+                    ? [complaintFixFields(confirmTask.order).map((f) => ({ label: f.label, value: f.value }))].filter((r) => r.length > 0)
                     : []),
                 ]
           }
@@ -772,7 +772,7 @@ export default function MyStationView({
                 setConfirmTask(null)
                 if (result.status === 'shortage') {
                   setShortageDialog({ task, shortages: result.shortages, markInitials })
-                } else if (result.status === 'ok') {
+                } else if (etapZapisany(result)) {
                   setLastDone({ task, initials: markInitials })
                 }
               } finally {
@@ -826,7 +826,7 @@ export default function MyStationView({
               const { task, markInitials } = shortageDialog
               const res = await onStageComplete(task.order, task.stageKey, task.category, { force: true, markInitials })
               setShortageDialog(null)
-              if (res.status === 'ok') setLastDone({ task, initials: markInitials })
+              if (etapZapisany(res)) setLastDone({ task, initials: markInitials })
             }
             void run()
           }}

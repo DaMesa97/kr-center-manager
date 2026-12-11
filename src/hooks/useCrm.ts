@@ -25,7 +25,7 @@ import type {
   CrmZasada,
   CrmZdarzenie,
 } from '../types/crm'
-import { CRM_AKCJA } from '../types/crm'
+import { CRM_AKCJA, zdarzenieLabel } from '../types/crm'
 import { CRM_DOKUMENTY_BUCKET, CRM_EDGE_DOKUMENTY, CRM_EDGE_SZKIC, CRM_FOLLOW_UP_DAYS, CRM_LOGO_PATH, CRM_NAGRANIE_BUCKET, CRM_OPEN_STATUSES, CRM_PROBKI_STYLU_ILE } from '../types/crm'
 import type { CrmDokument, CrmDokumentOdp, CrmDuplikat, CrmDuplikatLeada, CrmDzienWolny, CrmHistoriaWyslanych, CrmLicznik, CrmSzkic, CrmSzkicOdp, CrmMailOfertyOdp, CrmUsluga, CrmZamknijZadanie } from '../types/crm'
 import { fnErrorMessage } from '../lib/fnError'
@@ -986,10 +986,31 @@ export async function fetchDokumenty(leadId: string): Promise<Result<CrmDokument
   return { data: (data ?? []) as unknown as CrmDokument[], error: crmErrorFrom(error) }
 }
 
-/** RLS: aplikacja zmienia w crm.dokumenty TYLKO status (np. umowa → wyslana po Autenti, → podpisana po podpisie) */
-export async function updateDokumentStatus(id: string, status: string): Promise<CrmError | null> {
+/**
+ * RLS: aplikacja zmienia w crm.dokumenty TYLKO status (np. umowa → wyslana po Autenti, → podpisana po podpisie).
+ * `slad` (11.12, Paczka 4, F/U12): wpis `umowa_status` w historii klienta — było → jest, kto. Błąd wpisu
+ * nie cofa zmiany statusu (to tylko historia).
+ */
+export async function updateDokumentStatus(
+  id: string,
+  status: string,
+  slad?: { dokument: Pick<CrmDokument, 'lead_id' | 'oferta_id' | 'rodzaj' | 'numer' | 'status'>; userId: string | null },
+): Promise<CrmError | null> {
   const { error } = await crm().from('dokumenty').update({ status, updated_at: new Date().toISOString() }).eq('id', id)
-  return crmErrorFrom(error)
+  if (error) return crmErrorFrom(error)
+  if (slad && slad.dokument.status !== status) {
+    const d = slad.dokument
+    const { error: zErr } = await crm().from('zdarzenia').insert({
+      lead_id: d.lead_id,
+      oferta_id: d.oferta_id,
+      typ: 'umowa_status',
+      opis: zdarzenieLabel('umowa_status', { rodzaj: d.rodzaj, numer: d.numer, bylo: d.status, jest: status }),
+      kto: slad.userId,
+      dane: { dokument_id: id, rodzaj: d.rodzaj, numer: d.numer, bylo: d.status, jest: status, zrodlo: 'klik' },
+    })
+    if (zErr) console.warn('[CRM] status dokumentu: nie zapisano zdarzenia w historii:', zErr.message)
+  }
+  return null
 }
 
 /**
@@ -1541,9 +1562,17 @@ export async function deletePomoc(slug: string): Promise<CrmError | null> {
  * nic nie robi; przy `do_sprawdzenia` robi nową wersję. Wyjątek (np. „Brak notatki…”) wraca jako error.
  */
 /** 08.12: sam zapis notatki „Czego chce” (leady.podsumowanie) — gdy ofertę z notatki liczy nowe liczenie (cennik), a nie crm-oferta. */
-export async function zapiszNotatkeLeada(leadId: string, notatka: string): Promise<CrmError | null> {
-  const { error } = await crm().from('leady').update({ podsumowanie: notatka.trim() || null }).eq('id', leadId)
-  return crmErrorFrom(error)
+export async function zapiszNotatkeLeada(leadId: string, notatka: string, userId?: string | null): Promise<CrmError | null> {
+  const tekst = notatka.trim()
+  const { error } = await crm().from('leady').update({ podsumowanie: tekst || null }).eq('id', leadId)
+  if (error) return crmErrorFrom(error)
+  // 11.12 (Paczka 4, 3.17): kopia notatki w historii klienta — automat (rozmowy, maile) nadpisuje podsumowanie,
+  // a notatka handlowca ma zostać. Zdarzenie to historia: błąd zapisu nie cofa zapisanej notatki.
+  if (tekst) {
+    const { error: zErr } = await crm().from('zdarzenia').insert({ lead_id: leadId, typ: 'notatka', opis: tekst, kto: userId ?? null, dane: { zrodlo: 'reczna' } })
+    if (zErr) console.warn('[CRM] notatka: nie zapisano zdarzenia w historii:', zErr.message)
+  }
+  return null
 }
 
 export async function zlecOferteZNotatki(leadId: string, notatka: string | null): Promise<CrmError | null> {

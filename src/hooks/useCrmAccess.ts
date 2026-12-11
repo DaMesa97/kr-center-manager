@@ -20,9 +20,15 @@ export async function fetchHasCrmAccess(): Promise<boolean> {
   return data === true
 }
 
-/** true = pokazać zakładkę CRM Po Drzwi. Odpytuje raz na zalogowanego użytkownika. */
-export function useCrmAccess(userId: string | null | undefined): { hasCrm: boolean; refreshCrmAccess: () => Promise<void> } {
+/**
+ * true = pokazać zakładkę CRM Po Drzwi. Odpytuje raz na zalogowanego użytkownika.
+ * `wczytane` (11.12, Paczka 4, U11): odpowiedź już przyszła — ekran startowy czeka na nią, żeby
+ * handlowiec nie lądował w STA tylko dlatego, że zakładka CRM pojawiła się chwilę później.
+ */
+export function useCrmAccess(userId: string | null | undefined): { hasCrm: boolean; wczytane: boolean; refreshCrmAccess: () => Promise<void> } {
   const [hasCrm, setHasCrm] = useState(false)
+  // dla którego użytkownika przyszła odpowiedź (zmiana konta = znowu „nie wczytane”)
+  const [wczytaneDla, setWczytaneDla] = useState<string | null>(null)
 
   const refreshCrmAccess = useCallback(async () => {
     if (!userId) {
@@ -30,6 +36,7 @@ export function useCrmAccess(userId: string | null | undefined): { hasCrm: boole
       return
     }
     setHasCrm(await fetchHasCrmAccess())
+    setWczytaneDla(userId)
   }, [userId])
 
   useEffect(() => {
@@ -39,12 +46,14 @@ export function useCrmAccess(userId: string | null | undefined): { hasCrm: boole
       return
     }
     void fetchHasCrmAccess().then((v) => {
-      if (!cancelled) setHasCrm(v)
+      if (cancelled) return
+      setHasCrm(v)
+      setWczytaneDla(userId)
     })
     return () => {
       cancelled = true
     }
   }, [userId])
 
-  return { hasCrm, refreshCrmAccess }
+  return { hasCrm, wczytane: !!userId && wczytaneDla === userId, refreshCrmAccess }
 }

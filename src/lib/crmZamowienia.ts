@@ -59,11 +59,13 @@ export type ReklamacjaKr = {
 /** Stan jednego zlecenia KR z punktu widzenia sklepu. */
 export type StanZlecenia = 'anulowane' | 'wyslane' | 'gotowe' | 'prod'
 /** Status produkcji zamówienia sklepu (jedno słowo na liście). */
-export type StanZamowienia = 'brak' | 'bez_produkcji' | 'prod' | 'czesc' | 'gotowe' | 'wyslane' | 'reklamacja' | 'anulowane'
+export type StanZamowienia = 'brak' | 'bez_produkcji' | 'weryfikacja' | 'prod' | 'czesc' | 'gotowe' | 'wyslane' | 'reklamacja' | 'anulowane'
 
 export const STAN_ZAMOWIENIA: Record<StanZamowienia, { label: string; cls: string; title: string }> = {
   brak: { label: 'Brak zlecenia', cls: 'crm-status--todo', title: 'Drzwi w zamówieniu, a w KR Center nie ma jeszcze zlecenia' },
   bez_produkcji: { label: 'Bez produkcji', cls: 'crm-status--muted', title: 'Zamówienie bez zlecenia KR: drzwi „od ręki” z magazynu, akcesoria albo sprawa zamknięta w sklepie' },
+  // 11.12 (Paczka 4, U63): zlecenie z bota / Excela czeka w Weryfikacji, zanim pójdzie na produkcję
+  weryfikacja: { label: 'Czeka na weryfikację', cls: 'crm-status--todo', title: 'Zlecenie KR jest w Weryfikacji (dane do sprawdzenia przez biuro)' },
   prod: { label: 'W produkcji', cls: 'crm-status--working', title: 'Zlecenia KR w toku' },
   czesc: { label: 'Częściowo gotowe', cls: 'crm-status--todo', title: 'Część zleceń gotowa, część jeszcze w produkcji' },
   gotowe: { label: 'Gotowe', cls: 'crm-status--sent', title: 'Wszystkie zlecenia wydane z produkcji, czekają na wyjazd' },
@@ -153,7 +155,14 @@ export function stanZamowienia(z: ZamowienieSklep, zlecenia: Order[], reklamacje
   if (stany.every((s) => s === 'wyslane')) return 'wyslane'
   if (stany.every((s) => s === 'wyslane' || s === 'gotowe')) return 'gotowe'
   if (stany.some((s) => s === 'wyslane' || s === 'gotowe')) return 'czesc'
+  if (aktywne.some(czekaNaWeryfikacje)) return 'weryfikacja'
   return 'prod'
+}
+
+/** Zlecenie oznaczone do sprawdzenia (bot / Excel: extra_fields.needs_review). */
+function czekaNaWeryfikacje(o: Order): boolean {
+  const ef = o.extra_fields as Record<string, unknown> | null | undefined
+  return !!ef && typeof ef === 'object' && ef.needs_review === true
 }
 
 /** Powody, dla których zamówienie trafia do paska „wymaga uwagi” (pusta lista = w porządku). */
@@ -185,7 +194,7 @@ export function uwagiZamowienia(
       out.push(`przesyłka ${p?.nr ?? ''}: ${p ? (p.zwrot ? 'zwrot' : BL_STATUS_PACZKI[Number(p.status)] ?? `status ${p.status}`) : 'problem'}`.replace(/\s+:/, ':'))
     }
   }
-  if (stanWysylki(z) === 'list' && stan === 'prod') {
+  if (stanWysylki(z) === 'list' && (stan === 'prod' || stan === 'weryfikacja')) {
     out.push('list przewozowy już jest, a zlecenie KR jeszcze w produkcji')
   }
   return out

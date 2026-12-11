@@ -424,7 +424,7 @@ const alertColumns: DataTableColumn<StockAlert>[] = [
   {
     key: 'available',
     label: 'Dostępne',
-    title: 'Fizyczne − zarezerwowane pod zamówienia',
+    title: 'Fizyczne − zarezerwowane pod zlecenia',
     sortValue: (a) => a.available,
     render: (a) => (
       <>

@@ -159,7 +159,7 @@ export default function GlobalSearch({ open, onClose, onNavigate }: Props) {
             ref={inputRef}
             type="text"
             className="global-search-input"
-            placeholder="Szukaj zamówienia — nr zlecenia, firma, nr klienta, model…"
+            placeholder="Szukaj zlecenia — nr zlecenia, firma, nr klienta, model…"
             value={query}
             onChange={(e) => handleQueryChange(e.target.value)}
             onKeyDown={handleKeyDown}

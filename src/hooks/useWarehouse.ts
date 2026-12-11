@@ -916,7 +916,7 @@ export function useWarehouse({
           if (already) {
             // retry-safe: nic nie dublujemy, cicho
           } else if (noRecipe) {
-            pushToast('Brak receptur dla tego zamówienia — nic nie zarezerwowano', 'info')
+            pushToast('Brak receptur dla tego zlecenia — nic nie zarezerwowano', 'info')
           } else if (insufficient.length > 0) {
             const covered = insufficient.filter(
               (r) => Number(r.r_incoming_qty ?? 0) + Number(r.r_available_after ?? 0) >= 0,
@@ -1025,12 +1025,12 @@ export function useWarehouse({
         .in('status', ['released', 'partially_released'])
         .limit(1)
       if (releasedErr) {
-        pushToast(`Nie sprawdzono rezerwacji zamówienia — nie przeliczono: ${releasedErr.message}`, 'error')
+        pushToast(`Nie sprawdzono rezerwacji zlecenia — nie przeliczono: ${releasedErr.message}`, 'error')
         return
       }
       if (released && released.length > 0) {
         pushToast(
-          'Zamówienie ma już wydane komponenty — rezerwacje NIE zostały przeliczone. Zweryfikuj recepturowo ręcznie.',
+          'Zlecenie ma już wydane komponenty — rezerwacje NIE zostały przeliczone. Zweryfikuj recepturowo ręcznie.',
           'error',
         )
         return
@@ -1663,7 +1663,7 @@ export function useWarehouse({
       )
       if (totalRevalidated > 0) {
         pushToast(
-          `Przyjęcie zapisane (${validItems.length} poz.) — zaktualizowano ${totalRevalidated} zamówień`,
+          `Przyjęcie zapisane (${validItems.length} poz.) — zaktualizowano ${totalRevalidated} zleceń`,
           'success',
         )
       } else {
@@ -1825,7 +1825,7 @@ export function useWarehouse({
       )
       if (totalRevalidated > 0) {
         pushToast(
-          `Przesunięcie zapisane (${validItems.length} poz.) — zaktualizowano ${totalRevalidated} zamówień`,
+          `Przesunięcie zapisane (${validItems.length} poz.) — zaktualizowano ${totalRevalidated} zleceń`,
           'success',
         )
       } else {

@@ -481,6 +481,9 @@ export const CRM_ZDARZENIE_LABEL: Record<string, string> = {
   umowa_odstapienie: 'Odstąpienie od umowy',
   szkic: 'Szkic odpowiedzi',
   dopasowano: 'Dopisano do istniejącego klienta',
+  // 11.12 (Paczka 4): ślad w historii klienta — notatka „Czego chce” zapisana ręcznie, zmiana statusu dokumentu
+  notatka: 'Notatka handlowca',
+  umowa_status: 'Zmiana statusu dokumentu',
 }
 
 /**
@@ -537,6 +540,13 @@ export function zdarzenieLabel(typ: string, dane: Record<string, unknown> | null
     const n = typeof dane?.zamowien_dotad === 'number' ? dane.zamowien_dotad : null
     const notatka = typeof dane?.notatka === 'string' && dane.notatka ? ` — ${dane.notatka}` : ''
     return `Nowe zamówienie${n ? ` (dotąd zamówień: ${n})` : ''}${notatka}`
+  }
+  // 11.12 (Paczka 4, F/U12): zmiana statusu umowy (dokumentu) z karty klienta — było → jest
+  if (typ === 'umowa_status') {
+    const rodzaj = typeof dane?.rodzaj === 'string' ? CRM_DOKUMENT_RODZAJ[dane.rodzaj]?.label ?? dane.rodzaj : 'Dokument'
+    const numer = typeof dane?.numer === 'string' && dane.numer ? ` nr ${dane.numer}` : ''
+    const st = (v: unknown) => (typeof v === 'string' && v ? CRM_DOKUMENT_STATUS[v]?.label ?? v : '—')
+    return `${rodzaj}${numer}: ${st(dane?.bylo)} → ${st(dane?.jest)}`
   }
   if (typ === 'przegrany_automatycznie' && typeof dane?.powod === 'string') {
     return `Przegrany automatycznie: ${CRM_WYNIK_POWOD[dane.powod] ?? dane.powod} (30 dni bez kontaktu)`

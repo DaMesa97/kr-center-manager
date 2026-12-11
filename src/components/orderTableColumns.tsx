@@ -34,7 +34,7 @@ export type OrderTableCtx = {
   glassAllowances: GlassAllowance[]
   orderCommentsCounts: Map<number, { total: number; unread: number }>
   onOpenCommentsPanel: (order: Order) => void
-  onHandleRushToggle: (order: Order, checked: boolean) => void | Promise<void>
+  onHandleRushToggle: (order: Order, checked: boolean) => void | Promise<unknown>
   /** #87: flaga „problem" (reason null = zdejmij); brak = pozycji nie ma w menu Akcje */
   onHandleProblemToggle?: (order: Order, reason: string | null) => void | Promise<void>
   onApplyReleaseDateUpdate: (orderId: number, date: string) => void | Promise<void>

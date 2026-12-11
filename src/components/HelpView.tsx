@@ -25,7 +25,16 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone',
     body: (
       <>
-        <h4>Wersja 1.1.49: problem z hali do końca, także przy reklamacjach</h4>
+        <h4>Wersja 1.1.50: biuro — potwierdzenia, słownik, plan na karcie</h4>
+        <ul>
+          <li>Karta zlecenia: „Plan (wstępny)”; gdy firma nie ma dnia trasy — podpowiedź, kogo zapytać; gdy dane firm się nie wczytały — „plan niepewny”. W specyfikacji „Braki” zamiast „Usterki”.</li>
+          <li>Szkło: zamawianie szyby i „Zamów szyby (PDF)” tylko u kierownika. W menu Szkło jest w Magazynie dla magazynu, u pozostałych w Produkcji.</li>
+          <li>Potwierdzenia przed nieodwracalnym: „Oznacz jako wysłane” i „Zamknij pozycję” w ZD, dezaktywacja klucza API.</li>
+          <li>„Pilne” na zaznaczonych podaje, ile się zapisało („PILNE: 18 z 20”), niezapisane zostają zaznaczone. „Etap zrobiony” na zaznaczonych zbiera problemy z magazynem w jedno podsumowanie.</li>
+          <li>Formularz: „Zlecenie / Edytuj zlecenie / Nowe zlecenie”; przy anulowanym „Przywrócić może kierownik”; etykieta i DoP z aktualnych danych. Historia zmian przy błędzie ma „Spróbuj ponownie”.</li>
+          <li>Użytkownicy: poprawiona legenda ról. Przerwy firmy zmienia tylko administrator.</li>
+        </ul>
+        <h4>Wersja 1.1.49:problem z hali do końca, także przy reklamacjach</h4>
         <ul>
           <li>Problem zgłoszony przy reklamacji prowadzi prosto do reklamacji: powiadomienie z numerem reklamacji, w Reklamacjach „Przyjąłem” i „Załatwione”. Pulpit i Hala pokazują też problemy z reklamacji.</li>
           <li>„Załatwione” pyta, co zrobiono — odpowiedź dostaje zgłaszający, a na karcie zlecenia zostaje historia problemu.</li>
@@ -71,7 +80,7 @@ const SECTIONS: Section[] = [
         <ul>
           <li>Plan na karcie zlecenia uwzględnia <b>przerwy w pracy firmy</b>. Trasa, która wypada w przerwie, idzie na pierwszą trasę klienta po przerwie, a „gotowe do” liczy się bez dni przerwy. Pod planem jest dopisek, np. „trasa cz 24.12 wypada w przerwie (Przerwa świąteczna) — pierwsza trasa po przerwie”.</li>
           <li>Wpisana jest <b>przerwa świąteczna 21.12.2026 – 11.01.2027</b> (oba dni włącznie).</li>
-          <li>Przerwy są w <b>Ustawienia → Konfiguracja → Terminy realizacji</b>, pod regułami terminów: lista, „Dodaj przerwę” (nazwa, od, do) i „Usuń”. Zmieniać może administrator i kierownik produkcji.</li>
+          <li>Przerwy są w <b>Ustawienia → Konfiguracja → Terminy realizacji</b>, pod regułami terminów: lista, „Dodaj przerwę” (nazwa, od, do) i „Usuń”. Zmienia je tylko administrator.</li>
         </ul>
         <h4>Wersja 1.1.43: Plan — trasa w święto idzie tydzień naprzód</h4>
         <ul>

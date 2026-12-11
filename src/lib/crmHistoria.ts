@@ -230,13 +230,15 @@ export function zbudujHistorie(
       }
     }
     if (notatka) typ = 'Notatka handlowca'
+    const opisZd = notatka ? (z.opis ?? '').replace(/^notatka handlowca,\s*[a-ząćęłńóśźż_]+:\s*/i, '') : z.opis ?? ''
     wpisy.push({
       key: `z${z.id}`,
       at: z.created_at,
       rodzaj,
       typ,
       meta: kto,
-      opis: notatka ? (z.opis ?? '').replace(/^notatka handlowca,\s*[a-ząćęłńóśźż_]+:\s*/i, '') : z.opis ?? '',
+      // 11.12 (Paczka 4): opis taki sam jak etykieta (np. zmiana statusu umowy) — bez powtórzenia
+      opis: opisZd.trim() === typ.trim() ? '' : opisZd,
       plakietki: [],
       doklejone: [],
       techniczny: !notatka && TECHNICZNE.has(z.typ),

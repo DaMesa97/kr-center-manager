@@ -38,8 +38,15 @@ export type StockReleaseRow = {
 
 export type StageCompleteResult =
   | { status: 'ok' }
+  /** 11.12 (Paczka 4, U111): etap zapisany, ale zdjęcie z magazynu nie poszło (wpis w Weryfikacji) */
+  | { status: 'ok_magazyn_blad'; blad: string }
   | { status: 'error' }
   | { status: 'shortage'; shortages: StockReleaseRow[] }
+
+/** Etap jest zapisany (także gdy magazyn trzeba sprawdzić). */
+export function etapZapisany(r: StageCompleteResult): boolean {
+  return r.status === 'ok' || r.status === 'ok_magazyn_blad'
+}
 
 export function useMyStation({ pushToast, currentUser }: UseMyStationParams) {
   const [myStationOrders, setMyStationOrders] = useState<Order[]>([])
@@ -183,7 +190,8 @@ export function useMyStation({ pushToast, currentUser }: UseMyStationParams) {
       order: Order,
       stageKey: string,
       category: string,
-      opts?: { force?: boolean; markInitials?: string; cicho?: boolean },
+      /** zrodlo (11.12, Paczka 4): skąd zapis — trafia do zgłoszenia „magazyn do sprawdzenia” */
+      opts?: { force?: boolean; markInitials?: string; cicho?: boolean; zrodlo?: string },
     ): Promise<StageCompleteResult> => {
       const actualKey = stageKey.startsWith('titan_') ? stageKey.replace('titan_', '') : stageKey
 
@@ -267,9 +275,11 @@ export function useMyStation({ pushToast, currentUser }: UseMyStationParams) {
           kind: 'etap',
           stageKey: actualKey,
           error: releaseFailed,
-          source: 'komputer: moje stanowisko',
+          source: opts?.zrodlo ?? 'komputer: moje stanowisko',
         })
-        pushToast(`${order.order_number}${who}: ${releaseFailureMessage(zgloszone, 'etap', releaseFailed)}`, 'error')
+        // akcja masowa: jedno podsumowanie robi wywołujący (status ok_magazyn_blad)
+        if (!opts?.cicho) pushToast(`${order.order_number}${who}: ${releaseFailureMessage(zgloszone, 'etap', releaseFailed)}`, 'error')
+        return { status: 'ok_magazyn_blad', blad: releaseFailed }
       } else if (opts?.cicho) {
         // etap 5: odhaczanie wielu zleceń naraz — jedno podsumowanie robi wywołujący
       } else if (forcedCount > 0) {

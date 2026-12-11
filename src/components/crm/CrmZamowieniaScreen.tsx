@@ -100,7 +100,7 @@ function pasujeFiltr(w: Wiersz, f: Filtr): boolean {
   switch (f) {
     case 'wszystkie': return true
     case 'uwaga': return w.uwagi.length > 0
-    case 'prod': return w.stan === 'prod' || w.stan === 'czesc'
+    case 'prod': return w.stan === 'prod' || w.stan === 'czesc' || w.stan === 'weryfikacja'
     case 'list': return w.wysylka === 'list'
     case 'reklamacja': return w.stan === 'reklamacja' || !!w.z.reklamacyjne
     default: return w.stan === f

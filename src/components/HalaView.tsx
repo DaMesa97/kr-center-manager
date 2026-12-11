@@ -22,7 +22,7 @@ import { ustawWartoscEtapu } from '../lib/etapZapis'
 import { stationUndoMessage, undoStationTask } from '../lib/stationUndo'
 import { appPrompt } from '../lib/appDialogs'
 import { getOrderStageDefinitions, isReleaseDateEmpty, isRushOrderSequence, orderRouteMark, parseProductionStages } from '../utils'
-import type { StageCompleteResult, StockReleaseRow } from '../hooks/useMyStation'
+import { etapZapisany, type StageCompleteResult, type StockReleaseRow } from '../hooks/useMyStation'
 import StockShortageDialog from './StockShortageDialog'
 import Spinner from './Spinner'
 
@@ -38,7 +38,7 @@ type Props = {
     order: Order,
     stageKey: string,
     category: string,
-    opts?: { force?: boolean; markInitials?: string },
+    opts?: { force?: boolean; markInitials?: string; zrodlo?: string },
   ) => Promise<StageCompleteResult>
   onOpenOrder: (orderId: number) => void
   /** 11.12 (Paczka 3): problem przy reklamacji → podzakładka Reklamacje kategorii */
@@ -200,13 +200,13 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
   const odhacz = async (task: MyTask, kto: string, force = false) => {
     setZapis(taskKey(task))
     try {
-      const res = await onStageComplete(task.order, task.stageKey, task.category, { markInitials: kto, force })
+      const res = await onStageComplete(task.order, task.stageKey, task.category, { markInitials: kto, force, zrodlo: 'komputer: hala' })
       setOtwarte(null)
       if (res.status === 'shortage') {
         setBraki({ task, kto, rows: res.shortages })
         return
       }
-      if (res.status === 'ok') setOstatnie({ task, kto })
+      if (etapZapisany(res)) setOstatnie({ task, kto })
       await wczytaj(true)
       if (task.order.id != null) onPoZmianie?.(task.order.id)
     } finally {

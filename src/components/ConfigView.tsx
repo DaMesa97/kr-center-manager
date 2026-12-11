@@ -46,7 +46,7 @@ type ConfigViewProps = {
   isManager: boolean
   /** D59: edycja szablonów etykiet tylko admin / superadmin (domyślnie = isManager) */
   canEditTemplates?: boolean
-  /** przerwy firmy w app_config — zapis jak RLS current_user_is_admin (admin / kierownik produkcji) */
+  /** przerwy firmy w app_config — zmienia tylko admin (decyzja 11.12; RLS current_user_is_admin) */
   canEditPrzerwy?: boolean
   selectedConfigCategory: ConfigFormCategory
   setSelectedConfigCategory: Dispatch<SetStateAction<ConfigFormCategory>>

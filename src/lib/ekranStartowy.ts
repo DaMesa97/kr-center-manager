@@ -4,8 +4,9 @@
 
 const KLUCZ = 'ekran-startowy:'
 
-/** Zakładki, których nie da się ustawić jako startowe (moduł z osobnym dostępem). */
-const NIE_NA_START = new Set(['CRM', 'Szkło'])
+/** Zakładki, których nie da się ustawić jako startowe (skrót do podzakładki, nie ekran). */
+// 11.12 (Paczka 4, U11): CRM może być startowy — handlowiec zaczyna dzień w CRM
+const NIE_NA_START = new Set(['Szkło'])
 
 const ROLE_STANOWISKA = new Set(['worker', 'pracownik_produkcji', 'magazynier'])
 
@@ -23,7 +24,10 @@ export function domyslnyStart(role: string | null | undefined, maStanowisko: boo
   if (r === 'kierownik_magazynu') return 'Stany'
   if (r === 'magazynier') return maStanowisko ? 'Moje stanowisko' : 'Stany'
   if (r === 'pracownik_produkcji' || r === 'worker') return maStanowisko ? 'Moje stanowisko' : null
-  if (r === 'obsluga_klienta' || r === 'sprzedawca' || r === '') return null
+  // 11.12 (Paczka 4, U11): obsługa klienta z dostępem do CRM zaczyna w CRM; bez dostępu CRM nie jest
+  // widoczny i wybierzStart bierze pierwszą listę zleceń
+  if (r === 'obsluga_klienta') return 'CRM'
+  if (r === 'sprzedawca' || r === '') return null
   // admin, kierownicy, stary „manager”
   return 'Pulpit'
 }

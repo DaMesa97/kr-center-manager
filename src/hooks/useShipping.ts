@@ -16,7 +16,7 @@ type UseShippingParams = {
   setInternalDoorDetailsModal: React.Dispatch<
     React.SetStateAction<{ open: boolean; order: Order | null }>
   >
-  handleRushToggle: (order: Order, checked: boolean) => Promise<void>
+  handleRushToggle: (order: Order, checked: boolean) => Promise<unknown>
   isActive: boolean
 }
 
