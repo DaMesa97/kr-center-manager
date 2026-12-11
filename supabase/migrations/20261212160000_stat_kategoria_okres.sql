@@ -6,7 +6,7 @@
 --   PRZYJĘTE w okresie (data zamówienia; bez order_date: created_at w czasie polskim) → status, top firm, dzień tygodnia,
 --                                                                                       modele, kolory, przyjete(_szt);
 --   WYDANE w okresie (release_date) → czas realizacji, produkcja w czasie, systemy, wydane(_szt), bez_daty.
--- Wykresy w czasie: 'krok' = 'dzien' dla okresu do 62 dni (klucz 'YYYY-MM-DD'), dłuższy — 'miesiac' ('YYYY-MM').
+-- Wykresy w czasie: 'krok' = 'dzien' dla okresu do 63 dni (p_do - p_od <= 62) (klucz 'YYYY-MM-DD'), dłuższy — 'miesiac' ('YYYY-MM').
 -- Reguły jak stat_zlecenia_podsumowanie (wydane / zamknięte RO, przeniesienie z Excela 06.11 pomijane w czasach
 -- i produkcji, bez RO bazy MR Profil). Liczby przyjete / wydane bez anulowanych i bez drugich „nóg” par (Disting Plus,
 -- Titan) — tak samo jak kafle „Cała firma”, żeby się zgadzały.
@@ -100,7 +100,7 @@ begin
     'systemy', (
       select coalesce(jsonb_agg(jsonb_build_object('name', s.n, 'value', s.v) order by s.v desc, s.f), '[]'::jsonb)
       from (select system_t as n, sum(q0) as v, min(id) as f
-            from z where wyd_okres and not anul
+            from z where wyd_okres and not anul and not szac
             group by 1) s),
     'firmy', (
       select coalesce(jsonb_agg(jsonb_build_object('name', f.n, 'value', f.v, 'first', f.f) order by f.f), '[]'::jsonb)

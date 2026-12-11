@@ -95,23 +95,25 @@ export default function CategoryStatsDashboard({ category, podsumowanie, loading
   }, [okres, wlasny])
   const zakres = useMemo(() => zakresKategorii(okres, new Date(), wlasny), [okres, wlasny])
 
-  const [daneOkresu, setDaneOkresu] = useState<OkresKategorii | null>(null)
-  const [bladOkresu, setBladOkresu] = useState<string | null>(null)
+  // dane i błąd z kluczem „kategoria|od|do” — po zmianie okresu / kategorii stare nie mignęły ani przez klatkę
+  const kluczOkresu = zakres ? `${category}|${zakres.od}|${zakres.do}` : ''
+  const [wynik, setWynik] = useState<{ klucz: string; dane: OkresKategorii | null; blad: string | null } | null>(null)
+  const daneOkresu = wynik?.klucz === kluczOkresu ? wynik.dane : null
+  const bladOkresu = wynik?.klucz === kluczOkresu ? wynik.blad : null
   const nr = useRef(0)
   const wczytajOkres = useCallback(async () => {
     const moj = ++nr.current
-    setDaneOkresu(null)
-    setBladOkresu(null)
+    setWynik(null)
     if (!zakres) return
+    const klucz = `${category}|${zakres.od}|${zakres.do}`
     const { data, error } = await supabase.rpc('stat_kategoria_okres', { p_kategoria: category, p_od: zakres.od, p_do: zakres.do })
     if (moj !== nr.current) return
     if (error) {
-      setBladOkresu(error.message)
+      setWynik({ klucz, dane: null, blad: error.message })
       return
     }
     const d = parsujOkresKategorii(data)
-    if (!d) setBladOkresu('brak danych (uprawnienia?)')
-    else setDaneOkresu(d)
+    setWynik(d ? { klucz, dane: d, blad: null } : { klucz, dane: null, blad: 'brak danych (uprawnienia?)' })
   }, [category, zakres])
   useEffect(() => {
     void wczytajOkres()
@@ -157,7 +159,22 @@ export default function CategoryStatsDashboard({ category, podsumowanie, loading
     </div>
   )
 
-  if (zOkresu ? !daneOkresu && !bladOkresu : loading) {
+  if (zOkresu && bladOkresu) {
+    // bez wykresów — puste osie z zerami wyglądałyby jak prawdziwe zera
+    return (
+      <div className="stats-dashboard">
+        {pasek}
+        <div className="pasek-bledu" role="alert">
+          Nie udało się wczytać statystyk {nazwa} za okres ({bladOkresu}).{' '}
+          <button type="button" className="btn btn-sm btn-secondary" onClick={() => void wczytajOkres()}>
+            Spróbuj ponownie
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  if (zOkresu ? !daneOkresu : loading) {
     return (
       <div className="stats-dashboard">
         {pasek}
@@ -167,24 +184,18 @@ export default function CategoryStatsDashboard({ category, podsumowanie, loading
   }
 
   const opisOkresu = zOkresu ? 'wybrany okres' : 'cała historia'
+  // jak „Cała firma”: zlecenie logiczne liczy się raz — skrzydło STA pary Disting Plus w Disting, zestaw Titan w Bastionie
+  const PARY = 'Jak w „Cała firma”: skrzydło STA pary Disting Plus liczy się w Disting, zestaw Titan w Bastionie (wykresy niżej pokazują wszystkie wiersze tej kategorii).'
   const notka = { fontWeight: 400, fontSize: '0.8em', color: '#6b7280' } as const
 
   return (
     <div className="stats-dashboard">
       {pasek}
-      {bladOkresu && (
-        <div className="pasek-bledu" role="alert" style={{ marginBottom: 12 }}>
-          Nie udało się wczytać statystyk {nazwa} za okres ({bladOkresu}).{' '}
-          <button type="button" className="btn btn-sm btn-secondary" onClick={() => void wczytajOkres()}>
-            Spróbuj ponownie
-          </button>
-        </div>
-      )}
       {daneOkresu && (
         <div className="firma-stat__kafle" style={{ marginBottom: 12 }}>
           <div
             className="firma-stat__kafel"
-            title={`Duża liczba: zlecenia ${nazwa} z datą zamówienia w wybranym okresie. Mała: ile sztuk jest w tych zleceniach razem — jedno zlecenie może mieć kilka sztuk. Para Disting Plus i zestaw Titan liczą się raz; anulowane nie liczą się.`}
+            title={`Duża liczba: zlecenia ${nazwa} z datą zamówienia w wybranym okresie. Mała: ile sztuk jest w tych zleceniach razem — jedno zlecenie może mieć kilka sztuk. ${PARY} Anulowane nie liczą się.`}
           >
             <span>Przyjęte zlecenia</span>
             <b>{fmtLiczba(daneOkresu.przyjete)}</b>
@@ -192,7 +203,7 @@ export default function CategoryStatsDashboard({ category, podsumowanie, loading
           </div>
           <div
             className="firma-stat__kafel"
-            title={`Duża liczba: zlecenia ${nazwa} z datą wydania w wybranym okresie. Mała: ile sztuk wydano w tych zleceniach razem. Para Disting Plus i zestaw Titan liczą się raz; hurtowe przeniesienie z Excela z 06.11 nie liczy się.`}
+            title={`Duża liczba: zlecenia ${nazwa} z datą wydania w wybranym okresie. Mała: ile sztuk wydano w tych zleceniach razem. ${PARY} Hurtowe przeniesienie z Excela z 06.11 nie liczy się.`}
           >
             <span>Wydane zlecenia</span>
             <b>{fmtLiczba(daneOkresu.wydane)}</b>
