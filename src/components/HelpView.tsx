@@ -25,9 +25,13 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone',
     body: (
       <>
+        <h4>Wersja 1.1.43: Plan — trasa w święto idzie tydzień naprzód</h4>
+        <ul>
+          <li>Gdy trasa klienta wypada w święto, Plan przesuwa ją o tydzień naprzód (nie wstecz) i pisze o tym pod spodem, np. „trasa pt 25.12 wypada w święto — przesunięta tydzień naprzód”. Gdy kolejny tydzień też jest świętem (1.01) — następny.</li>
+        </ul>
         <h4>Wersja 1.1.42: karta zlecenia — wstępny plan na trasę</h4>
         <ul>
-          <li>Nowy kafelek <b>Plan</b> na karcie zlecenia: „gotowe do cz 04.02 → trasa pn 08.02”. Program bierze termin z reguł terminów i dzień trasy klienta (z danych firmy, a gdy go brak — z dnia produkcji zlecenia) i wybiera ostatnią trasę klienta przed terminem. „Gotowe do” to dzień produkcji — 2 dni robocze przed trasą, jak na Biurku logistyki. Trasy w święta są pomijane (wtedy tydzień wcześniej).</li>
+          <li>Nowy kafelek <b>Plan</b> na karcie zlecenia: „gotowe do cz 04.02 → trasa pn 08.02”. Program bierze termin z reguł terminów i dzień trasy klienta (z danych firmy, a gdy go brak — z dnia produkcji zlecenia) i wybiera ostatnią trasę klienta przed terminem. „Gotowe do” to dzień produkcji — 2 dni robocze przed trasą, jak na Biurku logistyki. Trasa, która wypada w święto, idzie tydzień naprzód (od 1.1.43).</li>
           <li>Jeśli przed terminem nie da się już zdążyć na żadną trasę, Plan jest czerwony i podaje najbliższą możliwą trasę.</li>
           <li>Odbiór osobisty — bez planu trasy; firma bez dnia trasy — podpowiedź, żeby go uzupełnić.</li>
         </ul>

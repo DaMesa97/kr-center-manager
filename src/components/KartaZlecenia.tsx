@@ -213,7 +213,9 @@ export default function KartaZlecenia({
       tekst: `gotowe do ${fmtKrotko(p.gotoweDo)} → trasa ${fmtKrotko(p.trasa)}`,
       dop: p.poTerminie
         ? `przed terminem nie zdąży już na trasę (${td.toLowerCase()}) — to najbliższa możliwa`
-        : `ostatnia trasa klienta (${td.toLowerCase()}) przed terminem`,
+        : p.swieto
+          ? `trasa ${fmtKrotko(p.swieto)} wypada w święto — przesunięta tydzień naprzód`
+          : `ostatnia trasa klienta (${td.toLowerCase()}) przed terminem`,
       zle: p.poTerminie,
     }
   }, [anulowane, wydane, deadline.overdueFrom, kategoria, order, firmy])

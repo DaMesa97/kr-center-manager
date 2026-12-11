@@ -72,41 +72,42 @@ export type PlanTrasy = {
   dzienProdukcji: DeskDay
   /** true = przed terminem nie ma już trasy, na którą da się zdążyć — podana najbliższa możliwa */
   poTerminie: boolean
+  /** trasa wypadła w święto i poszła tydzień naprzód — tu data tej trasy w święto */
+  swieto: Date | null
 }
 
 /**
- * Ostatnia trasa klienta nie później niż w dniu terminu, na którą jeszcze da się zdążyć
- * (gotowe w dniu produkcji = trasa − 2 dni robocze, nie wcześniej niż dziś).
- * Trasa w święto przepada (szukamy tydzień wcześniej). Gdy przed terminem już się nie da —
- * najbliższa możliwa trasa po dziś (poTerminie = true).
+ * Ostatnia trasa klienta nie później niż w dniu terminu. Trasa w święto idzie TYDZIEŃ NAPRZÓD
+ * (Tymek 11.12 — nie wstecz), także gdy wypadnie po terminie. Gotowe = trasa − 2 dni robocze.
+ * Gdy na tę trasę już się nie da zdążyć (gotowe < dziś) — najbliższa możliwa trasa (poTerminie = true).
  */
 export function planTrasy(termin: Date, trasaDzien: DeskDay, dzis = new Date()): PlanTrasy {
   const dow = DOW_OF[trasaDzien]
   const today = dzien(dzis)
-  const zrob = (trasa: Date, poTerminie: boolean): PlanTrasy => ({
+  const zrob = (trasa: Date, poTerminie: boolean, swieto: Date | null): PlanTrasy => ({
     trasa,
     gotoweDo: minusDniRobocze(trasa, 2),
     dzienTrasy: trasaDzien,
     dzienProdukcji: PROD_OF_ROUTE[trasaDzien],
     poTerminie,
+    swieto,
   })
-  // ostatni dzień tygodnia trasy ≤ termin
+  // ostatni dzień tygodnia trasy ≤ termin; święto → tydzień naprzód
   const r = dzien(termin)
   r.setDate(r.getDate() - ((r.getDay() - dow + 7) % 7))
-  for (let i = 0; i < 60; i++) {
-    if (czyDzienRoboczy(r)) {
-      if (minusDniRobocze(r, 2) < today) break
-      return zrob(new Date(r), false)
-    }
-    r.setDate(r.getDate() - 7)
+  let swieto: Date | null = null
+  for (let i = 0; i < 10 && !czyDzienRoboczy(r); i++) {
+    if (!swieto) swieto = new Date(r)
+    r.setDate(r.getDate() + 7)
   }
-  // przed terminem się nie da — najbliższa możliwa trasa
+  if (minusDniRobocze(r, 2) >= today) return zrob(new Date(r), false, swieto)
+  // na tę trasę już się nie zdąży — najbliższa możliwa (święta po drodze też idą tydzień naprzód)
   const n = new Date(today)
   for (let i = 0; i < 120; i++) {
-    if (n.getDay() === dow && czyDzienRoboczy(n) && minusDniRobocze(n, 2) >= today) return zrob(new Date(n), true)
+    if (n.getDay() === dow && czyDzienRoboczy(n) && minusDniRobocze(n, 2) >= today) return zrob(new Date(n), true, null)
     n.setDate(n.getDate() + 1)
   }
-  return zrob(new Date(n), true)
+  return zrob(new Date(n), true, null)
 }
 
 const KROTKIE = ['nd', 'pn', 'wt', 'śr', 'cz', 'pt', 'sb']
