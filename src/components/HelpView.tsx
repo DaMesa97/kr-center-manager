@@ -25,7 +25,15 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone',
     body: (
       <>
-        <h4>Wersja 1.1.50: biuro — potwierdzenia, słownik, plan na karcie</h4>
+        <h4>Wersja 1.1.51: Plan produkcji</h4>
+        <ul>
+          <li>Nowe: Produkcja → Plan produkcji. Kierownik układa tydzień pn–pt — każdy dzień to zlecenia gotowe tego dnia. Podpowiedź z tras, „Zatwierdź tydzień”.</li>
+          <li>Dopisane po zatwierdzeniu mają plakietkę DOPISANE. Co nie zdążyło, wraca na górę dzisiejszego planu z plakietką dnia, np. „Z PT 11.12”.</li>
+          <li>Moje stanowisko (też na telefonie): gdy jest plan na dziś, kolejka idzie wg planu (kolumna PLAN, „PLAN 2 / 7” na karcie NASTĘPNE), reszta w sekcji POZA PLANEM.</li>
+          <li>Biurko logistyki: kafel „Plan produkcji · x z n gotowe”, plakietka PLAN przy zleceniu, stan GOTOWE / W PRODUKCJI.</li>
+          <li>Usunięty nieużywany Plan wydań X/XX. Nową reklamację zakłada też obsługa klienta.</li>
+        </ul>
+        <h4>Wersja 1.1.50:biuro — potwierdzenia, słownik, plan na karcie</h4>
         <ul>
           <li>Karta zlecenia: „Plan (wstępny)”; gdy firma nie ma dnia trasy — podpowiedź, kogo zapytać; gdy dane firm się nie wczytały — „plan niepewny”. W specyfikacji „Braki” zamiast „Usterki”.</li>
           <li>Szkło: zamawianie szyby i „Zamów szyby (PDF)” tylko u kierownika. W menu Szkło jest w Magazynie dla magazynu, u pozostałych w Produkcji.</li>

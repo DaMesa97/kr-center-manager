@@ -61,7 +61,7 @@ const bezRoku = (s: string) => s.replace(/\.\d{4}$/, '')
 
 export default function PlanProdukcjiView({ canEdit, leadTimeRules, onOpenOrder, pushToast }: Props) {
   const przerwy = usePrzerwyFirmy()
-  const firmy = useFirmyTras()
+  const { mapa: firmy } = useFirmyTras()
   const dzis = useMemo(() => dzisRoboczy(new Date(), przerwy), [przerwy])
   const [pn, setPn] = useState<Date>(() => poniedzialekTygodnia(zIso(dzisRoboczy(new Date()))))
   const pnIso = isoDnia(pn)
