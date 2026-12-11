@@ -158,32 +158,35 @@ const tablica = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const nw = (v: unknown): NazwaWartosc[] =>
   tablica(v).map((x) => ({ name: String((x as NazwaWartosc).name ?? ''), value: liczba((x as NazwaWartosc).value) }))
 
+/** Jedna kategoria z bazy (stat_zlecenia_podsumowanie → kategorie[k] albo stat_kategoria_okres) → typ aplikacji. */
+export function normalizujKategorie(p: Record<string, unknown> | null | undefined): PodsumowanieKategorii {
+  const s = (p?.status ?? {}) as Record<string, unknown>
+  const dni = tablica(p?.dni).map(liczba)
+  return {
+    status: { zrealizowane: liczba(s.zrealizowane), w_produkcji: liczba(s.w_produkcji), anulowane: liczba(s.anulowane) },
+    bez_daty: liczba(p?.bez_daty),
+    realizacja: tablica(p?.realizacja).map((x) => {
+      const e = x as Record<string, unknown>
+      return { m: String(e.m ?? ''), suma: liczba(e.suma), n: liczba(e.n), min: liczba(e.min), max: liczba(e.max) }
+    }),
+    produkcja: tablica(p?.produkcja).map((x) => ({ m: String((x as { m?: unknown }).m ?? ''), szt: liczba((x as { szt?: unknown }).szt) })),
+    systemy: nw(p?.systemy),
+    firmy: tablica(p?.firmy).map((x) => {
+      const e = x as Record<string, unknown>
+      return { name: String(e.name ?? ''), value: liczba(e.value), first: liczba(e.first) }
+    }),
+    dni: [0, 1, 2, 3, 4, 5, 6].map((i) => dni[i] ?? 0),
+    modele: nw(p?.modele),
+    kolory: nw(p?.kolory),
+  }
+}
+
 /** Wynik RPC `stat_zlecenia_podsumowanie` → typy aplikacji (odporne na brakujące pola). */
 export function normalizujPodsumowanie(raw: unknown): PodsumowanieZlecen {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const kategorie: Record<string, PodsumowanieKategorii> = {}
   const kat = (r.kategorie && typeof r.kategorie === 'object' ? r.kategorie : {}) as Record<string, Record<string, unknown>>
-  for (const [k, p] of Object.entries(kat)) {
-    const s = (p?.status ?? {}) as Record<string, unknown>
-    const dni = tablica(p?.dni).map(liczba)
-    kategorie[k] = {
-      status: { zrealizowane: liczba(s.zrealizowane), w_produkcji: liczba(s.w_produkcji), anulowane: liczba(s.anulowane) },
-      bez_daty: liczba(p?.bez_daty),
-      realizacja: tablica(p?.realizacja).map((x) => {
-        const e = x as Record<string, unknown>
-        return { m: String(e.m ?? ''), suma: liczba(e.suma), n: liczba(e.n), min: liczba(e.min), max: liczba(e.max) }
-      }),
-      produkcja: tablica(p?.produkcja).map((x) => ({ m: String((x as { m?: unknown }).m ?? ''), szt: liczba((x as { szt?: unknown }).szt) })),
-      systemy: nw(p?.systemy),
-      firmy: tablica(p?.firmy).map((x) => {
-        const e = x as Record<string, unknown>
-        return { name: String(e.name ?? ''), value: liczba(e.value), first: liczba(e.first) }
-      }),
-      dni: [0, 1, 2, 3, 4, 5, 6].map((i) => dni[i] ?? 0),
-      modele: nw(p?.modele),
-      kolory: nw(p?.kolory),
-    }
-  }
+  for (const [k, p] of Object.entries(kat)) kategorie[k] = normalizujKategorie(p)
   const firmy = tablica(r.firmy).map((x) => ({ name: String((x as CompanyNameCount).name ?? ''), count: liczba((x as CompanyNameCount).count) }))
   return { kategorie, firmy, liczba: liczba(r.liczba) }
 }
@@ -202,6 +205,63 @@ export type WidokKategorii = {
   byWingColor: NazwaWartosc[]
 }
 
+/** 12.12: statystyki kategorii za wybrany okres (RPC `stat_kategoria_okres`). */
+export type OkresKategorii = {
+  od: string
+  do: string
+  /** wykresy w czasie: dni (okres do 62 dni) albo miesiące */
+  krok: 'dzien' | 'miesiac'
+  /** bez anulowanych i drugich „nóg” par — jak kafle „Cała firma” */
+  przyjete: number
+  przyjete_szt: number
+  wydane: number
+  wydane_szt: number
+  podsumowanie: PodsumowanieKategorii
+}
+
+export function parsujOkresKategorii(raw: unknown): OkresKategorii | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  return {
+    od: String(r.od ?? ''),
+    do: String(r.do ?? ''),
+    krok: r.krok === 'dzien' ? 'dzien' : 'miesiac',
+    przyjete: liczba(r.przyjete),
+    przyjete_szt: liczba(r.przyjete_szt),
+    wydane: liczba(r.wydane),
+    wydane_szt: liczba(r.wydane_szt),
+    podsumowanie: normalizujKategorie(r),
+  }
+}
+
+export type PunktOkna = { klucz: string; etykieta: string }
+
+/** Oś wykresów okresu: każdy dzień (klucz YYYY-MM-DD, etykieta DD.MM) albo każdy miesiąc (YYYY-MM) od `od` do `do`. */
+export function oknoOkresu(od: string, doDnia: string, krok: 'dzien' | 'miesiac'): PunktOkna[] {
+  const m1 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(od)
+  const m2 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(doDnia)
+  if (!m1 || !m2) return []
+  const out: PunktOkna[] = []
+  if (krok === 'dzien') {
+    const d = new Date(Number(m1[1]), Number(m1[2]) - 1, Number(m1[3]))
+    const koniec = new Date(Number(m2[1]), Number(m2[2]) - 1, Number(m2[3]))
+    for (let i = 0; d <= koniec && i < 400; i++) {
+      const dd = String(d.getDate()).padStart(2, '0')
+      const mm = String(d.getMonth() + 1).padStart(2, '0')
+      out.push({ klucz: `${d.getFullYear()}-${mm}-${dd}`, etykieta: `${dd}.${mm}` })
+      d.setDate(d.getDate() + 1)
+    }
+    return out
+  }
+  const d = new Date(Number(m1[1]), Number(m1[2]) - 1, 1)
+  const koniec = new Date(Number(m2[1]), Number(m2[2]) - 1, 1)
+  for (let i = 0; d <= koniec && i < 400; i++) {
+    out.push({ klucz: mies(d), etykieta: mies(d) })
+    d.setMonth(d.getMonth() + 1)
+  }
+  return out
+}
+
 /** Klucze ostatnich `rangeMonths` miesięcy (od najstarszego), jak dawne wykresy. */
 function oknoMiesiecy(rangeMonths: number, now: Date): string[] {
   const out: string[] = []
@@ -215,12 +275,14 @@ export function widokKategorii(
   rangeMonths: number,
   now: Date = new Date(),
   canon?: (name: unknown) => string,
+  /** 12.12: oś wybranego okresu (dni albo miesiące) zamiast ostatnich `rangeMonths` miesięcy */
+  oknoWlasne?: PunktOkna[],
 ): WidokKategorii {
   const s = p ?? pustePodsumowanie()
-  const okno = oknoMiesiecy(rangeMonths, now)
+  const okno: PunktOkna[] = oknoWlasne ?? oknoMiesiecy(rangeMonths, now).map((m) => ({ klucz: m, etykieta: m }))
 
   const prod = new Map(s.produkcja.map((x) => [x.m, x.szt]))
-  const productionData = okno.map((month) => ({ month, qty: prod.get(month) ?? 0 }))
+  const productionData = okno.map(({ klucz, etykieta }) => ({ month: etykieta, qty: prod.get(klucz) ?? 0 }))
 
   const firmy = new Map<string, number>()
   for (const f of s.firmy) {
@@ -243,9 +305,9 @@ export function widokKategorii(
     max = Math.max(max, r.max)
   }
   const real = new Map(s.realizacja.map((r) => [r.m, r]))
-  const avgRealizationByMonth = okno.map((month) => {
-    const r = real.get(month)
-    return { month, avg: r && r.n > 0 ? Math.round(r.suma / r.n) : 0 }
+  const avgRealizationByMonth = okno.map(({ klucz, etykieta }) => {
+    const r = real.get(klucz)
+    return { month: etykieta, avg: r && r.n > 0 ? Math.round(r.suma / r.n) : 0 }
   })
 
   const d = s.dni

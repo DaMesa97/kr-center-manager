@@ -25,6 +25,12 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta podpowiedź pilne na zapas szybciej para disting plus titan dzień wolny święto przerwa zaległe strzałki kolejność wstrzymana reklamacja stare zlecenia ukryto stare pokaż hala karta zlecenia kliknięcie plan produkcji kategoria zatwierdź tydzień kierownik działu podgląd plan dnia titan disting plus gotowe już odhaczony reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone zmień dzień produkcji hurtem kolumny biuro produkcja dane z na żywo wspólny okres audyt historia zmian kto zmienił szczegóły otwórz zlecenie statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
     body: (
       <>
+        <h4>Wersja 1.1.61: Statystyki kategorii za wybrany okres</h4>
+        <ul>
+          <li>Statystyki STA, Disting, ST, Techniczne, Bastion i Drzwi wewnętrzne mają u góry wybór okresu jak „Cała firma”: Cała historia, Ten rok, Dziś, Wczoraj, Ten tydzień, Ten miesiąc, Poprzedni miesiąc, Zakres… Okres zostaje zapamiętany i jest wspólny dla wszystkich kategorii.</li>
+          <li>W okresie: kafle „Przyjęte” i „Wydane” (liczba zleceń i sztuk), czas realizacji i produkcja z wydanych w okresie (dzień po dniu dla okresu do 2 miesięcy), status, top firm, dni tygodnia, modele i kolory — z przyjętych w okresie.</li>
+          <li>„Cała firma”: po najechaniu na kafel widać, co znaczą liczby — duża to zlecenia, mała to sztuki (drzwi, skrzydła, okna) w tych zleceniach.</li>
+        </ul>
         <h4>Wersja 1.1.60: podpowiedź — robimy szybciej, gdy jest moc</h4>
         <ul>
           <li><b>+ Podpowiedź</b> bierze wszystkie niezaplanowane zlecenia z trasą tego dnia (pn → śr, wt → czw, śr → pt, czw → pn, pt → wt), także te z dalekim terminem — jak jest wolna moc, nie czekamy na ich tydzień. Kolejność od najpilniejszych.</li>

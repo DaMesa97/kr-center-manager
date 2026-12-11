@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bar,
   BarChart,
@@ -17,8 +17,47 @@ import {
   type LabelProps,
   type PieLabelRenderProps,
 } from 'recharts'
-import { widokKategorii, type PodsumowanieKategorii } from '../../lib/statsZlecenia'
+import { oknoOkresu, parsujOkresKategorii, widokKategorii, type OkresKategorii, type PodsumowanieKategorii } from '../../lib/statsZlecenia'
+import { OKRESY, isoDnia, zakresOkresu, type OkresId } from '../../lib/statFirma'
+import { supabase } from '../../supabaseClient'
 import Spinner from '../Spinner'
+
+// 12.12 (uwaga właściciela: „tak jak Cała firma ma przedział czasowy, kategorie również powinny”): okres wspólny dla
+// wszystkich kategorii, zapamiętany na tym komputerze. „Cała historia” = dotychczasowy widok (kafle z całej historii,
+// wykresy z ostatnich N miesięcy).
+type OkresKat = 'calosc' | 'rok' | OkresId
+const OKRESY_KAT: ReadonlyArray<{ id: OkresKat; label: string }> = [
+  { id: 'calosc', label: 'Cała historia' },
+  { id: 'rok', label: 'Ten rok' },
+  ...OKRESY.filter((opcja) => opcja.id !== 'zakres'),
+  { id: 'zakres', label: 'Zakres…' },
+]
+const KLUCZ_OKRESU = 'stats.kategoria.okres'
+const KLUCZ_ZAKRESU = 'stats.kategoria.zakres'
+const czyOkresKat = (v: unknown): v is OkresKat => OKRESY_KAT.some((opcja) => opcja.id === v)
+
+function czytajLS<T>(klucz: string, domyslna: T, ok: (v: unknown) => boolean): T {
+  try {
+    const raw = localStorage.getItem(klucz)
+    if (raw == null) return domyslna
+    const v = JSON.parse(raw) as unknown
+    return ok(v) ? (v as T) : domyslna
+  } catch {
+    return domyslna
+  }
+}
+
+const fmtLiczba = (n: number) => n.toLocaleString('pl-PL')
+const fmtData = (iso: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : iso
+}
+
+function zakresKategorii(okres: OkresKat, dzis: Date, wlasny: { od: string; do: string }): { od: string; do: string } | null {
+  if (okres === 'calosc') return null
+  if (okres === 'rok') return { od: `${dzis.getFullYear()}-01-01`, do: isoDnia(dzis) }
+  return zakresOkresu(okres, dzis, wlasny)
+}
 
 type Props = {
   category: string
@@ -40,22 +79,130 @@ type Props = {
 export default function CategoryStatsDashboard({ category, podsumowanie, loading, canon, etykieta, tylkoZlecenia = false }: Props) {
   const nazwa = etykieta ?? category
   const [rangeMonths, setRangeMonths] = useState(12)
-  const widok = useMemo(() => widokKategorii(podsumowanie, rangeMonths, new Date(), canon), [podsumowanie, rangeMonths, canon])
+
+  // ── okres ──
+  const [okres, setOkres] = useState<OkresKat>(() => czytajLS<OkresKat>(KLUCZ_OKRESU, 'calosc', czyOkresKat))
+  const [wlasny, setWlasny] = useState<{ od: string; do: string }>(() =>
+    czytajLS(KLUCZ_ZAKRESU, { od: '', do: '' }, (v) => !!v && typeof v === 'object'),
+  )
+  useEffect(() => {
+    try {
+      localStorage.setItem(KLUCZ_OKRESU, JSON.stringify(okres))
+      localStorage.setItem(KLUCZ_ZAKRESU, JSON.stringify(wlasny))
+    } catch {
+      /* tryb prywatny */
+    }
+  }, [okres, wlasny])
+  const zakres = useMemo(() => zakresKategorii(okres, new Date(), wlasny), [okres, wlasny])
+
+  const [daneOkresu, setDaneOkresu] = useState<OkresKategorii | null>(null)
+  const [bladOkresu, setBladOkresu] = useState<string | null>(null)
+  const nr = useRef(0)
+  const wczytajOkres = useCallback(async () => {
+    const moj = ++nr.current
+    setDaneOkresu(null)
+    setBladOkresu(null)
+    if (!zakres) return
+    const { data, error } = await supabase.rpc('stat_kategoria_okres', { p_kategoria: category, p_od: zakres.od, p_do: zakres.do })
+    if (moj !== nr.current) return
+    if (error) {
+      setBladOkresu(error.message)
+      return
+    }
+    const d = parsujOkresKategorii(data)
+    if (!d) setBladOkresu('brak danych (uprawnienia?)')
+    else setDaneOkresu(d)
+  }, [category, zakres])
+  useEffect(() => {
+    void wczytajOkres()
+  }, [wczytajOkres])
+
+  const zOkresu = zakres != null
+  const zrodlo = zOkresu ? daneOkresu?.podsumowanie : podsumowanie
+  const okno = useMemo(() => (daneOkresu ? oknoOkresu(daneOkresu.od, daneOkresu.do, daneOkresu.krok) : undefined), [daneOkresu])
+  const widok = useMemo(
+    () => widokKategorii(zrodlo, rangeMonths, new Date(), canon, zOkresu ? okno : undefined),
+    [zrodlo, rangeMonths, canon, zOkresu, okno],
+  )
   const { bezPrawdziwejDaty, productionData, systemData, statusData, topCompaniesData, avgRealizationByMonth, byWeekday, byModel, byWingColor } = widok
   const avgRealizationDays = widok.realizacja?.avg ?? null
   const minRealizationDays = widok.realizacja?.min ?? null
   const maxRealizationDays = widok.realizacja?.max ?? null
   const liczbaZCzasem = widok.realizacja?.count ?? 0
 
-  if (loading) {
-    return <div className="stats-dashboard"><Spinner center label="Ładowanie…" /></div>
+  const pasek = (
+    <div className="firma-stat__pasek" style={{ marginBottom: 12 }}>
+      <div className="firma-stat__okresy" role="group" aria-label={`Okres statystyk ${nazwa}`}>
+        {OKRESY_KAT.map((opcja) => (
+          <button key={opcja.id} type="button" aria-pressed={okres === opcja.id} className={okres === opcja.id ? 'on' : ''} onClick={() => setOkres(opcja.id)}>
+            {opcja.label}
+          </button>
+        ))}
+      </div>
+      {okres === 'zakres' && (
+        <div className="firma-stat__zakres">
+          <label>
+            od <input type="date" className="search-input" value={zakres?.od ?? ''} onChange={(e) => setWlasny((w) => ({ ...w, od: e.target.value }))} />
+          </label>
+          <label>
+            do <input type="date" className="search-input" value={zakres?.do ?? ''} onChange={(e) => setWlasny((w) => ({ ...w, do: e.target.value }))} />
+          </label>
+        </div>
+      )}
+      {zakres && (
+        <span className="firma-stat__okres-tekst">
+          {zakres.od === zakres.do ? fmtData(zakres.od) : `${fmtData(zakres.od)} – ${fmtData(zakres.do)}`}
+        </span>
+      )}
+    </div>
+  )
+
+  if (zOkresu ? !daneOkresu && !bladOkresu : loading) {
+    return (
+      <div className="stats-dashboard">
+        {pasek}
+        <Spinner center label="Ładowanie…" />
+      </div>
+    )
   }
+
+  const opisOkresu = zOkresu ? 'wybrany okres' : 'cała historia'
+  const notka = { fontWeight: 400, fontSize: '0.8em', color: '#6b7280' } as const
 
   return (
     <div className="stats-dashboard">
+      {pasek}
+      {bladOkresu && (
+        <div className="pasek-bledu" role="alert" style={{ marginBottom: 12 }}>
+          Nie udało się wczytać statystyk {nazwa} za okres ({bladOkresu}).{' '}
+          <button type="button" className="btn btn-sm btn-secondary" onClick={() => void wczytajOkres()}>
+            Spróbuj ponownie
+          </button>
+        </div>
+      )}
+      {daneOkresu && (
+        <div className="firma-stat__kafle" style={{ marginBottom: 12 }}>
+          <div
+            className="firma-stat__kafel"
+            title={`Duża liczba: zlecenia ${nazwa} z datą zamówienia w wybranym okresie. Mała: ile sztuk jest w tych zleceniach razem — jedno zlecenie może mieć kilka sztuk. Para Disting Plus i zestaw Titan liczą się raz; anulowane nie liczą się.`}
+          >
+            <span>Przyjęte zlecenia</span>
+            <b>{fmtLiczba(daneOkresu.przyjete)}</b>
+            <small>{fmtLiczba(daneOkresu.przyjete_szt)} szt. w tych zleceniach</small>
+          </div>
+          <div
+            className="firma-stat__kafel"
+            title={`Duża liczba: zlecenia ${nazwa} z datą wydania w wybranym okresie. Mała: ile sztuk wydano w tych zleceniach razem. Para Disting Plus i zestaw Titan liczą się raz; hurtowe przeniesienie z Excela z 06.11 nie liczy się.`}
+          >
+            <span>Wydane zlecenia</span>
+            <b>{fmtLiczba(daneOkresu.wydane)}</b>
+            <small>{fmtLiczba(daneOkresu.wydane_szt)} szt. w tych zleceniach</small>
+          </div>
+        </div>
+      )}
       <div className="stats-grid-full">
         <div className="stats-card">
-          <h3>Średni czas realizacji — {nazwa} <span className="stats-period-note" style={{ fontWeight: 400, fontSize: '0.8em', color: '#6b7280' }}>(kafelki: cała historia; wykres: wybrany okres)</span></h3>
+          <h3>Średni czas realizacji — {nazwa} <span className="stats-period-note" style={notka}>{zOkresu ? '(zlecenia wydane w wybranym okresie)' : '(kafelki: cała historia; wykres: wybrany okres)'}</span></h3>
           {bezPrawdziwejDaty > 0 && (
             <p className="stats-note" style={{ color: '#b45309', margin: '0 0 8px' }}>
               Pominięto {bezPrawdziwejDaty} zleceń przeniesionych hurtem z Excela 06.11 (jedna wspólna data wydania) — czas realizacji i wykres produkcji liczone tylko z prawdziwych dat.
@@ -108,8 +255,8 @@ export default function CategoryStatsDashboard({ category, podsumowanie, loading
       <div className="stats-grid">
         <div className="stats-card">
           <div className="stats-card-header">
-            <h3 title="Suma drzwi z wydanych zleceń wg miesiąca daty wydania">Produkcja w czasie {nazwa}</h3>
-            <select
+            <h3 title={`Suma drzwi z wydanych zleceń wg ${daneOkresu?.krok === 'dzien' ? 'dnia' : 'miesiąca'} daty wydania`}>Produkcja w czasie {nazwa}</h3>
+            {!zOkresu && <select
               className="day-filter"
               value={rangeMonths}
               onChange={(e) => setRangeMonths(Number(e.target.value))}
@@ -118,7 +265,7 @@ export default function CategoryStatsDashboard({ category, podsumowanie, loading
               <option value={6}>6 miesięcy</option>
               <option value={12}>12 miesięcy</option>
               <option value={24}>24 miesiące</option>
-            </select>
+            </select>}
           </div>
           <ResponsiveContainer width="100%" height={300}>
             <LineChart data={productionData}>
@@ -133,7 +280,7 @@ export default function CategoryStatsDashboard({ category, podsumowanie, loading
         </div>
 
         {!tylkoZlecenia && <div className="stats-card">
-          <h3>Rozkład per system (zrealizowane) {nazwa}</h3>
+          <h3>Rozkład per system (zrealizowane) {nazwa}{zOkresu && <span style={notka}> (wydane w okresie)</span>}</h3>
           <ResponsiveContainer width="100%" height={300}>
             <BarChart data={systemData}>
               <CartesianGrid strokeDasharray="3 3" />
@@ -147,7 +294,7 @@ export default function CategoryStatsDashboard({ category, podsumowanie, loading
         </div>}
 
         <div className="stats-card">
-          <h3>Status zamówień {nazwa}</h3>
+          <h3 title={zOkresu ? 'Zlecenia przyjęte w wybranym okresie — co się z nimi dzieje teraz' : undefined}>Status zamówień {nazwa}{zOkresu && <span style={notka}> (przyjęte w okresie)</span>}</h3>
           {(() => {
             const total = statusData.reduce((s, d) => s + (Number(d.value) || 0), 0)
             return (
@@ -217,7 +364,7 @@ export default function CategoryStatsDashboard({ category, podsumowanie, loading
         </div>
 
         <div className="stats-card">
-          <h3>Top 10 firm {nazwa} <span style={{ fontWeight: 400, fontSize: '0.8em', color: '#6b7280' }}>(cała historia, bez anulowanych)</span></h3>
+          <h3>Top 10 firm {nazwa} <span style={notka}>({zOkresu ? 'przyjęte w okresie' : opisOkresu}, bez anulowanych)</span></h3>
           <ResponsiveContainer width="100%" height={400}>
             <BarChart data={topCompaniesData} layout="vertical">
               <CartesianGrid strokeDasharray="3 3" />
@@ -233,7 +380,7 @@ export default function CategoryStatsDashboard({ category, podsumowanie, loading
 
       <div className="stats-grid-full">
         <div className="stats-card">
-          <h3>Zamówienia per dzień tygodnia — {nazwa}</h3>
+          <h3>Zamówienia per dzień tygodnia — {nazwa}{zOkresu && <span style={notka}> (przyjęte w okresie)</span>}</h3>
           <ResponsiveContainer width="100%" height={280}>
             <BarChart data={byWeekday}>
               <CartesianGrid strokeDasharray="3 3" />
@@ -248,7 +395,7 @@ export default function CategoryStatsDashboard({ category, podsumowanie, loading
 
       {!tylkoZlecenia && <div className="stats-grid-full">
         <div className="stats-card">
-          <h3>Rozkład per model — {nazwa} <span style={{ fontWeight: 400, fontSize: '0.8em', color: '#6b7280' }}>(wszystkie nieanulowane)</span></h3>
+          <h3>Rozkład per model — {nazwa} <span style={notka}>({zOkresu ? 'przyjęte w okresie, bez anulowanych' : 'wszystkie nieanulowane'})</span></h3>
           <ResponsiveContainer width="100%" height={450}>
             <BarChart data={byModel} layout="vertical">
               <CartesianGrid strokeDasharray="3 3" />
@@ -263,7 +410,7 @@ export default function CategoryStatsDashboard({ category, podsumowanie, loading
 
       {!tylkoZlecenia && <div className="stats-grid-full">
         <div className="stats-card">
-          <h3>Rozkład per kolor skrzydła — {nazwa} <span style={{ fontWeight: 400, fontSize: '0.8em', color: '#6b7280' }}>(wszystkie nieanulowane)</span></h3>
+          <h3>Rozkład per kolor skrzydła — {nazwa} <span style={notka}>({zOkresu ? 'przyjęte w okresie, bez anulowanych' : 'wszystkie nieanulowane'})</span></h3>
           <ResponsiveContainer width="100%" height={450}>
             <BarChart data={byWingColor} layout="vertical">
               <CartesianGrid strokeDasharray="3 3" />
