@@ -121,6 +121,11 @@ export function isSuperadminRole(role: string | null | undefined): boolean {
   return role === R.SUPERADMIN
 }
 
+// TOP 4 (11.12): nową reklamację zakłada kierownik albo biuro (obsługa klienta) — RLS complaints_insert to samo.
+export function canCreateComplaintRole(role: string | null | undefined): boolean {
+  return isManagerRole(role) || role === R.OBSLUGA
+}
+
 // "Kierownik" = role z szerokimi uprawnieniami (do gate'ów typu dawne isManager).
 export function isManagerRole(role: string | null | undefined): boolean {
   const r = String(role ?? '')

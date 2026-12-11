@@ -164,7 +164,7 @@ import { useCrmAccess } from './hooks/useCrmAccess'
 import FeedbackFab from './components/FeedbackFab'
 import PrintLabelModal from './components/PrintLabelModal'
 import BatchPrintComboModal from './components/BatchPrintComboModal'
-import { can, canEditPrintTemplates, canManageUsers, isAdminRole, isCategoryScoped, isManagerRole, isSuperadminRole, scopeByCategory, usersScopeFor } from './lib/permissions'
+import { can, canCreateComplaintRole, canEditPrintTemplates, canManageUsers, isAdminRole, isCategoryScoped, isManagerRole, isSuperadminRole, scopeByCategory, usersScopeFor } from './lib/permissions'
 import { findCompanyInfo } from './lib/companyMatch'
 import { ORDER_LIST_COLUMNS, brakKolumnyWLiscie, orderSelect } from './lib/orderColumns'
 import { mergeIncomingStages } from './lib/stageWrites'
@@ -3595,7 +3595,7 @@ function App() {
         order={archiwalneNaMiejscu}
         onClose={() => setArchiwalneNaMiejscu(null)}
         onCreateComplaint={
-          isManager
+          canCreateComplaintRole(currentUser?.role)
             ? (a) => {
                 setArchiwalneNaMiejscu(null)
                 handleCreateComplaintFromArchive(a)
@@ -4948,6 +4948,7 @@ function App() {
                   <ComplaintsView
                     activeTab={activeTab}
                     isManager={isManager}
+                    canAddComplaint={canCreateComplaintRole(currentUser?.role)}
                     filteredComplaints={filteredComplaints}
                     orderStageColumnDefs={orderStageColumnDefs}
                     linkedComplaints={linkedComplaints}

@@ -22,6 +22,8 @@ import { modelSystemCol } from './orderTableColumns'
 type ComplaintsViewProps = {
   activeTab: string
   isManager: boolean
+  /** kierownik albo obsługa klienta */
+  canAddComplaint?: boolean
   filteredComplaints: Complaint[]
   orderStageColumnDefs: StageDef[]
   linkedComplaints: Complaint[]
@@ -50,6 +52,7 @@ type ComplaintsViewProps = {
 export default function ComplaintsView({
   activeTab,
   isManager,
+  canAddComplaint = isManager,
   filteredComplaints,
   orderStageColumnDefs,
   linkedComplaints,
@@ -682,7 +685,7 @@ export default function ComplaintsView({
 
   return (
     <div className="complaints-view">
-      {isManager && (
+      {canAddComplaint && (
         <button type="button" className="btn btn-success" onClick={onAddComplaint}>
           + Nowa reklamacja
         </button>
