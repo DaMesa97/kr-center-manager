@@ -6,7 +6,7 @@ import type { AppNotification } from '../types'
 type Props = {
   currentUserId: string
   /** orderId: powiadomienie dotyczy konkretnego zlecenia (audyt UX 2c — prowadzi do sprawy) */
-  onNavigate: (tab: string, orderId?: number | null) => void
+  onNavigate: (tab: string, orderId?: number | null, complaintId?: number | null) => void
 }
 
 const TYPE_ICON: Record<string, React.ReactNode> = {
@@ -103,7 +103,7 @@ export default function NotificationBell({ currentUserId, onNavigate }: Props) {
       setItems((prev) => prev.map((x) => (x.id === n.id ? { ...x, is_read: true } : x)))
       await supabase.from('notifications').update({ is_read: true }).eq('id', n.id)
     }
-    if (n.link_tab || n.link_order_id) onNavigate(n.link_tab ?? '', n.link_order_id)
+    if (n.link_tab || n.link_order_id || n.link_complaint_id) onNavigate(n.link_tab ?? '', n.link_order_id, n.link_complaint_id ?? null)
     setOpen(false)
   }
 

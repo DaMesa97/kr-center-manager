@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, type MutableRefObject, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import { ST_MIXED_STAGE_DEFS, ST_STAGE_DEFS, ST_TITAN_STAGE_DEFS } from '../constants'
 import ProductionStageCell from './ProductionStageCell'
 import DataTable, { type DataTableColumn } from './DataTable'
-import type { Complaint, Order, StageDef, StStageLayoutMode, WhatComplained } from '../types'
+import type { Complaint, Order, StageDef, StStageLayoutMode, ToastVariant, WhatComplained } from '../types'
 import {
   distingPlusMirrorTitle,
   getComplaintBlockedStages,
@@ -15,7 +15,8 @@ import {
   stStageCellKind,
 } from '../utils'
 import { appConfirm } from '../lib/appDialogs'
-import { getOrderProblem, orderProblemText } from '../lib/orderProblem'
+import { getOrderProblem, orderProblemText, problemStatusText } from '../lib/orderProblem'
+import { ackStationProblem, clearStationProblem, zapytajCoZrobiono } from '../lib/stationProblemRpc'
 import { modelSystemCol } from './orderTableColumns'
 
 type ComplaintsViewProps = {
@@ -37,6 +38,13 @@ type ComplaintsViewProps = {
   onCancelComplaint: (complaint: Complaint) => void
   onRestoreComplaint: (complaint: Complaint) => void | Promise<void>
   onCompleteComplaint: (complaint: Complaint, done: boolean) => void | Promise<void>
+  /** 11.12 (Paczka 3): reklamacja do podświetlenia (powiadomienie / Pulpit / Hala) */
+  fokusId?: number | null
+  /** podświetlenie zużyte (widok zamknięty) */
+  onFokusKoniec?: () => void
+  /** po „Przyjąłem” / „Załatwione” — nowe extra_fields z bazy */
+  onProblemZmiana?: (complaintId: number, extra: Complaint['extra_fields'] | null) => void
+  pushToast?: (msg: string, variant: ToastVariant) => void
 }
 
 export default function ComplaintsView({
@@ -53,7 +61,61 @@ export default function ComplaintsView({
   onCancelComplaint,
   onRestoreComplaint,
   onCompleteComplaint,
+  fokusId = null,
+  onFokusKoniec,
+  onProblemZmiana,
+  pushToast,
 }: ComplaintsViewProps) {
+  // 11.12 (Paczka 3): wiersz z powiadomienia — przewiń do niego raz, gdy pojawi się na liście
+  const przewinietyDla = useRef<number | null>(null)
+  useEffect(() => {
+    if (fokusId == null || przewinietyDla.current === fokusId) return
+    if (!filteredComplaints.some((c) => c.id === fokusId)) return
+    przewinietyDla.current = fokusId
+    requestAnimationFrame(() => {
+      tableWrapperRef.current?.querySelector('.orders-table-row--fokus')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
+  }, [fokusId, filteredComplaints, tableWrapperRef])
+  const fokusKoniecRef = useRef(onFokusKoniec)
+  fokusKoniecRef.current = onFokusKoniec
+  useEffect(() => () => fokusKoniecRef.current?.(), [])
+
+  // 11.12 (Paczka 3, T3/U18…): problemy z hali przy reklamacjach — kierownik przyjmuje / zamyka tutaj
+  const zProblemem = useMemo(
+    () => filteredComplaints.flatMap((c) => {
+      const p = getOrderProblem(c as Pick<Order, 'extra_fields'>)
+      return p && c.id != null ? [{ c, p }] : []
+    }),
+    [filteredComplaints],
+  )
+  const [problemZapis, setProblemZapis] = useState<number | null>(null)
+  const problemAkcja = async (c: Complaint, co: 'ack' | 'clear') => {
+    if (c.id == null) return
+    let coZrobiono: string | undefined
+    if (co === 'clear') {
+      const odp = await zapytajCoZrobiono(`reklamacja ${c.complaint_number ?? ''}`, getOrderProblem(c as Pick<Order, 'extra_fields'>)?.reason ?? 'problem')
+      if (odp === null) return
+      coZrobiono = odp
+    }
+    setProblemZapis(c.id)
+    try {
+      const { extra, error } = co === 'ack' ? await ackStationProblem('complaint', c.id) : await clearStationProblem('complaint', c.id, coZrobiono)
+      if (error) {
+        pushToast?.(`Nie zapisano: ${error}`, 'error')
+        return
+      }
+      onProblemZmiana?.(c.id, extra as Complaint['extra_fields'] | null)
+      pushToast?.(
+        co === 'ack'
+          ? `Przyjęto problem z reklamacji ${c.complaint_number ?? ''} — zgłaszający to zobaczy`
+          : `Zdjęto problem z reklamacji ${c.complaint_number ?? ''} — zgłaszający dostał powiadomienie`,
+        'success',
+      )
+    } finally {
+      setProblemZapis(null)
+    }
+  }
+
   // Układ etapów ST liczony po REKLAMACJACH, nie po liście zamówień (przegląd 17.11):
   // gdy aktywne zlecenia ST były same Titany, zwykła reklamacja ST traciła CNC/OŚC/SKR/MON/MAG.
   const stOrdersStageLayout = useMemo(() => {
@@ -611,7 +673,7 @@ export default function ComplaintsView({
   const tableProps = {
     rows: filteredComplaints,
     rowKey: (c: Complaint) => c.id ?? c.complaint_number,
-    rowClassName: complaintRowClass,
+    rowClassName: (c: Complaint) => `${complaintRowClass(c)}${fokusId != null && c.id === fokusId ? ' orders-table-row--fokus' : ''}`,
     wrapperClassName: 'orders-table-wrapper',
     tableWrapperRef,
     emptyText: 'Brak reklamacji',
@@ -624,6 +686,32 @@ export default function ComplaintsView({
         <button type="button" className="btn btn-success" onClick={onAddComplaint}>
           + Nowa reklamacja
         </button>
+      )}
+      {zProblemem.length > 0 && (
+        <section className="complaints-problemy" aria-label="Problemy z hali przy reklamacjach">
+          <b>Problemy z hali ({zProblemem.length})</b>
+          {zProblemem.map(({ c, p }) => (
+            <div key={c.id} className={`complaints-problem${c.id === fokusId ? ' complaints-problem--fokus' : ''}`}>
+              <span>
+                ⚠ <b>{c.complaint_number}</b>
+                {c.order_number ? ` (zlecenie ${c.order_number})` : ''} · {p.reason}
+                {p.by ? ` — ${p.by}` : ''} · {problemStatusText(p)}
+              </span>
+              {isManager && (
+                <span className="complaints-problem-akcje">
+                  {!p.seenAt && (
+                    <button type="button" className="btn btn-sm btn-primary" disabled={problemZapis === c.id} onClick={() => void problemAkcja(c, 'ack')}>
+                      Przyjąłem
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-sm btn-secondary" disabled={problemZapis === c.id} onClick={() => void problemAkcja(c, 'clear')}>
+                    Załatwione
+                  </button>
+                </span>
+              )}
+            </div>
+          ))}
+        </section>
       )}
       {(activeTab === 'STA' || activeTab === 'Disting' || activeTab === 'Bastion') && (
         <DataTable {...tableProps} columns={staColumns} />

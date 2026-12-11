@@ -4,7 +4,7 @@ import { supabase } from '../../supabaseClient'
 import Spinner from '../Spinner'
 import DataTable, { type DataTableColumn } from '../DataTable'
 import { appAlert, appConfirm } from '../../lib/appDialogs'
-import { pozycjeDoKorekty, sprawdzKorekte, type RuchKorekty } from '../../lib/korektaDokumentu'
+import { dopiskiPoKorekcie, pozycjeDoKorekty, sprawdzKorekte, zdZUwag, type RuchKorekty, type WynikKorektyZBazy } from '../../lib/korektaDokumentu'
 import type { ToastVariant } from '../../types'
 
 export type DocumentDetailsModalProps = {
@@ -234,10 +234,16 @@ export default function DocumentDetailsModal({
     if (w.bledy.length) { pushToast?.(w.bledy.join('\n'), 'error'); return }
     if (!w.pozycje.length) { pushToast?.('Nic nie zmieniono — wpisz mniejszą ilość przy pozycji, którą korygujesz', 'error'); return }
     if (powod.trim().length < 3) { pushToast?.('Wpisz powód korekty (co najmniej 3 znaki)', 'error'); return }
+    // 11.12 (Paczka 3, U41/U101/T9): numer ZD z uwag pozycji („Przyjęcie z ZD-…”) zamiast ogólnego „zamówienia ZD”
+    const zdDokumentu = movementType === 'PZ' ? zdZUwag(rows.map((r) => r.notes)) : []
     const ok = await appConfirm(
       `Korekta ${movementType} ${referenceDoc}:\n${w.opis.join('\n')}\n\nPowód: ${powod.trim()}\n\n${
         movementType === 'PZ' ? 'Różnica zejdzie ze stanu magazynu' : 'Różnica wróci na magazyn, z którego przesunięto, razem z rezerwacjami zleceń, które się już nie zmieszczą'
-      }${movementType === 'PZ' ? ', a przyjęta ilość na zamówieniu ZD (jeśli PZ było z ZD) się zmniejszy — zrealizowane ZD wróci do „częściowo przyjęte” i brakująca ilość znów będzie „w drodze”' : ''}. Zlecenia, którym zabraknie materiału, dostaną znacznik braku. W historii zostanie ruch KOR z powodem. Brakujący towar przyjmuje się nowym PZ.`,
+      }${
+        zdDokumentu.length
+          ? `, a przyjęta ilość na ${zdDokumentu.join(', ')} się zmniejszy — brakująca ilość znów będzie „w drodze” (status ZD wróci do „częściowo przyjęte” albo „wysłane”)`
+          : ''
+      }. Zlecenia, którym zabraknie materiału, dostaną znacznik braku. W historii zostanie ruch KOR z powodem. Brakujący towar przyjmuje się nowym PZ.`,
       { title: `Korekta ${movementType} ${referenceDoc}`, confirmLabel: `Tak, koryguj ${referenceDoc}`, cancelLabel: 'Nie, wróć' },
     )
     if (!ok) return
@@ -264,12 +270,7 @@ export default function DocumentDetailsModal({
       pushToast?.(error.code === 'PGRST202' ? 'Korekta niedostępna — brak funkcji w bazie (migracja korekta_pz_mm)' : `Korekta nie zapisana: ${error.message}`, 'error')
       return
     }
-    const wynik = (data ?? {}) as { rezerwacje_przeniesione?: number; rezerwacje_zlecen?: number; zd_otwarte?: string[] }
-    const dopiski: string[] = []
-    if (Number(wynik.rezerwacje_przeniesione) > 0) {
-      dopiski.push(`rezerwacje ${wynik.rezerwacje_zlecen ?? ''} zleceń (${Number(wynik.rezerwacje_przeniesione)}) wróciły na magazyn źródłowy`)
-    }
-    if (wynik.zd_otwarte?.length) dopiski.push(`${wynik.zd_otwarte.join(', ')} wróciło do „częściowo przyjęte” — reszta znów w drodze`)
+    const dopiski = dopiskiPoKorekcie((data ?? {}) as WynikKorektyZBazy)
     pushToast?.(
       `Skorygowano ${referenceDoc} (${w.pozycje.length} poz.) — ruch KOR w historii${dopiski.length ? `. ${dopiski.join('; ')}` : ''}`,
       'success',

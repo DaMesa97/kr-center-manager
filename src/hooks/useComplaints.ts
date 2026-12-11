@@ -1,8 +1,8 @@
-﻿import { appAlert } from '../lib/appDialogs'
+﻿import { appAlert, appConfirm } from '../lib/appDialogs'
 import { useCallback, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { INITIAL_COMPLAINT_FORM_DATA, TABS } from '../constants'
-import { generateComplaintNumber } from '../utils'
+import { generateComplaintNumber, getOrderStageDefinitions } from '../utils'
 import { mirrorStageKey } from '../lib/stageMirror'
 import { isManagerRole } from '../lib/permissions'
 import { oznaczPobranie } from '../lib/bledyPobrania'
@@ -576,6 +576,17 @@ export function useComplaints({
       const currentValue = currentStages[stageKey] ?? ''
       const filled = Boolean(currentValue.trim())
       const newValue = filled ? '' : currentUser?.initials?.trim() || 'T'
+
+      // 11.12 (Paczka 3, U68): klik w zrobiony etap pytał o nic i od razu cofał — jak w zleceniach, najpierw pytamy
+      if (filled) {
+        const complaintNr = complaints.find((c) => c.id === complaintId)?.complaint_number ?? ''
+        const etap = getOrderStageDefinitions(category).find((d) => d.key === stageKey)?.header ?? stageKey.toUpperCase()
+        const ok = await appConfirm(
+          `Reklamacja ${complaintNr} · etap ${etap}\nZniknie wpis „${currentValue.trim()}”.`,
+          { title: 'Cofnąć etap?', confirmLabel: 'Tak, cofnij', cancelLabel: 'Nie', tone: 'danger' },
+        )
+        if (!ok) return
+      }
 
       // RPC dokleja JEDEN klucz po stronie bazy — zapis całego JSONB
       // z lokalnej kopii kasował etapy klikane równolegle na innym stanowisku

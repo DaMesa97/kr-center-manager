@@ -17,10 +17,20 @@ export type OrderProblem = {
   /** 11.12 (etap 4): kierownik „Przyjąłem” — kiedy i kto (puste = jeszcze nikt) */
   seenAt: string
   seenBy: string
+  /** 11.12 (Paczka 3): id zgłaszającego (auth.uid() z bazy) — „odwołaj” widzi tylko on; puste przy starszych flagach */
+  byId: string
 }
 
 /** Najczęstsze powody — duże przyciski zamiast pisania (hala 55+, audyt UX #5). */
 export const PROBLEM_POWODY = ['Brak szyby', 'Brak okuć', 'Brak materiału', 'Uszkodzony element', 'Niejasny rysunek'] as const
+
+/**
+ * 11.12 (Paczka 3, U104/U37): powody „brak materiału” — powiadomienie idzie też do kierownika magazynu
+ * i magazynierów. Ta sama lista w bazie: _station_problem_material (migracja 20261211190000).
+ */
+export const PROBLEM_POWODY_MATERIAL = ['Brak szyby', 'Brak okuć', 'Brak materiału'] as const
+export const isProblemMaterialowy = (reason: string): boolean =>
+  (PROBLEM_POWODY_MATERIAL as readonly string[]).some((p) => p.toLowerCase() === reason.trim().toLowerCase())
 
 export const getOrderProblem = (order: Pick<Order, 'extra_fields'>): OrderProblem | null => {
   const ef = order.extra_fields
@@ -36,6 +46,7 @@ export const getOrderProblem = (order: Pick<Order, 'extra_fields'>): OrderProble
     by: String(r.by ?? ''),
     seenAt: String(r.seen_at ?? ''),
     seenBy: String(r.seen_by ?? ''),
+    byId: String(r.by_id ?? ''),
   }
 }
 
@@ -58,3 +69,60 @@ export const problemStatusText = (p: OrderProblem): string =>
   p.seenAt
     ? `kierownik przyjął${p.seenBy ? ` — ${p.seenBy}` : ''}, ${fmtWhen(p.seenAt)}`
     : 'czeka na kierownika'
+
+/** Pulpit (U23/U47): „231/11 · Brak szyby · czeka” albo „… · przyjął KP”. */
+export const problemWiersz = (nr: string, p: Pick<OrderProblem, 'reason' | 'seenAt' | 'seenBy'>): string =>
+  `${nr} · ${p.reason} · ${p.seenAt ? `przyjął ${p.seenBy || 'kierownik'}` : 'czeka'}`
+
+/**
+ * 11.12 (T2/3.6): zdjąć flagę może kierownik albo osoba, która ją zgłosiła (to samo sprawdza baza:
+ * set_station_problem). Starsze flagi bez by_id — tylko kierownik.
+ */
+export const mozeZdjacProblem = (p: OrderProblem, userId: string | null | undefined, isManager: boolean): boolean =>
+  isManager || (!!p.byId && !!userId && p.byId === userId)
+
+/** Wpis extra_fields.problem_historia (dopisuje set_station_problem przy zdjęciu flagi). */
+export type ProblemHistoriaWpis = {
+  powod: string
+  zgloszonoAt: string
+  zglosil: string
+  przyjetoAt: string
+  przyjal: string
+  zamknietoAt: string
+  zamknal: string
+  coZrobiono: string
+  odwolane: boolean
+}
+
+/** Historia zamkniętych problemów, od najnowszego. */
+export const getProblemHistoria = (order: Pick<Order, 'extra_fields'>): ProblemHistoriaWpis[] => {
+  const ef = order.extra_fields
+  if (typeof ef !== 'object' || ef === null) return []
+  const h = (ef as Record<string, unknown>).problem_historia
+  if (!Array.isArray(h)) return []
+  const s = (v: unknown) => (v == null ? '' : String(v)).trim()
+  return h
+    .filter((w): w is Record<string, unknown> => typeof w === 'object' && w !== null && s((w as Record<string, unknown>).powod) !== '')
+    .map((w) => ({
+      powod: s(w.powod),
+      zgloszonoAt: s(w.zgloszono_at),
+      zglosil: s(w.zglosil),
+      przyjetoAt: s(w.przyjeto_at),
+      przyjal: s(w.przyjal),
+      zamknietoAt: s(w.zamknieto_at),
+      zamknal: s(w.zamknal),
+      coZrobiono: s(w.co_zrobiono),
+      odwolane: w.odwolane === true,
+    }))
+    .reverse()
+}
+
+/** „Brak szyby — zgłosił JK 12.12 09:10 · przyjął KP · załatwione 12.12 11:00 przez KP: wymieniono szybę” */
+export const problemHistoriaTekst = (w: ProblemHistoriaWpis): string => {
+  const czesci = [
+    `${w.powod}${w.zglosil || w.zgloszonoAt ? ` — zgłosił ${[w.zglosil, w.zgloszonoAt ? fmtWhen(w.zgloszonoAt) : ''].filter(Boolean).join(' ')}` : ''}`,
+    w.przyjal || w.przyjetoAt ? `przyjął ${w.przyjal || 'kierownik'}` : '',
+    `${w.odwolane ? 'odwołane' : 'załatwione'}${w.zamknietoAt ? ` ${fmtWhen(w.zamknietoAt)}` : ''}${w.zamknal && !w.odwolane ? ` przez ${w.zamknal}` : ''}${w.coZrobiono ? `: ${w.coZrobiono}` : ''}`,
+  ]
+  return czesci.filter(Boolean).join(' · ')
+}

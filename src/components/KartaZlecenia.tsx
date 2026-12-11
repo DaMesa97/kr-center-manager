@@ -8,7 +8,7 @@ import type { LeadTimeRule, Order, OrderCategory } from '../types'
 import { CATEGORY_LABELS } from '../constants'
 import { countCompletedStages, getDaysElapsed, getOrderAgeStatus, getOrderDeadline, isReleaseDateEmpty, isRushOrderSequence, parseProductionStages } from '../utils'
 import { isOrderCancelled } from '../lib/orderCancelled'
-import { getOrderProblem, problemStatusText } from '../lib/orderProblem'
+import { getOrderProblem, getProblemHistoria, problemHistoriaTekst, problemStatusText } from '../lib/orderProblem'
 import { isStageHold, isStageNA, stageHoldReason, stageInitials } from '../lib/stageSpecial'
 import { erpStatusLabel, hasErpInfo, isErpError, isErpOk } from '../lib/erpStatus'
 import { findCompanyInfo, isPersonalPickup } from '../lib/companyMatch'
@@ -210,6 +210,8 @@ export default function KartaZlecenia({
   const kategoria = String(order.category ?? '')
   const anulowane = isOrderCancelled(order)
   const problem = getOrderProblem(order)
+  // 11.12 (Paczka 3, U26/U89/U112): zamknięte problemy z hali — kto, kiedy, co zrobiono
+  const problemHistoria = useMemo(() => getProblemHistoria(order), [order])
   const pilne = isRushOrderSequence(order.sequence)
   const postep = useMemo(() => countCompletedStages(order), [order])
   const wartosci = useMemo(() => parseProductionStages(order.production_stages, kategoria), [order.production_stages, kategoria])
@@ -599,6 +601,16 @@ export default function KartaZlecenia({
 
         {zakladka === 'historia' && (
           <section className="karta-zl-sekcja">
+            {problemHistoria.length > 0 && (
+              <div className="karta-zl-problem-historia">
+                <h4>Problemy z hali</h4>
+                <ul className="karta-zl-lista karta-zl-historia">
+                  {problemHistoria.map((w, n) => (
+                    <li key={n}>{problemHistoriaTekst(w)}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {!historiaWczytana ? (
               <p className="muted">Wczytywanie…</p>
             ) : bladAudytu ? (

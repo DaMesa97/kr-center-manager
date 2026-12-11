@@ -86,6 +86,8 @@ import { releaseErrorText, releaseFailureMessage } from '../lib/stockReleaseFail
 import { reportStockReleaseFailure } from '../lib/stockReleaseFailureRpc'
 import { ORDER_LIST_COLUMNS, brakKolumnyWLiscie, orderSelect } from '../lib/orderColumns'
 import { oznaczPobranie } from '../lib/bledyPobrania'
+import { getOrderProblem } from '../lib/orderProblem'
+import { clearStationProblem, zapytajCoZrobiono } from '../lib/stationProblemRpc'
 
 /** Dialog braków przy wydaniu z tabeli zamówień / oznaczeniu wydania */
 export type StageReleaseShortageState = {
@@ -2692,10 +2694,25 @@ export function useOrders({
         : null
       // 09.12: set_station_problem (security definer) — hala nie ma prawa UPDATE na orders,
       // więc merge_order_extra_fields kończył się błędem uprawnień; funkcja zmienia tylko klucz problem
-      const { data: zBazy, error } = await supabase.rpc('set_station_problem', { p_target: 'order', p_id: id, p_problem: problem })
-      if (error) {
-        pushToast(`Nie zapisano flagi problemu: ${error.message}`, 'error')
-        return
+      // 11.12 (Paczka 3): zdjęcie — okno „Co zrobiono” i wpis w historii problemu (clearStationProblem)
+      let zBazy: unknown = null
+      if (problem) {
+        const res = await supabase.rpc('set_station_problem', { p_target: 'order', p_id: id, p_problem: problem })
+        if (res.error) {
+          pushToast(`Nie zapisano flagi problemu: ${res.error.message}`, 'error')
+          return
+        }
+        zBazy = res.data
+      } else {
+        const stary = getOrderProblem(order)
+        const co = await zapytajCoZrobiono(`zlecenie ${order.order_number ?? ''}`, stary?.reason ?? 'problem')
+        if (co === null) return
+        const res = await clearStationProblem('order', id, co)
+        if (res.error) {
+          pushToast(`Nie zdjęto flagi problemu: ${res.error}`, 'error')
+          return
+        }
+        zBazy = res.extra
       }
       // D51: wynik z bazy (z równoległymi zmianami innych stanowisk), nie lokalne scalenie
       setOrders((prev) =>

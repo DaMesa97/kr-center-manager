@@ -7,18 +7,21 @@ import {
   HALA_KATEGORIE,
   etapyKategorii,
   kafleHali,
+  kluczZadania,
   osobyDoObsady,
   wiekTekst,
   wszystkieEtapyJakoPrzypisania,
   zadaniaEtapu,
+  zadaniaZProblemem,
 } from '../lib/hala'
 import { getOrderProblem, problemStatusText } from '../lib/orderProblem'
-import { ackStationProblem, clearStationProblem } from '../lib/stationProblemRpc'
+import { ackStationProblem, clearStationProblem, zapytajCoZrobiono, type ProblemTarget } from '../lib/stationProblemRpc'
+import { isExtraCancelled } from '../lib/orderCancelled'
 import { holdValue } from '../lib/stageSpecial'
 import { ustawWartoscEtapu } from '../lib/etapZapis'
 import { stationUndoMessage, undoStationTask } from '../lib/stationUndo'
 import { appPrompt } from '../lib/appDialogs'
-import { getOrderStageDefinitions, isRushOrderSequence, orderRouteMark, parseProductionStages } from '../utils'
+import { getOrderStageDefinitions, isReleaseDateEmpty, isRushOrderSequence, orderRouteMark, parseProductionStages } from '../utils'
 import type { StageCompleteResult, StockReleaseRow } from '../hooks/useMyStation'
 import StockShortageDialog from './StockShortageDialog'
 import Spinner from './Spinner'
@@ -38,6 +41,8 @@ type Props = {
     opts?: { force?: boolean; markInitials?: string },
   ) => Promise<StageCompleteResult>
   onOpenOrder: (orderId: number) => void
+  /** 11.12 (Paczka 3): problem przy reklamacji → podzakładka Reklamacje kategorii */
+  onOpenComplaint?: (kategoria: string, complaintId: number, orderId: number | null) => void
   pushToast: (msg: string, variant: ToastVariant) => void
   /** 11.12 (U22/U89): licznik z App — zmiana = akcja na karcie zlecenia, wczytaj kolejki po cichu */
   odswiez?: number
@@ -49,7 +54,18 @@ type Zakladka = 'kolejki' | 'obsada'
 const KLUCZ_KAT = 'hala:kategoria'
 const UNDO_MS = 5 * 60_000
 
-const taskKey = (t: MyTask) => `${t.order.id}-${t.stageKey}`
+const taskKey = kluczZadania
+
+/** Reklamacja z problemem z hali (osobna lista nad kafelkami — reklamacje nie są w kolejkach Hali) */
+type ReklamacjaZProblemem = {
+  id: number
+  complaint_number: string | null
+  order_number: string | null
+  order_id: number | null
+  category: string
+  release_date: string | null
+  extra_fields: Order['extra_fields']
+}
 
 /** „E3 · frezowanie otworów w skrzydle”; bez dubla, gdy tytuł = skrót („CNC · CNC”) */
 const nazwaKafla = (header: string, title: string): string => {
@@ -62,7 +78,7 @@ const nazwaKafla = (header: string, title: string): string => {
  * kategorii naraz, odhacza za pracownika (wybór osoby), wstrzymuje jednym kliknięciem,
  * przyjmuje problemy z hali i przypisuje ludzi do etapów w jednej tabeli.
  */
-export default function HalaView({ currentUser, kategorie, canAssign, onStageComplete, onOpenOrder, pushToast, odswiez = 0, onPoZmianie }: Props) {
+export default function HalaView({ currentUser, kategorie, canAssign, onStageComplete, onOpenOrder, onOpenComplaint, pushToast, odswiez = 0, onPoZmianie }: Props) {
   const dostepne = useMemo(() => HALA_KATEGORIE.filter((k) => kategorie.includes(k)), [kategorie])
   const [zakladka, setZakladka] = useState<Zakladka>('kolejki')
   const [kat, setKat] = useState<string>(() => {
@@ -84,6 +100,7 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
   }
 
   const [orders, setOrders] = useState<Order[]>([])
+  const [reklamacje, setReklamacje] = useState<ReklamacjaZProblemem[]>([])
   const [przypisania, setPrzypisania] = useState<WorkerStage[]>([])
   const [profile, setProfile] = useState<Profil[]>([])
   const [loading, setLoading] = useState(false)
@@ -96,10 +113,17 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
       if (!katAktywna) return
       const nr = ++nrLadowania.current
       if (!cicho) setLoading(true)
-      const [zl, ws, pr] = await Promise.all([
+      const [zl, ws, pr, rk] = await Promise.all([
         fetchStationOrders([katAktywna]),
         supabase.from('worker_stages').select('*'),
         supabase.from('profiles').select('id, initials, full_name, role'),
+        // 11.12 (Paczka 3, T3): problemy z hali przy reklamacjach tej kategorii
+        supabase
+          .from('complaints')
+          .select('id, complaint_number, order_number, order_id, category, release_date, extra_fields')
+          .eq('category', katAktywna)
+          .not('extra_fields->problem->>reason', 'is', null)
+          .limit(200),
       ])
       if (nr !== nrLadowania.current) return
       const err = zl.error?.message ?? ws.error?.message ?? pr.error?.message ?? null
@@ -107,6 +131,13 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
       if (!zl.error) setOrders(zl.data)
       if (!ws.error) setPrzypisania((ws.data ?? []) as WorkerStage[])
       if (!pr.error) setProfile((pr.data ?? []) as Profil[])
+      if (!rk.error) {
+        setReklamacje(
+          ((rk.data ?? []) as ReklamacjaZProblemem[]).filter(
+            (c) => isReleaseDateEmpty(c.release_date) && !isExtraCancelled(c.extra_fields) && getOrderProblem(c) != null,
+          ),
+        )
+      }
       setStanZ(new Date())
       setLoading(false)
     },
@@ -148,8 +179,11 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
     () => (etapAktywny ? zadaniaEtapu(tasks, katAktywna, etapAktywny) : []),
     [tasks, katAktywna, etapAktywny],
   )
-  const czekajace = lista.filter((t) => !t.readyToWork && t.holdReason == null).length
-  const widoczne = pokazCzekajace ? lista : lista.filter((t) => t.readyToWork || t.holdReason != null)
+  // 11.12 (Paczka 3, U21/U88): problem tylko na pierwszym niezrobionym etapie zlecenia; taki wiersz zawsze widać
+  const zProblemem = useMemo(() => zadaniaZProblemem(katAktywna, tasks), [katAktywna, tasks])
+  const zawszeWidoczne = (t: MyTask) => t.readyToWork || t.holdReason != null || zProblemem.has(taskKey(t))
+  const czekajace = lista.filter((t) => !zawszeWidoczne(t)).length
+  const widoczne = pokazCzekajace ? lista : lista.filter(zawszeWidoczne)
 
   const [otwarte, setOtwarte] = useState<string | null>(null)
   const [zapis, setZapis] = useState<string | null>(null)
@@ -227,12 +261,18 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
     await ustawWstrzymanie(task, holdValue(powod))
   }
 
-  const problemAkcja = async (task: MyTask, co: 'ack' | 'clear') => {
-    const id = task.order.id
-    if (id == null) return
-    setZapis(taskKey(task))
+  // „Przyjąłem” / „Załatwione” — zlecenie z kolejki albo reklamacja z listy nad kafelkami
+  const problemAkcja = async (cel: ProblemTarget, id: number, nr: string, klucz: string, powod: string, co: 'ack' | 'clear') => {
+    let coZrobiono: string | undefined
+    if (co === 'clear') {
+      // 11.12 (Paczka 3, U26/U89/U112): „Co zrobiono” — do historii problemu i powiadomienia zgłaszającego
+      const odp = await zapytajCoZrobiono(nr, powod)
+      if (odp === null) return
+      coZrobiono = odp
+    }
+    setZapis(klucz)
     try {
-      const { error } = co === 'ack' ? await ackStationProblem('order', id) : await clearStationProblem('order', id)
+      const { error } = co === 'ack' ? await ackStationProblem(cel, id) : await clearStationProblem(cel, id, coZrobiono)
       if (error) {
         pushToast(`Nie zapisano: ${error}`, 'error')
         return
@@ -242,10 +282,14 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
         'success',
       )
       await wczytaj(true)
-      onPoZmianie?.(id)
+      if (cel === 'order') onPoZmianie?.(id)
     } finally {
       setZapis(null)
     }
+  }
+  const problemZlecenia = (task: MyTask, co: 'ack' | 'clear') => {
+    if (task.order.id == null) return
+    void problemAkcja('order', task.order.id, `zlecenie ${task.order.order_number ?? ''}`, taskKey(task), getOrderProblem(task.order)?.reason ?? 'problem', co)
   }
 
   // ── Obsada ─────────────────────────────────────────────────────────
@@ -349,6 +393,62 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
         <Spinner center label="Wczytuję halę…" />
       ) : zakladka === 'kolejki' ? (
         <>
+          {reklamacje.length > 0 && (
+            <section className="hala-lista hala-reklamacje" aria-label="Problemy z hali przy reklamacjach">
+              <div className="hala-lista-naglowek">
+                <b>
+                  {katAktywna} · reklamacje z problemem ({reklamacje.length})
+                </b>
+              </div>
+              {reklamacje.map((c) => {
+                const p = getOrderProblem(c)
+                if (!p) return null
+                const klucz = `rp${c.id}`
+                const zajety = zapis === klucz
+                return (
+                  <div key={c.id} className="hala-wiersz hala-wiersz--problem">
+                    <div className="hala-wiersz-opis">
+                      <button
+                        type="button"
+                        className="hala-nr"
+                        title="Otwórz reklamację"
+                        onClick={() => onOpenComplaint?.(c.category, c.id, c.order_id)}
+                        disabled={!onOpenComplaint}
+                      >
+                        {c.complaint_number ?? c.id}
+                      </button>
+                      {c.order_number && <span className="hala-wiersz-tekst">zlecenie {c.order_number}</span>}
+                      <span className="hala-stan-tekst hala-stan-tekst--problem">
+                        ⚠ {p.reason}
+                        {p.by ? ` — ${p.by}` : ''} · {problemStatusText(p)}
+                      </span>
+                    </div>
+                    <div className="hala-wiersz-akcje">
+                      {!p.seenAt && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          disabled={zajety}
+                          onClick={() => void problemAkcja('complaint', c.id, `reklamacja ${c.complaint_number ?? ''}`, klucz, p.reason, 'ack')}
+                        >
+                          Przyjąłem
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-secondary"
+                        disabled={zajety}
+                        onClick={() => void problemAkcja('complaint', c.id, `reklamacja ${c.complaint_number ?? ''}`, klucz, p.reason, 'clear')}
+                      >
+                        Załatwione
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </section>
+          )}
+
           <div className="hala-kafle">
             {kafle.map((k) => (
               <button
@@ -379,7 +479,7 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
             <section className="hala-lista">
               <div className="hala-lista-naglowek">
                 <b>
-                  {katAktywna} · {kafelAktywny.header} — gotowe do pracy i wstrzymane
+                  {katAktywna} · {kafelAktywny.header} — gotowe do pracy, wstrzymane i z problemem
                 </b>
                 {czekajace > 0 && (
                   <button type="button" className="btn btn-sm btn-secondary" onClick={() => setPokazCzekajace((v) => !v)}>
@@ -450,7 +550,7 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
                             </span>
                           ) : (
                             <button type="button" className="btn btn-sm btn-primary" disabled={zajety} onClick={() => setOtwarte(k)}>
-                              ✓ Odhacz za… ▾
+                              ✓ Zrobione za… ▾
                             </button>
                           ))}
                         {t.holdReason != null ? (
@@ -463,12 +563,12 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
                           </button>
                         )}
                         {p && !p.seenAt && (
-                          <button type="button" className="btn btn-sm btn-secondary" disabled={zajety} onClick={() => void problemAkcja(t, 'ack')}>
+                          <button type="button" className="btn btn-sm btn-primary" disabled={zajety} onClick={() => problemZlecenia(t, 'ack')}>
                             Przyjąłem
                           </button>
                         )}
                         {p && (
-                          <button type="button" className="btn btn-sm btn-secondary" disabled={zajety} onClick={() => void problemAkcja(t, 'clear')}>
+                          <button type="button" className="btn btn-sm btn-secondary" disabled={zajety} onClick={() => problemZlecenia(t, 'clear')}>
                             Załatwione
                           </button>
                         )}

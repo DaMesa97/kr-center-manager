@@ -25,7 +25,16 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone',
     body: (
       <>
-        <h4>Wersja 1.1.48: szukanie bez zmiany ekranu, dwuklik, magazyn prowadzi do zlecenia</h4>
+        <h4>Wersja 1.1.49: problem z hali do końca, także przy reklamacjach</h4>
+        <ul>
+          <li>Problem zgłoszony przy reklamacji prowadzi prosto do reklamacji: powiadomienie z numerem reklamacji, w Reklamacjach „Przyjąłem” i „Załatwione”. Pulpit i Hala pokazują też problemy z reklamacji.</li>
+          <li>„Załatwione” pyta, co zrobiono — odpowiedź dostaje zgłaszający, a na karcie zlecenia zostaje historia problemu.</li>
+          <li>Zgłoszenie zdejmuje kierownik albo osoba, która je zgłosiła (odwołanie powiadamia kierowników). Brak szyby, okuć i materiału trafia też do magazynu.</li>
+          <li>Pulpit: problemy jako wiersze „nr · powód · czeka / przyjął”, kafel „Po terminie” otwiera listę z filtrem, dane odświeżają się same co minutę.</li>
+          <li>Hala i stanowisko: problem liczony raz, na pierwszym niezrobionym etapie. W Bastionie wstrzymany etap zatrzymuje całe zlecenie. Przyciski „Odhacz” nazywają się teraz <b>„Zrobione za…”</b> i <b>„Etap zrobiony…”</b>.</li>
+          <li>Reklamacje: kliknięcie zrobionego etapu najpierw pyta „Cofnąć etap?”. Korekta PZ podaje właściwy status ZD.</li>
+        </ul>
+        <h4>Wersja 1.1.48:szukanie bez zmiany ekranu, dwuklik, magazyn prowadzi do zlecenia</h4>
         <ul>
           <li>Szukanie (Ctrl+K): drzwi wewnętrzne i aluminium otwierają okno szczegółów na miejscu, a zlecenie z archiwum — szczegóły archiwalne, bez zmiany ekranu. Escape zamyka samo szukanie, karta pod nim zostaje.</li>
           <li>„Pokaż na liście” zdejmuje filtry, które chowały zlecenie (szybkie filtry, data, „Tylko TITAN”). Nowy szybki filtr <b>Braki materiału</b> z licznikiem.</li>
@@ -40,7 +49,7 @@ const SECTIONS: Section[] = [
           <li>Klik w <b>powiadomienie</b> albo wynik <b>szukania</b> otwiera kartę zlecenia na miejscu — bez zmiany ekranu (np. „Moje stanowisko” zostaje). Przycisk „Pokaż na liście” prowadzi do zakładki zlecenia.</li>
           <li><b>Historia etapów</b> na karcie zlecenia jest widoczna także dla biura i hali.</li>
           <li>„Edytuj” na karcie otwartej np. z ekranu Hala przełącza na zakładkę zlecenia i otwiera właściwy formularz.</li>
-          <li>Akcje na zaznaczonych zleceniach (druk, Pilne, etapy) działają tylko na widocznych; ukryte filtrem są policzone na pasku z przyciskiem „Odznacz ukryte”. W „Odhacz etap” trzeba wybrać, kto zrobił.</li>
+          <li>Akcje na zaznaczonych zleceniach (druk, Pilne, etapy) działają tylko na widocznych; ukryte filtrem są policzone na pasku z przyciskiem „Odznacz ukryte”. W „Etap zrobiony…” trzeba wybrać, kto zrobił.</li>
           <li>Przerwy firmy: pytanie przed usunięciem. „Przyjmij dostawę”: gdy listy ZD nie udało się wczytać, widać to od razu, z „Spróbuj ponownie”.</li>
         </ul>
         <h4>Wersja 1.1.46:numer zamówienia klienta na stanowisku; korekta MM oddaje rezerwacje</h4>
@@ -83,7 +92,7 @@ const SECTIONS: Section[] = [
           <li><b>Pokaż tylko</b> (nad listą zleceń): przyciski <b>Pilne</b>, <b>Problem z hali</b>, <b>Wstrzymane</b>, <b>Po terminie</b>, <b>Zbliża się termin</b> — przy każdym liczba zleceń na tej liście. Klik włącza, drugi klik wyłącza. Kilka naraz = zlecenia z dowolnym z nich (np. Pilne + Po terminie). Działają razem z wyszukiwarką, dniem, datą i wykonawcą.</li>
           <li><b>Wyczyść wszystko</b> — jednym kliknięciem wraca do pełnej listy niewydanych zleceń.</li>
           <li><b>Moje widoki</b>: ustaw filtry, kliknij „+ Zapisz widok” i nadaj nazwę (np. „Środa do pakowania”). Widok pojawi się nad listą w każdej kategorii — klik ustawia zapisane filtry, ✕ usuwa widok. Widoki są osobne dla każdej osoby i zapamiętane na tym komputerze.</li>
-          <li><b>Akcje na zaznaczonych</b> (kierownicy): po zaznaczeniu kilku zleceń, obok „Drukuj komplet”, są <b>Pilne</b> / „Zdejmij PILNE”, <b>„Odhacz etap…”</b> (wybierasz etap i kto zrobił) i <b>„Wstrzymaj etap…”</b> (z powodem). Okno pokazuje, ile zleceń się zmieni, a które zostaną pominięte (etap już zrobiony, wstrzymany albo nie dotyczy). Zlecenia z brakami w magazynie nie są odhaczane hurtem — okno je wymienia, odhaczasz je pojedynczo.</li>
+          <li><b>Akcje na zaznaczonych</b> (kierownicy): po zaznaczeniu kilku zleceń, obok „Drukuj komplet”, są <b>Pilne</b> / „Zdejmij PILNE”, <b>„Etap zrobiony…”</b> (wybierasz etap i kto zrobił) i <b>„Wstrzymaj etap…”</b> (z powodem). Okno pokazuje, ile zleceń się zmieni, a które zostaną pominięte (etap już zrobiony, wstrzymany albo nie dotyczy). Zlecenia z brakami w magazynie nie są odhaczane hurtem — okno je wymienia, odhaczasz je pojedynczo.</li>
           <li>Pusta lista mówi, że to przez filtry, i podpowiada „Wyczyść filtry”.</li>
         </ul>
         <h4>Wersja 1.1.39: hala — problem dociera do kierownika, karta „Następne”, ekran Hala</h4>
@@ -91,7 +100,7 @@ const SECTIONS: Section[] = [
           <li><b>Zgłoś problem</b> (Moje stanowisko): zamiast pisania — duże przyciski z powodami: Brak szyby, Brak okuć, Brak materiału, Uszkodzony element, Niejasny rysunek; „Inne…” pozwala wpisać własny.</li>
           <li><b>Problem dociera do kierownika</b>: kierownicy dostają powiadomienie z numerem zlecenia i powodem (kierownik działu — tylko ze swoich kategorii). Na karcie zlecenia i w Hali kierownik klika <b>„Przyjąłem”</b> — pracownik widzi przy zleceniu „kierownik przyjął — KP, 11.12 09:12” i dostaje powiadomienie. Po <b>„Załatwione”</b> flaga znika, a pracownik dostaje powiadomienie, że może pracować dalej. Pulpit przy każdym problemie pokazuje, czy ktoś go już przyjął.</li>
           <li><b>Karta „NASTĘPNE”</b> na górze Mojego stanowiska: pierwsze gotowe zadanie w dużym formacie — numer, PILNE, klient, model, etap, uwagi biura i duże przyciski: ✓ Oznacz zrobione, Drukuj etykietę, Zgłoś problem. Lista pod spodem działa jak dotąd.</li>
-          <li><b>Hala</b> (Produkcja → Hala — kolejki i obsada, dla kierowników): kafelki etapów jednej kategorii (STA, Disting, ST, Bastion) — ile gotowe, czeka, wstrzymane, z problemem, kto obsadza i ile dni ma najstarsze gotowe zlecenie. Klik w kafelek pokazuje listę zleceń: <b>„Odhacz za…”</b> (wybierasz, kto zrobił, albo „Ja”), <b>„Wstrzymaj”</b> z powodem / „Zdejmij wstrzymanie”, „Przyjąłem” i „Załatwione” przy problemach, klik w numer otwiera kartę zlecenia bez opuszczania Hali. Po odhaczeniu przez 5 minut jest „Cofnij”. Stan odświeża się co minutę.</li>
+          <li><b>Hala</b> (Produkcja → Hala — kolejki i obsada, dla kierowników): kafelki etapów jednej kategorii (STA, Disting, ST, Bastion) — ile gotowe, czeka, wstrzymane, z problemem, kto obsadza i ile dni ma najstarsze gotowe zlecenie. Klik w kafelek pokazuje listę zleceń: <b>„Zrobione za…”</b> (wybierasz, kto zrobił, albo „Ja”), <b>„Wstrzymaj”</b> z powodem / „Zdejmij wstrzymanie”, „Przyjąłem” i „Załatwione” przy problemach (Załatwione pyta „co zrobiono” — wpis trafia do historii problemu na karcie), nad kafelkami reklamacje z problemem tej kategorii, klik w numer otwiera kartę zlecenia bez opuszczania Hali. Po odhaczeniu przez 5 minut jest „Cofnij”. Stan odświeża się co minutę.</li>
           <li><b>Hala → Obsada stanowisk</b>: tabela pracownicy × etapy danej kategorii — zaznaczenie przypisuje etap od razu (kierownik produkcji, kierownik działu, administrator). Widać też konta bez inicjałów, których nie da się wybrać przy odhaczaniu.</li>
           <li>Aluminium (etapy na sztuki) zostaje na Moim stanowisku — w Hali są kategorie z etapami na całym zleceniu.</li>
         </ul>

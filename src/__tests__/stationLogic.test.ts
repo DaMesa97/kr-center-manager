@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildTasks, isStageReady } from '../lib/stationLogic'
-import { STA_DISTING_STAGE_DEFS } from '../constants'
+import { buildTasks, isStageReady, missingPrereqs } from '../lib/stationLogic'
+import { BASTION_STAGE_DEFS, STA_DISTING_STAGE_DEFS } from '../constants'
 import type { Order, WorkerStage } from '../types'
 
 // „Moje stanowisko" — zadania pracownika, zależności etapów, blokady dla zleceń
@@ -84,6 +84,26 @@ describe('buildTasks — zadania pracownika', () => {
     })
     const tasks = buildTasks([bastion], [ws('Bastion', 'oscieznica_skrecanie'), ws('Bastion', 'tit_oku')])
     expect(tasks.map((t) => t.actualStageKey)).toEqual(['oscieznica_skrecanie'])
+  })
+
+  it('Bastion — wstrzymany etap blokuje całe zlecenie (NASTĘPNE omija, U67)', () => {
+    const przypisania = [ws('Bastion', 'cnc'), ws('Bastion', 'oscieznica_skrecanie'), ws('Bastion', 'magazyn_kontrola')]
+    const wolne = order({ id: 11, category: 'Bastion', order_number: '902', production_stages: {}, extra_fields: {} })
+    const stop = order({
+      id: 12,
+      category: 'Bastion',
+      order_number: '903',
+      production_stages: { cnc: '#WS:czekamy na klienta' },
+      extra_fields: {},
+    })
+    const tasks = buildTasks([wolne, stop], przypisania)
+    const zStop = tasks.filter((t) => t.order.id === 12)
+    expect(zStop.find((t) => t.actualStageKey === 'cnc')?.holdReason).toBe('czekamy na klienta')
+    expect(zStop.every((t) => !t.readyToWork)).toBe(true)
+    expect(tasks.filter((t) => t.order.id === 11).every((t) => t.readyToWork)).toBe(true)
+    // napis „Czeka na …” na stanowisku i w Hali
+    expect(missingPrereqs('Bastion', 'oscieznica_skrecanie', { cnc: '#WS:czekamy na klienta' }, BASTION_STAGE_DEFS)).toEqual(['CNC (wstrzymane)'])
+    expect(missingPrereqs('Bastion', 'oscieznica_skrecanie', {}, BASTION_STAGE_DEFS)).toEqual([])
   })
 
   it('Titan ST — tylko ościeżnica (e1); e2/e3/e4 robią inni', () => {

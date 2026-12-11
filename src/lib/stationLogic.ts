@@ -101,6 +101,10 @@ const STAGE_DEPS: Record<string, Record<string, string[]>> = {
 
 /** Nagłówki etapów, na które to zadanie jeszcze czeka (do napisu „Czeka na E1" zamiast szarego przycisku). */
 export function missingPrereqs(category: string, actualKey: string, parsed: Record<string, string>, defs: StageDef[]): string[] {
+  // Bastion bez kolejności etapów — czeka tylko wtedy, gdy inny etap jest wstrzymany (bastionWstrzymany)
+  if (category === 'Bastion') {
+    return defs.filter((d) => d.key !== actualKey && isStageHold(parsed[d.key])).map((d) => `${d.header} (wstrzymane)`)
+  }
   const deps = STAGE_DEPS[category]?.[actualKey] ?? []
   return deps
     .filter((d) => !isStageDone(parsed[d]))
@@ -140,6 +144,15 @@ export function isStageReady(
   }
   const idx = defs.findIndex((d) => d.key === actualKey)
   return defs.slice(0, idx).every((d) => done(d.key))
+}
+
+/**
+ * 11.12 (Paczka 3, U67): w Bastionie etapy nie mają kolejności (isStageReady zawsze true), więc wstrzymanie
+ * jednego etapu nie zatrzymywało zlecenia — NASTĘPNE podsuwało kolejne etapy, choć menu etapu i Pomoc mówią
+ * „NASTĘPNE omija”. Teraz wstrzymany etap blokuje całe zlecenie Bastion: pozostałe etapy nie są „gotowe”.
+ */
+export function bastionWstrzymany(category: string, parsed: Record<string, string>, defs: StageDef[]): boolean {
+  return category === 'Bastion' && defs.some((d) => isStageHold(parsed[d.key]))
 }
 
 // Etapy, których NIE robi się w danej kategorii dla zleceń łączonych
@@ -200,6 +213,7 @@ export function buildTasks(orders: Order[], workerStages: WorkerStage[]): MyTask
     const defs = defsForCategory(order, category)
     const parsed = parseProductionStages(order.production_stages, category)
     const blocked = blockedStationKeys(order, category, ordersById)
+    const calyWstrzymany = bastionWstrzymany(category, parsed, defs)
 
     for (const ws of stagesForCategory) {
       const hasTitanPrefix = ws.stage_key.startsWith('titan_')
@@ -234,7 +248,7 @@ export function buildTasks(orders: Order[], workerStages: WorkerStage[]): MyTask
         category,
         stageHeader: def.header,
         stageTitle: def.title ?? '',
-        readyToWork: !held && isStageReady(category, actualKey, parsed, defs, {
+        readyToWork: !held && !calyWstrzymany && isStageReady(category, actualKey, parsed, defs, {
           blocked,
           glassExtra: hasGlassExtra(order),
         }),
@@ -309,6 +323,7 @@ export function buildComplaintTasks(complaints: Complaint[], workerStages: Worke
       getComplaintBlockedStages(category, (c.what_complained ?? '') as WhatComplained | '', c.linked_complaint_id),
     )
     const orderLike = c as unknown as Order
+    const calyWstrzymany = bastionWstrzymany(category, parsed, defs)
 
     for (const ws of stagesForCategory) {
       if (ws.stage_key.startsWith('titan_')) continue // reklamacje nie są titanowe
@@ -328,7 +343,7 @@ export function buildComplaintTasks(complaints: Complaint[], workerStages: Worke
         category,
         stageHeader: def.header,
         stageTitle: def.title ?? '',
-        readyToWork: isStageReady(category, actualKey, parsed, defs, {
+        readyToWork: !calyWstrzymany && isStageReady(category, actualKey, parsed, defs, {
           blocked,
           glassExtra: hasGlassExtra(orderLike),
         }),

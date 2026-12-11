@@ -157,12 +157,12 @@ export default function MasoweEtapyDialog({ tryb, zlecenia: zleceniaNaWejsciu, m
     }
     setTrwa(null)
     setWynik(w)
-    const co = tryb === 'odhacz' ? `Odhaczono ${nazwaEtapu?.header ?? etap}` : `Wstrzymano ${nazwaEtapu?.header ?? etap}`
+    const co = tryb === 'odhacz' ? `Zrobione: ${nazwaEtapu?.header ?? etap}` : `Wstrzymano ${nazwaEtapu?.header ?? etap}`
     pushToast(`${co} w ${w.zrobione.length} zleceniach${w.braki.length || w.bledy.length ? ' — część pominięta, szczegóły w oknie' : ''}`, w.bledy.length ? 'error' : 'success')
     onDone(w.bledy.length === 0 && w.braki.length === 0)
   }
 
-  const tytul = tryb === 'odhacz' ? 'Odhacz etap na zaznaczonych zleceniach' : 'Wstrzymaj etap na zaznaczonych zleceniach'
+  const tytul = tryb === 'odhacz' ? 'Etap zrobiony na zaznaczonych zleceniach' : 'Wstrzymaj etap na zaznaczonych zleceniach'
 
   return createPortal(
     <div className="modal-overlay" onClick={() => !trwa && onClose()}>
@@ -187,7 +187,7 @@ export default function MasoweEtapyDialog({ tryb, zlecenia: zleceniaNaWejsciu, m
               )}
               {wynik.braki.length > 0 && (
                 <p className="masowe-uwaga">
-                  Braki w magazynie — nie odhaczone: {wynik.braki.join(', ')}. Odhacz je pojedynczo w tabeli („Wydaj mimo braku”).
+                  Braki w magazynie — nie odhaczone: {wynik.braki.join(', ')}. Oznacz je pojedynczo w tabeli („Wydaj mimo braku”).
                 </p>
               )}
               {wynik.bledy.length > 0 && <p className="masowe-blad">Błędy: {wynik.bledy.join('; ')}</p>}
@@ -289,7 +289,7 @@ export default function MasoweEtapyDialog({ tryb, zlecenia: zleceniaNaWejsciu, m
                 {trwa
                   ? `Zapisuję ${trwa.n}/${trwa.z}…`
                   : tryb === 'odhacz'
-                    ? `Odhacz ${nazwaEtapu?.header ?? 'etap'} w ${plan.doZrobienia.length} zleceniach${kto ? ` (${kto})` : ''}`
+                    ? `Zrobione: ${nazwaEtapu?.header ?? 'etap'} w ${plan.doZrobienia.length} zleceniach${kto ? ` (${kto})` : ''}`
                     : `Wstrzymaj ${nazwaEtapu?.header ?? 'etap'} w ${plan.doZrobienia.length} zleceniach`}
               </button>
             </>

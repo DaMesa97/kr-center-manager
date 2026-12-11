@@ -72,6 +72,27 @@ const dniOd = (iso: string | null | undefined, teraz: Date): number | null => {
   return Math.max(0, Math.floor((teraz.getTime() - d.getTime()) / 86_400_000))
 }
 
+/** Klucz zadania na liście Hali (zlecenie / reklamacja + etap). */
+export const kluczZadania = (t: MyTask): string => `${t.isComplaint ? 'r' : 'z'}${t.isComplaint ? t.complaintId : t.order.id}-${t.stageKey}`
+
+/**
+ * 11.12 (Paczka 3, U21/U88): problem z hali liczy się tylko na PIERWSZYM niezrobionym etapie zlecenia
+ * (kolejność etapów kategorii) — dotąd jedno zgłoszenie dawało „Problem 1” na każdym kafelku, gdzie zlecenie
+ * czekało. Zwraca klucze zadań (kluczZadania), przy których pokazać i policzyć problem.
+ */
+export function zadaniaZProblemem(category: string, tasks: MyTask[]): Set<string> {
+  const kolejnosc = new Map(etapyKategorii(category).map((e, i) => [e.stageKey, i]))
+  const pierwsze = new Map<string, MyTask>()
+  for (const t of tasks) {
+    if (t.category !== category || getOrderProblem(t.order) == null) continue
+    const poz = `${t.isComplaint ? 'r' : 'z'}${t.isComplaint ? t.complaintId : t.order.id}`
+    const ten = kolejnosc.get(t.stageKey) ?? Number.MAX_SAFE_INTEGER
+    const dotad = pierwsze.get(poz)
+    if (!dotad || ten < (kolejnosc.get(dotad.stageKey) ?? Number.MAX_SAFE_INTEGER)) pierwsze.set(poz, t)
+  }
+  return new Set([...pierwsze.values()].map(kluczZadania))
+}
+
 export function kafleHali(
   category: string,
   tasks: MyTask[],
@@ -80,6 +101,7 @@ export function kafleHali(
   teraz: Date = new Date(),
 ): HalaKafel[] {
   const inicjaly = new Map(profile.map((p) => [p.id, String(p.initials ?? '').trim()]))
+  const zProblemem = zadaniaZProblemem(category, tasks)
   return etapyKategorii(category).map((e) => {
     const mine = tasks.filter((t) => t.category === category && t.stageKey === e.stageKey)
     const gotowe = mine.filter((t) => t.readyToWork)
@@ -97,7 +119,7 @@ export function kafleHali(
       gotowe: gotowe.length,
       wstrzymane: mine.filter((t) => t.holdReason != null).length,
       czeka: mine.filter((t) => !t.readyToWork && t.holdReason == null).length,
-      problem: mine.filter((t) => getOrderProblem(t.order) != null).length,
+      problem: mine.filter((t) => zProblemem.has(kluczZadania(t))).length,
       obsada,
       najstarszeDni: wieki.length ? Math.max(...wieki) : null,
     }

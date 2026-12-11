@@ -19,7 +19,7 @@ import {
 import type { StageCompleteResult, StockReleaseRow } from '../hooks/useMyStation'
 import StageWorkerConfirmDialog from './StageWorkerConfirmDialog'
 import { appConfirm } from '../lib/appDialogs'
-import { getOrderProblem, orderProblemText, problemStatusText } from '../lib/orderProblem'
+import { getOrderProblem, mozeZdjacProblem, orderProblemText, problemStatusText } from '../lib/orderProblem'
 import ProblemDialog from './ProblemDialog'
 import StockShortageDialog from './StockShortageDialog'
 import DamageReportModal from './DamageReportModal'
@@ -88,7 +88,6 @@ export default function MyStationView({
   currentUserLabel,
   onSwitchUser,
 }: Props) {
-  void currentUserId
   const [confirmTask, setConfirmTask] = useState<MyTask | null>(null)
   const [confirmSaving, setConfirmSaving] = useState(false)
   const [damageTask, setDamageTask] = useState<MyTask | null>(null)
@@ -412,21 +411,26 @@ export default function MyStationView({
                 <div className="my-station-problem-text" title={orderProblemText(p)}>
                   ⚠ Problem: {p.reason}
                   <span className="my-station-problem-status"> — {problemStatusText(p)}</span>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-ghost my-station-problem-btn"
-                    title={`Zgłosił(a): ${p.by || '—'}. Klik zdejmuje flagę, gdy sprawa załatwiona.`}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      void (async () => {
-                        if (await appConfirm(`Zdjąć flagę problemu z ${task.isComplaint ? `reklamacji ${task.complaintNumber ?? ''}` : `zlecenia ${task.order.order_number}`}?\n„${p.reason}"`)) {
-                          await onProblemToggle(task, null)
-                        }
-                      })()
-                    }}
-                  >
-                    załatwione
-                  </button>
+                  {/* 11.12 (T2/3.6): zdejmuje kierownik albo ten, kto zgłosił (baza sprawdza to samo) */}
+                  {mozeZdjacProblem(p, currentUserId, isManager) && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost my-station-problem-btn"
+                      title={isManager ? `Zgłosił(a): ${p.by || '—'}. Klik zdejmuje flagę, gdy sprawa załatwiona.` : 'Odwołaj swoje zgłoszenie — kierownik dostanie powiadomienie'}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void (async () => {
+                          const co = task.isComplaint ? `reklamacji ${task.complaintNumber ?? ''}` : `zlecenia ${task.order.order_number}`
+                          const pytanie = isManager ? `Zdjąć flagę problemu z ${co}?\n„${p.reason}"` : `Odwołać zgłoszenie problemu z ${co}?\n„${p.reason}"\n\nKierownik dostanie powiadomienie, że zgłoszenie odwołano.`
+                          if (await appConfirm(pytanie, { confirmLabel: isManager ? 'Tak, zdejmij' : 'Tak, odwołaj' })) {
+                            await onProblemToggle(task, null)
+                          }
+                        })()
+                      }}
+                    >
+                      {isManager ? 'załatwione' : 'odwołaj'}
+                    </button>
+                  )}
                 </div>
               ) : (
                 <>
@@ -461,7 +465,7 @@ export default function MyStationView({
       },
       { key: 'notes', label: 'UWAGI', tdClassName: 'my-station-notes', render: (task) => task.order.notes || '—' },
     ],
-    [expandedKey, isManager, nextKeys],
+    [expandedKey, isManager, nextKeys, currentUserId],
   )
 
   // Kolumny na wierszach sekcyjnych — BEZ sortValue: kolejka jest jedna

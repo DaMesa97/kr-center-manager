@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import type { Order, WorkerStage } from '../types'
 import { buildTasks } from '../lib/stationLogic'
-import { etapyKategorii, kafleHali, osobyDoObsady, wiekTekst, wszystkieEtapyJakoPrzypisania, zadaniaEtapu } from '../lib/hala'
-import { getOrderProblem, problemStatusText } from '../lib/orderProblem'
+import { etapyKategorii, kafleHali, kluczZadania, osobyDoObsady, wiekTekst, wszystkieEtapyJakoPrzypisania, zadaniaEtapu, zadaniaZProblemem } from '../lib/hala'
+import {
+  getOrderProblem,
+  getProblemHistoria,
+  isProblemMaterialowy,
+  mozeZdjacProblem,
+  problemHistoriaTekst,
+  problemStatusText,
+  problemWiersz,
+} from '../lib/orderProblem'
 
 const zl = (id: number, stages: Record<string, string>, extra: Record<string, unknown> = {}, order_date = '2026-12-08'): Order =>
   ({
@@ -47,7 +55,10 @@ describe('Hala — kolejki etapów (audyt UX etap 4)', () => {
     const e3 = kafle.find((k) => k.stageKey === 'e3')!
     expect(e3.gotowe).toBe(1)
     expect(e3.wstrzymane).toBe(1)
-    expect(e3.problem).toBe(1)
+    // 11.12 (U21/U88): problem tylko na pierwszym niezrobionym etapie zlecenia 2 (E2.1), nie na E3
+    expect(e3.problem).toBe(0)
+    expect(kafle.find((k) => k.stageKey === 'e2_1')!.problem).toBe(1)
+    expect(kafle.filter((k) => k.problem > 0)).toHaveLength(1)
     expect(e3.obsada).toEqual(['JK', 'TW'])
     expect(e3.najstarszeDni).toBe(3)
     const e4 = kafle.find((k) => k.stageKey === 'e4')!
@@ -89,5 +100,49 @@ describe('Problem z hali — status dla zgłaszającego', () => {
     } as unknown as Order)!
     expect(q.seenBy).toBe('KP')
     expect(problemStatusText(q)).toMatch(/^kierownik przyjął — KP, /)
+  })
+})
+
+describe('Paczka 3 — pętla problemu', () => {
+  it('problem na pierwszym niezrobionym etapie (kolejność kategorii)', () => {
+    const orders = [zl(7, { e1: 'JK', e2_1: 'JK' }, { problem: { reason: 'Brak szyby', at: '', by: 'JK' } })]
+    const tasks = buildTasks(orders, wszystkieEtapyJakoPrzypisania('STA'))
+    const klucze = zadaniaZProblemem('STA', tasks)
+    expect(klucze.size).toBe(1)
+    const t = tasks.find((x) => klucze.has(kluczZadania(x)))!
+    expect(t.stageKey).toBe('e3')
+  })
+
+  it('zdejmuje kierownik albo zgłaszający; stare flagi bez by_id tylko kierownik', () => {
+    const p = getOrderProblem({ extra_fields: { problem: { reason: 'Brak okuć', by: 'JK', by_id: 'u1' } } } as unknown as Order)!
+    expect(mozeZdjacProblem(p, 'u1', false)).toBe(true)
+    expect(mozeZdjacProblem(p, 'u2', false)).toBe(false)
+    expect(mozeZdjacProblem(p, 'u2', true)).toBe(true)
+    const stary = getOrderProblem({ extra_fields: { problem: { reason: 'Brak okuć' } } } as unknown as Order)!
+    expect(mozeZdjacProblem(stary, '', false)).toBe(false)
+  })
+
+  it('powody materiałowe i wiersz Pulpitu', () => {
+    expect(isProblemMaterialowy('Brak szyby')).toBe(true)
+    expect(isProblemMaterialowy(' brak okuć ')).toBe(true)
+    expect(isProblemMaterialowy('Niejasny rysunek')).toBe(false)
+    expect(problemWiersz('231/11', { reason: 'Brak szyby', seenAt: '', seenBy: '' })).toBe('231/11 · Brak szyby · czeka')
+    expect(problemWiersz('231/11', { reason: 'Brak szyby', seenAt: 'x', seenBy: 'KP' })).toBe('231/11 · Brak szyby · przyjął KP')
+  })
+
+  it('historia problemów od najnowszego, odwołane bez „przez”', () => {
+    const h = getProblemHistoria({
+      extra_fields: {
+        problem_historia: [
+          { powod: 'Brak szyby', zglosil: 'JK', przyjal: 'KP', zamknal: 'KP', co_zrobiono: 'wymieniono szybę' },
+          { powod: 'Niejasny rysunek', zglosil: 'AN', zamknal: 'AN', odwolane: true },
+          { coś: 'bez powodu' },
+        ],
+      },
+    } as unknown as Order)
+    expect(h.map((w) => w.powod)).toEqual(['Niejasny rysunek', 'Brak szyby'])
+    expect(problemHistoriaTekst(h[1])).toBe('Brak szyby — zgłosił JK · przyjął KP · załatwione przez KP: wymieniono szybę')
+    expect(problemHistoriaTekst(h[0])).toBe('Niejasny rysunek — zgłosił AN · odwołane')
+    expect(getProblemHistoria({ extra_fields: null } as unknown as Order)).toEqual([])
   })
 })

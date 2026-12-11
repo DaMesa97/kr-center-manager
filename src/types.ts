@@ -838,6 +838,8 @@ export type AppNotification = {
   body: string | null
   link_tab: string | null
   link_order_id: number | null
+  /** 11.12 (Paczka 3): problem z hali przy reklamacji — klik otwiera podzakładkę Reklamacje (migracja 20261211190000) */
+  link_complaint_id?: number | null
   is_read: boolean
   created_at: string
 }

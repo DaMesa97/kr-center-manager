@@ -80,3 +80,53 @@ export function sprawdzKorekte(pozycje: PozycjaKorekty[], wpisane: Record<number
   }
   return wynik
 }
+
+/** Numery ZD z uwag pozycji PZ („Przyjęcie z ZD-…” — tak zapisuje przyjęcie z zamówienia). */
+export function zdZUwag(uwagi: Array<string | null | undefined>): string[] {
+  const out = new Set<string>()
+  for (const u of uwagi) {
+    const m = /Przyjęcie z (ZD-\S+)/.exec(String(u ?? ''))
+    if (m) out.add(m[1])
+  }
+  return [...out].sort()
+}
+
+export type WynikKorektyZBazy = {
+  rezerwacje_przeniesione?: number
+  rezerwacje_zlecen?: number
+  zd_otwarte?: string[]
+  /** od migracji 20261211190000: każde ZD ruszone korektą — status przed i po */
+  zd_statusy?: { zd: string; status_przed?: string | null; status_po?: string | null }[]
+}
+
+const STATUS_ZD_PO_KOREKCIE: Record<string, string> = {
+  partial: 'wróciło do „częściowo przyjęte” — reszta znów w drodze',
+  sent: 'wróciło do „wysłane” — nic nie jest przyjęte, cała ilość znów w drodze',
+  completed: 'dalej zakończone',
+}
+
+/**
+ * 11.12 (Paczka 3, U41/U101/T9): dopiski do komunikatu po korekcie. Dotąd każde otwarte ZD dostawało
+ * „częściowo przyjęte”, także gdy korekta zdjęła całe przyjęcie (status „wysłane”), a liczba zleceń
+ * z rezerwacjami była sumą po pozycjach (to samo zlecenie liczone kilka razy).
+ */
+export function dopiskiPoKorekcie(wynik: WynikKorektyZBazy): string[] {
+  const dopiski: string[] = []
+  const szt = Number(wynik.rezerwacje_przeniesione)
+  if (szt > 0) {
+    const zl = Number(wynik.rezerwacje_zlecen)
+    const ile = Number.isFinite(zl) && zl > 0 ? (zl === 1 ? '1 zlecenia' : `${zl} zleceń`) : 'zleceń'
+    dopiski.push(`rezerwacje ${ile} (${szt} szt.) wróciły na magazyn źródłowy`)
+  }
+  if (Array.isArray(wynik.zd_statusy)) {
+    for (const z of wynik.zd_statusy) {
+      const po = String(z.status_po ?? '')
+      if (!z.zd || po === String(z.status_przed ?? '')) continue
+      dopiski.push(`${z.zd} ${STATUS_ZD_PO_KOREKCIE[po] ?? `ma teraz status „${po || '?'}”`}`)
+    }
+  } else if (wynik.zd_otwarte?.length) {
+    // przed migracją 20261211190000 — baza mówi tylko, które ZD przestało być zakończone
+    dopiski.push(`${wynik.zd_otwarte.join(', ')} nie jest już zakończone — brakująca ilość znów w drodze`)
+  }
+  return dopiski
+}

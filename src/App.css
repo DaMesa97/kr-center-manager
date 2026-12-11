@@ -11145,3 +11145,18 @@ body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-r
 .glass-view-naglowek { display: flex; align-items: center; gap: 14px; margin: 0 0 10px; flex-wrap: wrap; }
 .glass-view-tytul { margin: 0; font-size: 18px; font-weight: 700; }
 .glass-view-przelacznik { display: inline-flex; gap: 4px; }
+
+/* 11.12 (Paczka 3): reklamacja z powiadomienia i problemy z hali przy reklamacjach */
+.orders-table-row--fokus td { background: #fef9c3 !important; box-shadow: inset 0 2px 0 #facc15, inset 0 -2px 0 #facc15; }
+.complaints-problemy { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; padding: 10px 14px; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; font-size: 13px; color: #7c2d12; }
+.complaints-problemy > b { color: #9a3412; font-size: 14px; }
+.complaints-problem { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.complaints-problem--fokus { outline: 2px solid #facc15; border-radius: 6px; padding: 2px 4px; }
+.complaints-problem-akcje { display: inline-flex; gap: 6px; }
+.pulpit-problemy { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.pulpit-problem { display: flex; align-items: center; gap: 8px; font: inherit; font-size: 13px; text-align: left; padding: 4px 10px; min-height: 30px; border-radius: 8px; border: 1px solid #f3c9a8; background: #fff7ed; color: #7c2d12; cursor: pointer; }
+.pulpit-problem:hover { background: #ffedd5; }
+.pulpit-problem b { color: #9a3412; }
+.karta-zl-problem-historia { margin: 0 0 12px; }
+.karta-zl-problem-historia h4 { margin: 0 0 6px; font-size: 13px; }
+.hala-reklamacje { margin: 0 0 12px; }

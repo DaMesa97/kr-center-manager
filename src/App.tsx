@@ -144,7 +144,8 @@ import {
   type SzybkiFiltr,
   type ZapisanyWidok,
 } from './lib/szybkieFiltry'
-import { ackStationProblem, clearStationProblem } from './lib/stationProblemRpc'
+import { ackStationProblem, clearStationProblem, zapytajCoZrobiono } from './lib/stationProblemRpc'
+import { getOrderProblem } from './lib/orderProblem'
 import MyStationView from './components/MyStationView'
 import StageWorkerConfirmDialog from './components/StageWorkerConfirmDialog'
 import { workersForStage } from './lib/stationLogic'
@@ -1351,7 +1352,12 @@ function App() {
   // Powiadomienie → sprawa (audyt UX 2c): Weryfikacja podświetla i przewija do zlecenia; inne (wzmianka w
   // komentarzu) otwierają kartę zlecenia w jego kategorii. Bez zlecenia — sama zakładka jak dotąd.
   const [reviewFocusOrderId, setReviewFocusOrderId] = useState<number | null>(null)
-  const handleNotificationNavigate = useCallback((tab: string, orderId?: number | null) => {
+  // 11.12 (Paczka 3, T3/U18…): powiadomienie / Pulpit / Hala przy reklamacji → podzakładka Reklamacje kategorii
+  // z podświetlonym wierszem. Ustawiane niżej (po visibleTabs); false = brak dostępu do zakładki kategorii.
+  const [reklamacjaFokus, setReklamacjaFokus] = useState<number | null>(null)
+  const otworzReklamacjeRef = useRef<(kategoria: string, complaintId: number) => boolean>(() => false)
+  const handleNotificationNavigate = useCallback((tab: string, orderId?: number | null, complaintId?: number | null) => {
+    if (complaintId != null && otworzReklamacjeRef.current(tab, complaintId)) return
     if (orderId != null && tab === 'Weryfikacja') {
       setReviewFocusOrderId(orderId)
       setActiveTab('Weryfikacja')
@@ -2194,7 +2200,14 @@ function App() {
   const problemKierownika = useCallback(
     async (order: Order, co: 'ack' | 'clear') => {
       if (order.id == null) return
-      const { extra, error } = co === 'ack' ? await ackStationProblem('order', order.id) : await clearStationProblem('order', order.id)
+      let coZrobiono: string | undefined
+      if (co === 'clear') {
+        // 11.12 (Paczka 3, U26/U89/U112): „Co zrobiono” — trafia do historii problemu i do powiadomienia zgłaszającego
+        const odp = await zapytajCoZrobiono(`zlecenie ${order.order_number ?? ''}`, getOrderProblem(order)?.reason ?? 'problem')
+        if (odp === null) return
+        coZrobiono = odp
+      }
+      const { extra, error } = co === 'ack' ? await ackStationProblem('order', order.id) : await clearStationProblem('order', order.id, coZrobiono)
       if (error) {
         pushToast(`Nie zapisano: ${error}`, 'error')
         return
@@ -2751,6 +2764,19 @@ function App() {
     () => (visibleTabs.includes('STA') || visibleTabs.includes('Disting') ? [...visibleTabs, 'Szkło'] : visibleTabs),
     [visibleTabs],
   )
+  otworzReklamacjeRef.current = (kategoria: string, complaintId: number): boolean => {
+    if (!['STA', 'Disting', 'ST', 'Bastion', 'Techniczne'].includes(kategoria)) return false
+    if (!visibleTabs.includes(kategoria as (typeof TABS)[number])) return false
+    setReklamacjaFokus(complaintId)
+    setKartaZlecenia(null)
+    if (kategoria === activeTab) {
+      setActiveSubTab('Reklamacje')
+    } else {
+      pendingSubTabRef.current = 'Reklamacje'
+      setActiveTab(kategoria as (typeof TABS)[number])
+    }
+    return true
+  }
   const openGlassList = () => {
     const cel: (typeof TABS)[number] = activeTab === 'Disting' || !visibleTabs.includes('STA') ? 'Disting' : 'STA'
     if (cel === activeTab) {
@@ -3864,7 +3890,7 @@ function App() {
                   {maEtapy && (
                     <>
                       <button type="button" className="btn btn-sm btn-secondary" onClick={() => setMasoweEtapy('odhacz')}>
-                        Odhacz etap…
+                        Etap zrobiony…
                       </button>
                       <button type="button" className="btn btn-sm btn-secondary" onClick={() => setMasoweEtapy('wstrzymaj')}>
                         Wstrzymaj etap…
@@ -4193,6 +4219,12 @@ function App() {
             alertsBadgeCount={alertsBadgeCount}
             leadTimeRules={leadTimeRules}
             onOpenOrder={(id) => void handleNotificationNavigate('', id)}
+            onOpenComplaint={(kategoria, id, orderId) => handleNotificationNavigate(kategoria, orderId, id)}
+            onPoTerminie={(tab) => {
+              // 11.12 (Paczka 3, U48): kafel „Po terminie” → lista kategorii z włączonym szybkim filtrem
+              setSzybkie(['po_terminie'])
+              setActiveTab(tab as (typeof TABS)[number])
+            }}
             onNavigate={(tab, focus) => {
               setReviewFocus(focus ?? null)
               setActiveTab(tab as (typeof TABS)[number])
@@ -4467,6 +4499,7 @@ function App() {
             canAssign={canManageUsers(currentUser?.role) || can(currentUser?.role, 'users.assignStages') || can(currentUser?.role, 'users.manageProduction')}
             onStageComplete={handleStageComplete}
             onOpenOrder={otworzKarteNaMiejscu}
+            onOpenComplaint={(kategoria, id, orderId) => handleNotificationNavigate(kategoria, orderId, id)}
             odswiez={halaOdswiez}
             onPoZmianie={(id) => void odswiezKarteZHali(id)}
             pushToast={pushToast}
@@ -4914,6 +4947,12 @@ function App() {
                     onCancelComplaint={handleCancelComplaintClick}
                     onRestoreComplaint={handleRestoreComplaint}
                     onCompleteComplaint={handleCompleteComplaint}
+                    fokusId={reklamacjaFokus}
+                    onFokusKoniec={() => setReklamacjaFokus(null)}
+                    onProblemZmiana={(id, extra) =>
+                      setComplaints((prev) => prev.map((c) => (c.id === id ? { ...c, extra_fields: (extra ?? c.extra_fields) as Complaint['extra_fields'] } : c)))
+                    }
+                    pushToast={pushToast}
                   />
                 )}
                 {activeSubTab === 'Naświetla' &&

@@ -4,6 +4,9 @@ import type { LeadTimeRule } from '../types'
 import { summarizeDashboard, type DashboardRow, type DashboardSummary } from '../lib/dashboardCounts'
 import { fetchAllPages } from '../lib/fetchPaged'
 import { procent, statusExcela, statusImportuRo, statusWysylkiErp, type StatusSync } from '../lib/pulpitStatus'
+import { getOrderProblem, orderProblemText, problemWiersz } from '../lib/orderProblem'
+import { isExtraCancelled } from '../lib/orderCancelled'
+import { isReleaseDateEmpty } from '../utils'
 
 // Pulpit KR Center (28.11, makieta właściciela): bez ikon i kolorowych kafelków, bez spraw Po Drzwi i bez
 // Technicznych. Układ: pasek czterech liczb → „Wymaga uwagi” (kolejki do decyzji) + synchronizacje
@@ -23,6 +26,18 @@ type Props = {
   leadTimeRules?: LeadTimeRule[]
   /** otwiera kartę zlecenia (problemy z hali) */
   onOpenOrder?: (orderId: number) => void
+  /** 11.12 (Paczka 3): problem przy reklamacji → podzakładka Reklamacje kategorii, wiersz podświetlony */
+  onOpenComplaint?: (kategoria: string, complaintId: number, orderId: number | null) => void
+  /** 11.12 (Paczka 3, U48): kafel „Po terminie” → lista kategorii z szybkim filtrem „Po terminie” */
+  onPoTerminie?: (tab: string) => void
+}
+
+/** Problem z hali na Pulpicie: zlecenie albo reklamacja */
+type ProblemPulpitu = {
+  klucz: string
+  tekst: string
+  dymek: string
+  otworz: () => void
 }
 
 const KATEGORIE = [
@@ -53,8 +68,8 @@ type Kolejka = {
   akcja: string
   waga: 'pilne' | 'uwaga'
   idz: () => void
-  /** zlecenia do kliknięcia pod opisem (problemy z hali) */
-  zlecenia?: { id: number; nr: string; powod: string }[]
+  /** problemy z hali — wiersz na zgłoszenie, klik otwiera zlecenie / reklamację */
+  problemy?: ProblemPulpitu[]
 }
 
 const fmt = (n: number) => n.toLocaleString('pl-PL')
@@ -68,6 +83,8 @@ export default function DashboardView({
   onNavigate,
   leadTimeRules = [],
   onOpenOrder,
+  onOpenComplaint,
+  onPoTerminie,
 }: Props) {
   const [loading, setLoading] = useState(true)
   const [wiersze, setWiersze] = useState<Record<string, number>>({})
@@ -78,16 +95,19 @@ export default function DashboardView({
   /** undefined = jeszcze nie wczytane (nie pokazujemy wiersza), null = brak danych / błąd odczytu */
   const [stanRo, setStanRo] = useState<StanRo | undefined>(undefined)
   /** audyt UX, etap 3: Pulpit widzi problemy zgłoszone z hali (extra_fields.problem) */
-  const [problemy, setProblemy] = useState<{ id: number; nr: string; powod: string }[]>([])
+  const [problemyZlecen, setProblemyZlecen] = useState<{ id: number; nr: string; extra: unknown }[]>([])
+  const [problemyReklamacji, setProblemyReklamacji] = useState<
+    { id: number; nr: string; kategoria: string; orderId: number | null; extra: unknown }[]
+  >([])
 
   // 29.11: reguły terminów dochodzą po pierwszym ładowaniu — starsze ładowanie (bez reguł) kończyło się czasem
   // później i nadpisywało „Po terminie” zerami. Wynik zapisuje tylko najnowsze ładowanie.
   const ladowanieNr = useRef(0)
-  const load = useCallback(async () => {
+  const load = useCallback(async (cicho = false) => {
     const nr = ++ladowanieNr.current
-    setLoading(true)
+    if (!cicho) setLoading(true)
     try {
-      const [{ data: active, error }, ro] = await Promise.all([
+      const [{ data: active, error }, ro, rekl] = await Promise.all([
         // Jedno zapytanie (porcjami po 1000) o aktywne wiersze — tylko kolumny potrzebne do liczenia
         fetchAllPages<DashboardRow>((from, to) =>
           supabase
@@ -100,6 +120,12 @@ export default function DashboardView({
             .overrideTypes<DashboardRow[], { merge: false }>(),
         ),
         supabase.from('optima_ro_sync_state').select('last_run_at, last_result').eq('baza', 'KR').maybeSingle(),
+        // 11.12 (Paczka 3, T3): problemy z hali zgłoszone przy reklamacjach
+        supabase
+          .from('complaints')
+          .select('id, complaint_number, category, order_id, release_date, extra_fields')
+          .not('extra_fields->problem->>reason', 'is', null)
+          .limit(200),
       ])
       if (nr !== ladowanieNr.current) return
       if (error) console.error('[Pulpit]', error)
@@ -107,16 +133,18 @@ export default function DashboardView({
       const naKategorie: Record<string, number> = {}
       for (const o of active) naKategorie[o.category] = (naKategorie[o.category] ?? 0) + 1
       setWiersze(naKategorie)
-      setProblemy(
-        (active as unknown as { id: number; order_number: string | null; problem: { reason?: unknown; seen_by?: unknown; seen_at?: unknown } | null }[])
-          .filter((o) => String(o.problem?.reason ?? '').trim() !== '')
-          .map((o) => ({
-            id: o.id,
-            nr: String(o.order_number ?? o.id),
-            // etap 4: widać, czy ktoś już przyjął zgłoszenie (Przyjąłem na karcie zlecenia)
-            powod: `${String(o.problem?.reason ?? '').trim()}${o.problem?.seen_at ? ` — przyjął ${String(o.problem?.seen_by ?? '').trim() || 'kierownik'}` : ' — nikt jeszcze nie przyjął'}`,
-          })),
+      setProblemyZlecen(
+        (active as unknown as { id: number; order_number: string | null; problem: unknown }[])
+          .filter((o) => getOrderProblem({ extra_fields: { problem: o.problem } } as never) != null)
+          .map((o) => ({ id: o.id, nr: String(o.order_number ?? o.id), extra: { problem: o.problem } })),
       )
+      if (!rekl.error) {
+        setProblemyReklamacji(
+          ((rekl.data ?? []) as { id: number; complaint_number: string | null; category: string | null; order_id: number | null; release_date: string | null; extra_fields: unknown }[])
+            .filter((c) => isReleaseDateEmpty(c.release_date) && !isExtraCancelled(c.extra_fields as Record<string, unknown> | null))
+            .map((c) => ({ id: c.id, nr: String(c.complaint_number ?? c.id), kategoria: String(c.category ?? ''), orderId: c.order_id ?? null, extra: c.extra_fields })),
+        )
+      }
       setSummary(summarizeDashboard(active, leadTimeRules))
       setStanRo(ro.error ? null : ((ro.data as StanRo) ?? null))
       setWczytano(new Date())
@@ -126,6 +154,37 @@ export default function DashboardView({
   }, [leadTimeRules])
 
   useEffect(() => { void load() }, [load])
+  // 11.12 (Paczka 3, U52): Pulpit wisi otwarty cały dzień — po cichu co minutę i po powrocie do okna
+  useEffect(() => {
+    const t = window.setInterval(() => void load(true), 60_000)
+    const onVis = () => { if (document.visibilityState === 'visible') void load(true) }
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      window.clearInterval(t)
+      document.removeEventListener('visibilitychange', onVis)
+    }
+  }, [load])
+
+  // 11.12 (Paczka 3, U23/U47): wiersz „nr · powód · czeka / przyjął XY” zamiast samego numeru z dymkiem
+  const problemy = useMemo<ProblemPulpitu[]>(() => {
+    const out: ProblemPulpitu[] = []
+    for (const z of problemyZlecen) {
+      const p = getOrderProblem({ extra_fields: z.extra } as never)
+      if (!p) continue
+      out.push({ klucz: `z${z.id}`, tekst: problemWiersz(z.nr, p), dymek: orderProblemText(p), otworz: () => onOpenOrder?.(z.id) })
+    }
+    for (const r of problemyReklamacji) {
+      const p = getOrderProblem({ extra_fields: r.extra } as never)
+      if (!p) continue
+      out.push({
+        klucz: `r${r.id}`,
+        tekst: problemWiersz(`reklamacja ${r.nr}`, p),
+        dymek: orderProblemText(p),
+        otworz: () => onOpenComplaint?.(r.kategoria, r.id, r.orderId),
+      })
+    }
+    return out
+  }, [problemyZlecen, problemyReklamacji, onOpenOrder, onOpenComplaint])
 
   const poTerminieKat = useMemo(
     () => KATEGORIE.map((k) => ({ ...k, n: summary.overdueByCategory[k.key] ?? 0 })).filter((k) => k.n > 0).sort((a, b) => b.n - a.n),
@@ -134,12 +193,13 @@ export default function DashboardView({
   const najwiecejPoTerminie = poTerminieKat[0]
   const maRegulyTerminow = leadTimeRules.length > 0
 
+  const poTerminie = (tab: string) => (onPoTerminie ? onPoTerminie(tab) : onNavigate(tab))
   const kolejki: Kolejka[] = [
     {
       id: 'hala', liczba: problemy.length, waga: 'pilne', nazwa: 'Problemy z hali',
-      opis: problemy.length ? 'Pracownik zgłosił problem przy zleceniu — kliknij numer, aby otworzyć kartę' : 'Nikt z hali nie zgłosił problemu',
+      opis: problemy.length ? 'Pracownik zgłosił problem — kliknij wiersz, aby otworzyć zlecenie albo reklamację' : 'Nikt z hali nie zgłosił problemu',
       akcja: '', idz: () => {},
-      zlecenia: problemy,
+      problemy,
     },
     {
       id: 'weryfikacja', liczba: reviewCount, waga: 'uwaga', nazwa: 'Weryfikacja zleceń',
@@ -165,7 +225,7 @@ export default function DashboardView({
       id: 'termin', liczba: summary.overdueTotal, waga: 'pilne' as const, nazwa: 'Zlecenia po terminie',
       opis: poTerminieKat.length ? poTerminieKat.slice(0, 3).map((k) => `${k.label} ${fmt(k.n)}`).join(' · ') : 'Wszystkie zlecenia w terminie',
       akcja: najwiecejPoTerminie ? `Otwórz ${najwiecejPoTerminie.label}` : '',
-      idz: () => { if (najwiecejPoTerminie) onNavigate(najwiecejPoTerminie.key) },
+      idz: () => { if (najwiecejPoTerminie) poTerminie(najwiecejPoTerminie.key) },
     }] : []),
   ]
 
@@ -209,7 +269,12 @@ export default function DashboardView({
           <div className="pulpit-opis">zleceń aktywnych</div>
         </div>
         {maRegulyTerminow && (
-          <button type="button" className="pulpit-pasek-pole" onClick={() => najwiecejPoTerminie && onNavigate(najwiecejPoTerminie.key)}>
+          <button
+            type="button"
+            className="pulpit-pasek-pole"
+            onClick={() => najwiecejPoTerminie && poTerminie(najwiecejPoTerminie.key)}
+            title={najwiecejPoTerminie ? `Otwiera ${najwiecejPoTerminie.label} z filtrem „Po terminie”` : undefined}
+          >
             <div className="pulpit-etykieta">Po terminie</div>
             <div className={`pulpit-duza ${summary.overdueTotal > 0 ? 'pulpit-czerwony' : ''}`}>{liczba(summary.overdueTotal)}</div>
             <div className="pulpit-opis">{loading || pctPoTerminie == null ? '—' : `${pctPoTerminie}% zleceń w produkcji`}</div>
@@ -240,20 +305,20 @@ export default function DashboardView({
               <div className="pulpit-kolejka-tekst">
                 <div className="pulpit-kolejka-nazwa">{k.nazwa}</div>
                 <div className="pulpit-opis">{k.opis}</div>
-                {k.zlecenia && k.zlecenia.length > 0 && (
-                  <div className="pulpit-zlecenia">
-                    {k.zlecenia.slice(0, 8).map((z) => (
-                      <button key={z.id} type="button" className="pulpit-zlecenie" onClick={() => onOpenOrder?.(z.id)} disabled={!onOpenOrder} title={z.powod}>
-                        {z.nr}
+                {k.problemy && k.problemy.length > 0 && (
+                  <div className="pulpit-problemy">
+                    {k.problemy.slice(0, 8).map((z) => (
+                      <button key={z.klucz} type="button" className="pulpit-problem" onClick={z.otworz} title={z.dymek}>
+                        ⚠ {z.tekst}
                       </button>
                     ))}
-                    {k.zlecenia.length > 8 && <span className="pulpit-opis">i {k.zlecenia.length - 8} więcej</span>}
+                    {k.problemy.length > 8 && <span className="pulpit-opis">i {k.problemy.length - 8} więcej</span>}
                   </div>
                 )}
               </div>
               {k.akcja && k.liczba > 0 ? (
                 <button type="button" className="pulpit-link" onClick={k.idz}>{k.akcja}</button>
-              ) : k.zlecenia && k.liczba > 0 ? (
+              ) : k.problemy && k.liczba > 0 ? (
                 <span />
               ) : (
                 <span className="pulpit-opis">brak</span>
