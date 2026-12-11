@@ -11,6 +11,9 @@ import { isOrderCancelled } from '../lib/orderCancelled'
 import { getOrderProblem, problemStatusText } from '../lib/orderProblem'
 import { isStageHold, isStageNA, stageHoldReason, stageInitials } from '../lib/stageSpecial'
 import { erpStatusLabel, hasErpInfo, isErpError, isErpOk } from '../lib/erpStatus'
+import { findCompanyInfo, isPersonalPickup } from '../lib/companyMatch'
+import { dzienTrasy, fmtKrotko, planTrasy } from '../lib/planTrasy'
+import { useFirmyTras } from '../hooks/useFirmyTras'
 import {
   fmtData,
   fmtKiedy,
@@ -197,6 +200,23 @@ export default function KartaZlecenia({
       : terminData
         ? `${terminData} (${deadline.overdueDays} dni rob.)`
         : `${deadline.overdueDays} dni roboczych od zamówienia`
+  // 11.12: wstępny plan — ostatnia trasa klienta przed terminem i do kiedy gotowe
+  const firmy = useFirmyTras()
+  const plan = useMemo(() => {
+    if (anulowane || wydane || !deadline.overdueFrom || kategoria === 'Aluminium') return null
+    if (isPersonalPickup(order)) return { tekst: 'odbiór osobisty — bez trasy', dop: '', zle: false }
+    const info = findCompanyInfo(firmy, order.company)
+    const td = dzienTrasy(info?.route_day, order.production_day)
+    if (!td) return { tekst: 'firma nie ma dnia trasy', dop: 'uzupełnij dzień trasy w danych firmy', zle: false }
+    const p = planTrasy(deadline.overdueFrom, td)
+    return {
+      tekst: `gotowe do ${fmtKrotko(p.gotoweDo)} → trasa ${fmtKrotko(p.trasa)}`,
+      dop: p.poTerminie
+        ? `przed terminem nie zdąży już na trasę (${td.toLowerCase()}) — to najbliższa możliwa`
+        : `ostatnia trasa klienta (${td.toLowerCase()}) przed terminem`,
+      zle: p.poTerminie,
+    }
+  }, [anulowane, wydane, deadline.overdueFrom, kategoria, order, firmy])
   const wiekTekst = !anulowane && !wydane && order.order_date
     ? `zamówione ${dni} ${dni === 1 ? 'dzień roboczy' : 'dni roboczych'} temu${deadline.ruleName ? ` · reguła: ${deadline.ruleName}` : ''}`
     : ''
@@ -359,6 +379,13 @@ export default function KartaZlecenia({
                 </b>
                 {wiekTekst && <small className="karta-zl-kafel-dop">{wiekTekst}</small>}
               </div>
+              {plan && (
+                <div className="karta-zl-kafel" title="Wstępny plan: dzień trasy klienta i termin z reguł; gotowe = dzień produkcji (2 dni robocze przed trasą). Święta pominięte.">
+                  <span>Plan</span>
+                  <b className={plan.zle ? 'karta-zl-zle' : ''}>{plan.tekst}</b>
+                  {plan.dop && <small className="karta-zl-kafel-dop">{plan.dop}</small>}
+                </div>
+              )}
               <div className="karta-zl-kafel">
                 <span>Wydanie</span>
                 <b>
