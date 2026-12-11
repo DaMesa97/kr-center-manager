@@ -12,6 +12,11 @@
 //                        dokumenty przetwarzane równolegle (POOL).
 //   "kartoteki"        – pobiera kartoteki towarów do optima_items_cache (stronicowanie).
 //   "probe"            – podgląd surowych RO.
+//   "technic"          – 12.12: przejście wstecz tylko dla Techniczne (body.od, body.do — ISO, okna 1-dniowe, budżet
+//                        czasu; zwraca next_od do kolejnego wywołania; body.dry_run = podgląd bez zapisu).
+// 12.12 Techniczne: RO bazy KR z pozycją „DRZWI TECHNIC…” w stanie 3 (zrealizowane) → rpc optima_technic_zamknij
+//                   zamyka pasujące zlecenia Techniczne z arkusza (numer RO w numerze klienta albo numer obcy RO
+//                   + firma). Tylko zamykanie; w zwykłym sync dla każdego przetwarzanego RO.
 // D10 (28.11.2026, MR Profil):
 //   - numer zlecenia z bazy MR dostaje przedrostek „MR/” (numerZlecenia) — numery ZLEC/… obu baz się powtarzają,
 //     a orders ma unikalny indeks (category, order_number); erp_ro_number zostaje prawdziwym numerem RO w Optimie MR;
@@ -308,7 +313,61 @@ async function zapiszZlecenie(baza: string, doc: any, pozycje: any[]) {
   return ist ? "zaktualizowane" : "nowe";
 }
 
+// ---------- 12.12: Techniczne (drzwi TECHNIC z arkusza) ----------
+const RE_TECHNIC = /^DRZWI TECHNIC/i;
+async function technic(baza: string, doc: any, stat: Record<string, number>, dry = false): Promise<unknown[]> {
+  if (baza !== "KR" || Number(doc?.state) !== STAN_ZREALIZOWANE) return [];
+  if (!(doc?.elements ?? []).some((e: any) => RE_TECHNIC.test(String(e?.name ?? "")))) return [];
+  const rec = doc.recipient ?? {};
+  const payer = doc.payer ?? {};
+  const { data, error } = await sb.rpc("optima_technic_zamknij", {
+    p: {
+      full_number: doc.fullNumber, foreign_number: doc.foreignNumber ?? null, payer: payer.name1 ?? payer.code ?? null,
+      recipient: rec.name1 ?? null, city: rec.city ?? null, issue_date: doc.documentIssueDate ?? null,
+      updated: doc.updated ?? null, state: doc.state, dry_run: dry,
+    },
+  });
+  if (error) {
+    if (error.code === "PGRST202") return []; // migracja 20261212190000 niewgrana — jak dawniej
+    throw new Error("technic: " + error.message);
+  }
+  const z = ((data as any)?.zamkniete ?? []) as unknown[];
+  stat.technic_ro = (stat.technic_ro ?? 0) + 1;
+  stat.technic_zamkniete = (stat.technic_zamkniete ?? 0) + z.length;
+  return z;
+}
+
+async function technicWstecz(body: any, startMs: number) {
+  const baza = "KR";
+  const tok = await token(baza);
+  const stat: Record<string, number> = { ro: 0 };
+  const dry = body.dry_run === true;
+  const koniec = new Date(body.do ?? new Date().toISOString());
+  let od = new Date(body.od ?? START);
+  const przyklady: unknown[] = [];
+  while (od < koniec && Date.now() - startMs < BUDZET_MS) {
+    const do_ = new Date(Math.min(od.getTime() + 86400000, koniec.getTime()));
+    let offset = 0;
+    while (true) {
+      const docs = await apiGet(baza, tok, "/api/Documents/0", {
+        "documentFilter.type": "308", "documentFilter.u_dateFrom": iso(od), "documentFilter.u_dateTo": iso(do_),
+        "documentFilter.limit": String(LIMIT), "documentFilter.offset": String(offset),
+      });
+      for (const d of docs) {
+        stat.ro++;
+        const z = await technic(baza, d, stat, dry);
+        if (z.length && przyklady.length < 30) przyklady.push({ ro: d.fullNumber, zlecenia: z });
+      }
+      if (docs.length < LIMIT) break;
+      offset += LIMIT;
+    }
+    od = do_;
+  }
+  return { baza, dry_run: dry, next_od: od < koniec ? od.toISOString() : null, ...stat, przyklady, api_ms: apiMs, api_n: apiN };
+}
+
 async function przetworzDokument(baza: string, tok: string, doc: any, stat: Record<string, number>) {
+  await technic(baza, doc, stat);
   const pozycje: any[] = [];
   for (const el of doc.elements ?? []) {
     if (!el.code) continue;
@@ -438,6 +497,9 @@ Deno.serve(async (req) => {
       const tok = await token(bazy[0]);
       const docs = await apiGet(bazy[0], tok, "/api/Documents/0", { "documentFilter.type": "308", "documentFilter.u_dateFrom": body.from ?? "2026-11-20", "documentFilter.limit": String(body.limit ?? 1) });
       return Response.json({ docs, api_ms: apiMs });
+    }
+    if (body.akcja === "technic") {
+      return Response.json({ wynik: await technicWstecz(body, start), ms: Date.now() - start });
     }
     const wyniki = [];
     for (const b of bazy) {
