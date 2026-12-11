@@ -10,6 +10,7 @@ import {
   infoZlecenia,
   planDnia,
   planStanowiska,
+  pilneZPodpowiedzi,
   podpowiedzDnia,
   poniedzialekTygodnia,
   postepZlecenia,
@@ -136,8 +137,9 @@ describe('podpowiedź szkicu', () => {
     const k = { order: sta(9), termin: '2027-01-14', poTerminie: false, trasa: 'ŚRODA' as const, gotoweDo: '2026-12-18' }
     expect(podpowiedzDnia('2026-12-14', [k])).toHaveLength(1)
     expect(podpowiedzDnia('2026-12-18', [k])).toHaveLength(0)
-    // termin daleko (gotowe za ponad tydzień) — może poczekać do kolejnego poniedziałku
-    expect(podpowiedzDnia('2026-12-14', [{ ...k, gotoweDo: '2026-12-21' }])).toHaveLength(0)
+    // termin daleko — i tak w podpowiedzi (jak jest moc, robimy szybciej), ale nie liczy się do pilnych
+    expect(podpowiedzDnia('2026-12-14', [{ ...k, gotoweDo: '2027-02-15' }])).toHaveLength(1)
+    expect(pilneZPodpowiedzi('2026-12-14', [k, { ...k, gotoweDo: '2027-02-15' }])).toBe(1)
     // bez trasy (odbiór osobisty) — dzień „gotowe do”
     expect(podpowiedzDnia('2026-12-16', [{ ...k, trasa: null, gotoweDo: '2026-12-16' }])).toHaveLength(1)
   })

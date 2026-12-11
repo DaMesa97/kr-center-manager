@@ -27,6 +27,7 @@ import {
   krotkoMale,
   pelnaNazwaDnia,
   planDnia,
+  pilneZPodpowiedzi,
   podpowiedzDnia,
   poniedzialekTygodnia,
   postepZlecenia,
@@ -200,6 +201,7 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
     return { wolne: sortujKandydatow(out), stare }
   }, [otwarte, wPlanie, info, kategoria, wszystkie, pokazStare, dzis])
   const podpowiedz = useMemo(() => podpowiedzDnia(dzien, wolne), [dzien, wolne])
+  const pilnePodp = useMemo(() => pilneZPodpowiedzi(dzien, podpowiedz), [dzien, podpowiedz])
   const podpIds = useMemo(() => new Set(podpowiedz.map((k) => k.order.id!)), [podpowiedz])
   const pasuje = useCallback(
     (k: InfoZlecenia, f: Filtr) => f === 'all' || (f === 'podp' ? podpIds.has(k.order.id!) : k.poTerminie),
@@ -388,12 +390,12 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
                       minal
                         ? 'Dzień minął — podpowiedź tylko na dziś i dni następne'
                         : podpowiedz.length === 0
-                          ? `Brak zleceń ${katLabel(kategoria)}, które muszą być gotowe ${krotkoMale(dzien)}, żeby zdążyć na trasę`
-                          : `Dodaj do planu zlecenia ${katLabel(kategoria)}, które muszą być gotowe ${krotkoMale(dzien)}, żeby zdążyć na trasę`
+                          ? `Brak niezaplanowanych zleceń ${katLabel(kategoria)} z trasą ${krotkoMale(dzienTrasyDlaProdukcji(dzien))}`
+                          : `Dodaj do planu wszystkie zlecenia ${katLabel(kategoria)} z trasą ${krotkoMale(dzienTrasyDlaProdukcji(dzien))} (${pilnePodp} pilnych, reszta na zapas — od najpilniejszych)`
                     }
                     onClick={dodajPodpowiedz}
                   >
-                    + Podpowiedź ({podpowiedz.length})
+                    + Podpowiedź ({podpowiedz.length}{pilnePodp > 0 && pilnePodp < podpowiedz.length ? `, pilne ${pilnePodp}` : ''})
                   </button>
                 )}
               </span>

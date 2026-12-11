@@ -324,17 +324,21 @@ export function infoZlecenia(
 }
 
 /**
- * Podpowiedź na dzień produkcji (12.12, uwaga właściciela: „trasa środa to produkcja poniedziałek, a mam 0”):
- * zlecenia klientów, których trasa jedzie z produkcji TEGO dnia (pn → śr, wt → czw, śr → pt, czw → pn, pt → wt)
- * i które nie mogą czekać do tego samego dnia za tydzień (gotowe-do < dzień + 7). Wcześniej było „gotowe-do ==
- * dzień” — przy przerwie świątecznej zlecenia ze środową trasą lądowały w piątek (gotowe liczone przez przerwę).
- * Bez trasy (odbiór osobisty, firma bez dnia trasy): dzień roboczy przed terminem.
+ * Podpowiedź na dzień produkcji (12.12, uwagi właściciela: „trasa środa to produkcja poniedziałek, a mam 0” oraz
+ * „jak nie mamy roboty, to nie czekamy specjalnie na kolejny tydzień, tylko realizujemy szybciej”):
+ * WSZYSTKIE niezaplanowane zlecenia klientów, których trasa jedzie z produkcji tego dnia (pn → śr, wt → czw,
+ * śr → pt, czw → pn, pt → wt) — bez względu na to, jak daleki jest termin; kolejność jak lista (najpilniejsze
+ * pierwsze). Bez trasy (odbiór osobisty, firma bez dnia trasy): gdy gotowe-do wypada w ciągu tygodnia.
  */
 export function podpowiedzDnia(dzien: string, kandydaci: InfoZlecenia[]): InfoZlecenia[] {
   const zaTydzien = isoDnia(dodajDni(zIso(dzien), 7))
-  return kandydaci.filter((k) =>
-    k.trasa ? trasaPasujeDoDnia(dzien, k.trasa) && k.gotoweDo != null && k.gotoweDo < zaTydzien : k.gotoweDo === dzien,
-  )
+  return kandydaci.filter((k) => (k.trasa ? trasaPasujeDoDnia(dzien, k.trasa) : k.gotoweDo != null && k.gotoweDo < zaTydzien))
+}
+
+/** Z podpowiedzi: te, które NIE mogą czekać do tego samego dnia za tydzień (reszta = „na zapas”, gdy jest moc). */
+export function pilneZPodpowiedzi(dzien: string, podpowiedz: InfoZlecenia[]): number {
+  const zaTydzien = isoDnia(dodajDni(zIso(dzien), 7))
+  return podpowiedz.filter((k) => k.gotoweDo != null && k.gotoweDo < zaTydzien).length
 }
 
 /** Trasa tego dnia produkcji pasuje do trasy klienta (pn → ŚRODA). */
