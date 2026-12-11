@@ -105,12 +105,35 @@ export default function FirmaStatsView({ onKategoria }: Props) {
   const tabela = useMemo(() => (wiersze ? zlozTabele(wiersze, poTerminie ?? {}) : null), [wiersze, poTerminie])
   const s = tabela?.suma
   const wczytuje = wiersze === null
-  const kafle = [
-    { l: 'Przyjęte zlecenia', v: s ? fmt(s.przyjete) : '…', d: s ? `${fmt(s.przyjete_szt)} szt.` : '' },
-    { l: 'Wydane zlecenia', v: s ? fmt(s.wydane) : '…', d: s ? `${fmt(s.wydane_szt)} szt.` : '' },
-    { l: 'Po terminie teraz', v: poTerminie ? fmt(s?.poTerminie ?? Object.values(poTerminie).reduce((a, b) => a + b, 0)) : '…', d: 'niewydane, wg reguł terminów', czerwony: true },
-    { l: 'Reklamacje', v: s ? fmt(s.reklamacje) : '…', d: 'zgłoszone w okresie' },
-    { l: 'Śr. czas realizacji', v: s ? fmtCzas(s.czas_suma, s.czas_n) : '…', d: s && s.czas_n ? `od zamówienia do wydania · ${fmt(s.czas_n)} zleceń` : 'od zamówienia do wydania' },
+  // 12.12: podpowiedź po najechaniu — co znaczy duża i mała liczba (pytanie właściciela o „małe cyfry”)
+  const LICZENIE = 'Para Disting Plus i zestaw Titan liczą się jako jedno zlecenie; anulowane nie liczą się wcale.'
+  const kafle: Array<{ l: string; v: string; d: string; t: string; czerwony?: boolean }> = [
+    {
+      l: 'Przyjęte zlecenia',
+      v: s ? fmt(s.przyjete) : '…',
+      d: s ? `${fmt(s.przyjete_szt)} szt. w tych zleceniach` : '',
+      t: `Duża liczba: zlecenia z datą zamówienia w wybranym okresie. Mała: ile sztuk (drzwi, skrzydeł, okien) jest w tych zleceniach razem — jedno zlecenie może mieć kilka sztuk. ${LICZENIE}`,
+    },
+    {
+      l: 'Wydane zlecenia',
+      v: s ? fmt(s.wydane) : '…',
+      d: s ? `${fmt(s.wydane_szt)} szt. w tych zleceniach` : '',
+      t: `Duża liczba: zlecenia z datą wydania w wybranym okresie. Mała: ile sztuk (drzwi, skrzydeł, okien) wydano w tych zleceniach razem. ${LICZENIE} Hurtowe przeniesienie z Excela z 06.11 (jedna wspólna data) nie liczy się.`,
+    },
+    {
+      l: 'Po terminie teraz',
+      v: poTerminie ? fmt(s?.poTerminie ?? Object.values(poTerminie).reduce((a, b) => a + b, 0)) : '…',
+      d: 'niewydane, wg reguł terminów',
+      t: 'Niewydane zlecenia, którym minął termin wg reguł terminów (dni robocze, bez świąt i przerw). Stan na teraz — nie zależy od wybranego okresu.',
+      czerwony: true,
+    },
+    { l: 'Reklamacje', v: s ? fmt(s.reklamacje) : '…', d: 'zgłoszone w okresie', t: 'Reklamacje z datą zgłoszenia w wybranym okresie, bez anulowanych.' },
+    {
+      l: 'Śr. czas realizacji',
+      v: s ? fmtCzas(s.czas_suma, s.czas_n) : '…',
+      d: s && s.czas_n ? `od zamówienia do wydania · ${fmt(s.czas_n)} zleceń` : 'od zamówienia do wydania',
+      t: 'Średnia liczba dni od daty zamówienia do wydania — dla zleceń wydanych w wybranym okresie (mała liczba: z ilu zleceń policzono). Bez dat szacunkowych z hurtowego przeniesienia z Excela.',
+    },
   ]
 
   return (
@@ -157,7 +180,7 @@ export default function FirmaStatsView({ onKategoria }: Props) {
 
       <div className="firma-stat__kafle">
         {kafle.map((k) => (
-          <div key={k.l} className="firma-stat__kafel">
+          <div key={k.l} className="firma-stat__kafel" title={k.t}>
             <span>{k.l}</span>
             <b className={k.czerwony && k.v !== '0' && k.v !== '…' ? 'czerwony' : ''}>{k.v}</b>
             {k.d && <small>{k.d}</small>}
@@ -170,11 +193,11 @@ export default function FirmaStatsView({ onKategoria }: Props) {
           <thead>
             <tr>
               <th scope="col">Kategoria</th>
-              <th scope="col" className="num">Przyjęte</th>
-              <th scope="col" className="num">Wydane</th>
+              <th scope="col" className="num" title="Zlecenia z datą zamówienia w wybranym okresie">Przyjęte</th>
+              <th scope="col" className="num" title="Zlecenia z datą wydania w wybranym okresie (* = przeniesione hurtem z Excela, nie liczone)">Wydane</th>
               <th scope="col" className="num" title="Niewydane zlecenia po terminie — stan na teraz, nie zależy od okresu">Po terminie teraz</th>
-              <th scope="col" className="num">Reklamacje</th>
-              <th scope="col" className="num">Śr. czas realizacji</th>
+              <th scope="col" className="num" title="Reklamacje zgłoszone w wybranym okresie, bez anulowanych">Reklamacje</th>
+              <th scope="col" className="num" title="Średnio dni od zamówienia do wydania — zlecenia wydane w okresie">Śr. czas realizacji</th>
             </tr>
           </thead>
           <tbody>
@@ -224,7 +247,8 @@ export default function FirmaStatsView({ onKategoria }: Props) {
       </section>
       <p className="firma-stat__przypis">
         Przyjęte = data zamówienia w okresie, wydane = data wydania w okresie; anulowane i drugie „nogi” par (Disting Plus, Titan) nie są
-        liczone osobno. Po terminie to stan na teraz (jak na Pulpicie), niezależnie od okresu.
+        liczone osobno. „szt.” na kaflach = ile sztuk (drzwi, skrzydeł, okien) jest w tych zleceniach razem — jedno zlecenie może mieć
+        kilka sztuk. Po terminie to stan na teraz (jak na Pulpicie), niezależnie od okresu.
         {tabela && tabela.suma.wydane_szac > 0 && ' * zlecenia przeniesione hurtem z Excela z jedną wspólną datą wydania — pokazane osobno, bo to nie jest prawdziwa data wydania.'}
       </p>
     </div>
