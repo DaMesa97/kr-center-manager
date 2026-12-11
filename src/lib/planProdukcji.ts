@@ -9,6 +9,7 @@
 import type { LeadTimeRule, Order } from '../types'
 import { countCompletedStages, getOrderDeadline, isReleaseDateEmpty } from '../utils'
 import { isExtraCancelled } from './orderCancelled'
+import { blockedStationKeys } from './stationLogic'
 import { findCompanyInfo, isPersonalPickup, type CompanyShippingInfo } from './companyMatch'
 import { czyDzienRoboczy, dodajDniRobocze, przerwyKalendarza, type PrzerwaFirmy } from './kalendarzRoboczy'
 import { dzienTrasy, minusDniRobocze, planTrasy } from './planTrasy'
@@ -28,7 +29,27 @@ export type PlanWpis = {
   przeniesione_z: string | null
 }
 
-export type PlanTydzien = { poniedzialek: string; zatwierdzony_at: string | null; zatwierdzil: string | null }
+/** Zatwierdzenie tygodnia — OSOBNO dla każdej kategorii (każdą planuje inna osoba, ustalenia 11.12). */
+export type PlanTydzien = { poniedzialek: string; kategoria: string; zatwierdzony_at: string | null; zatwierdzil: string | null }
+/** Klucz mapy tygodni: poniedziałek + kategoria */
+export const kluczTygodnia = (poniedzialek: string, kategoria: string): string => `${poniedzialek}|${kategoria}`
+
+/**
+ * Najświeższe zatwierdzenie tygodnia spośród kategorii (stanowisko pracuje często w kilku) — null, gdy żadna
+ * z tych kategorii nie ma zatwierdzonego tygodnia.
+ */
+export function zatwierdzenieTygodnia(
+  tygodnie: ReadonlyMap<string, PlanTydzien>,
+  poniedzialek: string,
+  kategorie: Iterable<string>,
+): string | null {
+  let best: string | null = null
+  for (const k of kategorie) {
+    const t = tygodnie.get(kluczTygodnia(poniedzialek, k))
+    if (t?.zatwierdzony_at && (!best || t.zatwierdzony_at > best)) best = t.zatwierdzony_at
+  }
+  return best
+}
 
 // ── daty ─────────────────────────────────────────────────────────────
 export const isoDnia = (d: Date): string =>
@@ -59,6 +80,12 @@ export function dniTygodnia(poniedzialek: Date, przerwy: PrzerwaFirmy[] = przerw
 }
 
 /** Dzień odniesienia planu: dziś, a w dzień wolny — najbliższy dzień roboczy. */
+/**
+ * Ile dni wstecz czytamy plan (niegotowe zaległe). Było 42 — samo przestoje 21.12–11.01 zjadało połowę
+ * i zlecenie zaplanowane > 6 tyg. temu wypadało z zaległych, a wracało do „Do zaplanowania” (zwiad 11.12).
+ */
+export const OKNO_ZALEGLYCH_DNI = 120
+
 export function dzisRoboczy(dzis: Date, przerwy: PrzerwaFirmy[] = przerwyKalendarza()): string {
   let d = new Date(dzis.getFullYear(), dzis.getMonth(), dzis.getDate())
   for (let i = 0; i < 60 && !czyDzienRoboczy(d, przerwy); i++) d = dodajDni(d, 1)
@@ -120,15 +147,22 @@ export type PostepZlecenia = {
 
 export function postepZlecenia(o: Order): PostepZlecenia {
   const wydane = !isReleaseDateEmpty(o.release_date)
+  // zwiad 11.12: etapy robione na nodze partnera (Titan: E1/E2.1/E4 STA robią ST i Bastion; Disting Plus)
+  // nie liczą się do gotowości TEJ nogi — inaczej zlecenie Titan wisiało w planie jako zaległe do wydania
   const st = countCompletedStages(o)
-  const nast = st.stages.find((s) => !s.done) ?? null
+  const blok = blockedStationKeys(o, o.category ?? '', [])
+  const etapy = st.stages.filter((s) => !blok.has(s.key))
+  // aluminium: postęp bez listy etapów (z triggera) — liczby wprost
+  const zrobione = st.stages.length ? etapy.filter((s) => s.done).length : st.completed
+  const razem = st.stages.length ? etapy.length : st.total
+  const nast = etapy.find((s) => !s.done) ?? null
   const tytul = nast ? nast.title.replace(/^ETAP [\d.]+ - /, '').trim() : ''
-  const etapyZrobione = st.total > 0 && st.completed >= st.total
+  const etapyZrobione = razem > 0 && zrobione >= razem
   return {
     gotowe: wydane || etapyZrobione || isExtraCancelled(o.extra_fields),
     wydane,
-    zrobione: st.completed,
-    razem: st.total,
+    zrobione,
+    razem,
     dalej: nast ? nast.header : null,
     dalejOpis: nast ? (tytul && tytul.toLowerCase() !== nast.header.toLowerCase() ? `${nast.header} ${tytul}` : nast.header) : null,
   }
@@ -252,9 +286,18 @@ export type PlanStanowiska = {
   zDnia: Map<number, string>
 }
 
-/** Plan na dziś dla stanowiska; null = planu nie ma → zachowanie jak dotąd. */
-export function planStanowiska(wpisy: PlanWpis[], dzis: string, gotowe: (orderId: number) => boolean): PlanStanowiska | null {
-  const lista = planDnia(wpisy, dzis, dzis, gotowe)
+/**
+ * Plan na dziś dla stanowiska; null = planu nie ma → zachowanie jak dotąd.
+ * `moje` = zlecenia, w których ten pracownik ma niezrobiony etap — plan z innych kategorii / etapów
+ * nie może chować jego kolejki („PLAN DNIA · 0” i wszystko w zwiniętym POZA PLANEM, zwiad 11.12).
+ */
+export function planStanowiska(
+  wpisy: PlanWpis[],
+  dzis: string,
+  gotowe: (orderId: number) => boolean,
+  moje?: ReadonlySet<number>,
+): PlanStanowiska | null {
+  const lista = planDnia(moje ? wpisy.filter((w) => moje.has(w.order_id)) : wpisy, dzis, dzis, gotowe)
   if (lista.length === 0) return null
   const pozycja = new Map<number, number>()
   const zDnia = new Map<number, string>()

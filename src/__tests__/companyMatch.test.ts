@@ -51,3 +51,15 @@ describe('companyMatch', () => {
     expect(getOrderRouteDay(order({}), info)).toBe('Śląsk')
   })
 })
+
+describe('odbiór osobisty — tylko pola dostawy (zwiad 11.12)', () => {
+  it('opis problemu z frazą „odbiór osobisty” nie zmienia trasy', () => {
+    expect(
+      isPersonalPickup({ notes: '', extra_fields: { problem: { opis: 'klient pisze: nie odbiór osobisty tylko kurier' } } } as never),
+    ).toBe(false)
+  })
+  it('raw_payload z konfiguratora i uwagi2 z Excela — tak', () => {
+    expect(isPersonalPickup({ notes: '', extra_fields: { raw_payload: { dostawa: 'Odbiór osobisty' } } } as never)).toBe(true)
+    expect(isPersonalPickup({ notes: '', extra_fields: { uwagi2: 'ODBIOR OSOBISTY pt' } } as never)).toBe(true)
+  })
+})

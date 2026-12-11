@@ -21,6 +21,7 @@ import {
   etykietaDnia,
   infoZlecenia,
   isoDnia,
+  kluczTygodnia,
   krotkoMale,
   pelnaNazwaDnia,
   planDnia,
@@ -41,10 +42,17 @@ import { ZRODLO_PLANU, planRpc, usePlanProdukcji } from '../hooks/usePlanProdukc
 import { useFirmyTras } from '../hooks/useFirmyTras'
 import { usePrzerwyFirmy } from '../hooks/usePrzerwyFirmy'
 import Spinner from './Spinner'
+import { OKNO_ZALEGLYCH_DNI } from '../lib/planProdukcji'
+import { useDzienKalendarza } from '../hooks/useDzienKalendarza'
 
 type Props = {
   /** układa plan (production.plan); bez tego tylko podgląd */
   canEdit: boolean
+  /**
+   * Kategorie, które ten użytkownik planuje (kierownik działu — swoje), null = wszystkie.
+   * Ustalenia 11.12: każdą kategorię planuje inna osoba — plan i zatwierdzenie tygodnia per kategoria.
+   */
+  kategorieEdycji?: string[] | null
   leadTimeRules: LeadTimeRule[]
   onOpenOrder: (orderId: number) => void
   pushToast: (msg: string, variant: ToastVariant) => void
@@ -52,17 +60,42 @@ type Props = {
 
 const ZRODLO_ZLECEN = 'plan.zlecenia'
 const TRASA_KROTKO: Record<string, string> = { PONIEDZIAŁEK: 'pn', WTOREK: 'wt', ŚRODA: 'śr', CZWARTEK: 'czw', PIĄTEK: 'pt' }
-type Filtr = 'all' | 'podp' | 'po' | (typeof PLAN_KATEGORIE)[number]
+type Filtr = 'all' | 'podp' | 'po'
+type KategoriaPlanu = (typeof PLAN_KATEGORIE)[number]
+const KLUCZ_KATEGORII = 'plan.kategoria'
 
 const katLabel = (k: string | null | undefined) => CATEGORY_LABELS[k as keyof typeof CATEGORY_LABELS] ?? k ?? ''
 const katStyl = (k: string | null | undefined) => DESK_CAT_STYLE[k ?? ''] ?? DESK_CAT_STYLE.Techniczne
 const ddmm = (iso: string | null) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}` : '—')
 const bezRoku = (s: string) => s.replace(/\.\d{4}$/, '')
 
-export default function PlanProdukcjiView({ canEdit, leadTimeRules, onOpenOrder, pushToast }: Props) {
+export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycji = null, leadTimeRules, onOpenOrder, pushToast }: Props) {
+  // kategoria planu: zapamiętana na komputerze; kierownik działu startuje od swojej
+  const [kategoria, setKategoriaStan] = useState<KategoriaPlanu>(() => {
+    const moje = (kategorieEdycji ?? []).filter((k): k is KategoriaPlanu => (PLAN_KATEGORIE as readonly string[]).includes(k))
+    let zapis: string | null = null
+    try {
+      zapis = localStorage.getItem(KLUCZ_KATEGORII)
+    } catch {
+      /* prywatne okno */
+    }
+    if (zapis && (PLAN_KATEGORIE as readonly string[]).includes(zapis) && (!moje.length || moje.includes(zapis as KategoriaPlanu))) return zapis as KategoriaPlanu
+    return moje[0] ?? PLAN_KATEGORIE[0]
+  })
+  const setKategoria = (k: KategoriaPlanu) => {
+    setKategoriaStan(k)
+    try {
+      localStorage.setItem(KLUCZ_KATEGORII, k)
+    } catch {
+      /* prywatne okno */
+    }
+  }
+  const canEdit = canEditRola && (kategorieEdycji == null || kategorieEdycji.includes(kategoria))
   const przerwy = usePrzerwyFirmy()
   const { mapa: firmy } = useFirmyTras()
-  const dzis = useMemo(() => dzisRoboczy(new Date(), przerwy), [przerwy])
+  // „dziś” przesuwa się o północy (aplikacja otwarta przez noc)
+  const dzienKal = useDzienKalendarza()
+  const dzis = useMemo(() => dzisRoboczy(zIso(dzienKal), przerwy), [dzienKal, przerwy])
   const [pn, setPn] = useState<Date>(() => poniedzialekTygodnia(zIso(dzisRoboczy(new Date()))))
   const pnIso = isoDnia(pn)
   const dni = useMemo(() => dniTygodnia(pn, przerwy), [pn, przerwy])
@@ -73,7 +106,7 @@ export default function PlanProdukcjiView({ canEdit, leadTimeRules, onOpenOrder,
 
   // plan od 6 tygodni wstecz (zaległe) do końca planowania (późniejsze tygodnie też — zlecenie jest w planie raz)
   const od = useMemo(() => {
-    const a = isoDnia(dodajDni(zIso(dzis), -42))
+    const a = isoDnia(dodajDni(zIso(dzis), -OKNO_ZALEGLYCH_DNI))
     return a < pnIso ? a : pnIso
   }, [dzis, pnIso])
   const { wpisy, tygodnie, zlecenia, loading, odswiez, setWpisy } = usePlanProdukcji({ od, do: '2999-12-31', zrodlo: ZRODLO_PLANU })
@@ -118,32 +151,34 @@ export default function PlanProdukcjiView({ canEdit, leadTimeRules, onOpenOrder,
   }, [wszystkie, leadTimeRules, firmy, przerwy])
 
   const wPlanie = useMemo(() => new Set(wpisy.map((w) => w.order_id)), [wpisy])
-  const wiersze = useMemo(() => planDnia(wpisy, dzien, dzis, gotowe), [wpisy, dzien, dzis, gotowe])
+  // plan TEJ kategorii (każdą kategorię planuje inna osoba)
+  const wpisyKat = useMemo(() => wpisy.filter((w) => wszystkie.get(w.order_id)?.category === kategoria), [wpisy, wszystkie, kategoria])
+  const wiersze = useMemo(() => planDnia(wpisyKat, dzien, dzis, gotowe), [wpisyKat, dzien, dzis, gotowe])
 
   const wolne = useMemo(() => {
     const out: InfoZlecenia[] = []
     for (const o of otwarte) {
       if (o.id == null || wPlanie.has(o.id)) continue
-      if (!(PLAN_KATEGORIE as readonly string[]).includes(o.category ?? '')) continue
+      if (o.category !== kategoria) continue
       if (isExtraCancelled(o.extra_fields) || zlecenieGotowe(o)) continue
       const i = info.get(o.id)
       if (i) out.push(i)
     }
     return sortujKandydatow(out)
-  }, [otwarte, wPlanie, info])
+  }, [otwarte, wPlanie, info, kategoria])
   const podpowiedz = useMemo(() => podpowiedzDnia(dzien, wolne), [dzien, wolne])
   const podpIds = useMemo(() => new Set(podpowiedz.map((k) => k.order.id!)), [podpowiedz])
   const pasuje = useCallback(
-    (k: InfoZlecenia, f: Filtr) => f === 'all' || (f === 'podp' ? podpIds.has(k.order.id!) : f === 'po' ? k.poTerminie : k.order.category === f),
+    (k: InfoZlecenia, f: Filtr) => f === 'all' || (f === 'podp' ? podpIds.has(k.order.id!) : k.poTerminie),
     [podpIds],
   )
   const kandydaci = useMemo(() => wolne.filter((k) => pasuje(k, filtr)), [wolne, filtr, pasuje])
 
-  const tydzien = tygodnie.get(pnIso)
+  const tydzien = tygodnie.get(kluczTygodnia(pnIso, kategoria))
   const zatwierdzony = !!tydzien?.zatwierdzony_at
   const minal = dzien < dzis
   const mozeDodac = canEdit && !minal && !busy
-  const wpisyTygodnia = wpisy.filter((w) => dni.includes(w.dzien)).length
+  const wpisyTygodnia = wpisyKat.filter((w) => dni.includes(w.dzien)).length
 
   // ── akcje ─────────────────────────────────────────────────────────
   const wykonaj = async (akcja: () => Promise<string | null>, okMsg?: string) => {
@@ -184,7 +219,7 @@ export default function PlanProdukcjiView({ canEdit, leadTimeRules, onOpenOrder,
     )
     void wykonaj(() => planRpc.przestaw(dzien, nowa))
   }
-  const zatwierdz = () => void wykonaj(() => planRpc.zatwierdzTydzien(pnIso), 'Tydzień zatwierdzony')
+  const zatwierdz = () => void wykonaj(() => planRpc.zatwierdzTydzien(pnIso, kategoria), `Tydzień ${katLabel(kategoria)} zatwierdzony`)
 
   // ── nagłówek tygodnia ─────────────────────────────────────────────
   const tydzienPrzed = dniTygodnia(dodajDni(pn, -7), przerwy)
@@ -213,7 +248,6 @@ export default function PlanProdukcjiView({ canEdit, leadTimeRules, onOpenOrder,
     ['all', 'Wszystkie', ''],
     ['podp', `Podpowiedź ${skrotDnia(dzien)}`, ''],
     ['po', 'Po terminie', ' szybki-filtr--po_terminie'],
-    ...PLAN_KATEGORIE.map((k): [Filtr, string, string] => [k, katLabel(k), '']),
   ]
 
   const ladowanie = (loading && wpisy.length === 0) || (ladujeOtwarte && otwarte.length === 0)
@@ -222,10 +256,25 @@ export default function PlanProdukcjiView({ canEdit, leadTimeRules, onOpenOrder,
     <div className="pulpit">
       <div className="pulpit-naglowek">
         <div>
-          <h1 className="pulpit-tytul">Plan produkcji</h1>
+          <h1 className="pulpit-tytul">Plan produkcji {katLabel(kategoria)}</h1>
           <p className="pulpit-podtytul">
             Tydzień {zakres} · {zatwierdzony ? `zatwierdzony ${zatwierdzonyTxt}` : 'szkic'}
+            {canEditRola && !canEdit && ' · podgląd (tę kategorię planuje jej kierownik)'}
           </p>
+          <div className="szybkie-filtry plan-kategorie" role="group" aria-label="Kategoria planu">
+            {PLAN_KATEGORIE.map((k) => (
+              <button
+                key={k}
+                type="button"
+                className={`szybki-filtr${kategoria === k ? ' szybki-filtr--on' : ''}`}
+                aria-pressed={kategoria === k}
+                onClick={() => setKategoria(k)}
+              >
+                {katLabel(k)}
+                {tygodnie.get(kluczTygodnia(pnIso, k))?.zatwierdzony_at ? ' ✓' : ''}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="plan-naglowek-akcje">
           <button type="button" className="pulpit-przycisk" onClick={() => zmienTydzien(-1)}>
@@ -248,7 +297,7 @@ export default function PlanProdukcjiView({ canEdit, leadTimeRules, onOpenOrder,
       ) : (
         <section className="pulpit-pasek" aria-label="Dni tygodnia">
           {dni.map((d) => {
-            const lista = planDnia(wpisy, d, dzis, gotowe)
+            const lista = planDnia(wpisyKat, d, dzis, gotowe)
             const zal = lista.filter((w) => w.zalegle)
             const zDni = [...new Set(zal.map((w) => w.wpis.dzien))]
             const on = d === dzien

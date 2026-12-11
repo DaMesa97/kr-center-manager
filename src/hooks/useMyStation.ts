@@ -19,6 +19,7 @@ import {
   type MyTask,
 } from '../lib/stationLogic'
 import { isExtraCancelled } from '../lib/orderCancelled'
+import { isStageDone } from '../lib/stageSpecial'
 import { oznaczPobranie } from '../lib/bledyPobrania'
 
 type UseMyStationParams = {
@@ -194,6 +195,22 @@ export function useMyStation({ pushToast, currentUser }: UseMyStationParams) {
       opts?: { force?: boolean; markInitials?: string; cicho?: boolean; zrodlo?: string },
     ): Promise<StageCompleteResult> => {
       const actualKey = stageKey.startsWith('titan_') ? stageKey.replace('titan_', '') : stageKey
+
+      // Zwiad 11.12: ten sam etap otwarty na dwóch komputerach — drugi klik nadpisywał inicjały pierwszego
+      // (statystyki dla złej osoby) i drugi raz zdejmował z magazynu. Sprawdzamy stan w bazie przed zapisem.
+      const { data: swiezy, error: swiezyErr } = await supabase.from('orders').select('production_stages').eq('id', order.id!).maybeSingle()
+      if (!swiezyErr && swiezy) {
+        const juz = parseProductionStages((swiezy as { production_stages: unknown }).production_stages as Order['production_stages'], category)[actualKey]
+        if (isStageDone(juz)) {
+          if (!opts?.cicho) pushToast(`Ten etap jest już odhaczony (${juz}) — ktoś zrobił to przed chwilą`, 'info')
+          setMyStationOrders((prev) =>
+            prev.map((o) =>
+              o.id === order.id ? { ...o, production_stages: { ...parseProductionStages(o.production_stages, category), [actualKey]: String(juz) } } : o,
+            ),
+          )
+          return { status: 'error' }
+        }
+      }
 
       // NAJPIERW fizyczne wydanie z magazynu (WZ) dla rezerwacji tego etapu.
       // Braki → zwracamy listę (UI pokaże dialog z "Wydaj mimo braku").

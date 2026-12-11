@@ -157,7 +157,8 @@ export function bastionWstrzymany(category: string, parsed: Record<string, strin
 
 // Etapy, których NIE robi się w danej kategorii dla zleceń łączonych
 // (robione po stronie partnera / innej stacji) — nie są zadaniami w „Moje stanowisko".
-function blockedStationKeys(
+/** Etapy robione na zleceniu PARTNERA (Disting Plus / Titan) — tu ich nie odhaczamy (lustro przyjdzie z partnera). */
+export function blockedStationKeys(
   order: Order,
   category: string,
   allOrders: Order[] | Map<number, Order>,
@@ -181,7 +182,8 @@ function blockedStationKeys(
   return new Set()
 }
 
-function defsForCategory(order: Order, category: string): StageDef[] {
+/** Etapy TEGO zlecenia na stanowisku (noga Titana w Bastionie / ST ma swoje — tit_*). */
+export function defsForCategory(order: Order, category: string): StageDef[] {
   if (category === 'STA' || category === 'Disting') return STA_DISTING_STAGE_DEFS
   // Noga Titana w Bastionie robi TYLKO okuwanie/montaż/pakowanie (tit_*) —
   // standardowe etapy Bastiona (CNC, okleinowanie, OŚCIEŻNICA…) nie są jej

@@ -78,6 +78,7 @@ export function createCompanyResolver<T extends CompanyShippingInfo>(map: Map<st
 }
 
 const PICKUP_RE = /ODBI[OÓ]R\s+OSOBIST/iu
+const POLA_ODBIORU = ['raw_payload', 'uwagi2', 'uwagi', 'dostawa', 'odbior'] as const
 
 /** Zamówienie z adnotacją „ODBIÓR OSOBISTY" w uwagach / extra_fields */
 export function isPersonalPickup(order: Pick<Order, 'notes' | 'extra_fields'>): boolean {
@@ -85,7 +86,11 @@ export function isPersonalPickup(order: Pick<Order, 'notes' | 'extra_fields'>): 
   const extra = order.extra_fields
   if (!extra) return false
   try {
-    return PICKUP_RE.test(typeof extra === 'string' ? extra : JSON.stringify(extra))
+    if (typeof extra === 'string') return PICKUP_RE.test(extra)
+    // zwiad 11.12: tylko pola, w których faktycznie bywa odbiór osobisty (baza: raw_payload z konfiguratora,
+    // uwagi2 z Excela) — nie cały JSON: opis problemu / historia („…nie odbiór osobisty…”) psuły trasę
+    const e = extra as Record<string, unknown>
+    return POLA_ODBIORU.some((k) => e[k] != null && PICKUP_RE.test(typeof e[k] === 'string' ? (e[k] as string) : JSON.stringify(e[k])))
   } catch {
     return false
   }

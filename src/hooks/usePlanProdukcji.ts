@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import type { Order } from '../types'
 import { oznaczPobranie } from '../lib/bledyPobrania'
-import type { PlanTydzien, PlanWpis } from '../lib/planProdukcji'
+import { kluczTygodnia, type PlanTydzien, type PlanWpis } from '../lib/planProdukcji'
 
 export const ZRODLO_PLANU = 'plan.produkcji'
 
@@ -48,7 +48,7 @@ export function usePlanProdukcji({ od, do: doDnia, aktywny = true, zrodlo, tylko
           .order('dzien')
           .order('pozycja')
           .limit(5000),
-        supabase.from('plan_produkcji_tydzien').select('poniedzialek, zatwierdzony_at, zatwierdzil').gte('poniedzialek', od).lte('poniedzialek', doDnia),
+        supabase.from('plan_produkcji_tydzien').select('poniedzialek, kategoria, zatwierdzony_at, zatwierdzil').gte('poniedzialek', od).lte('poniedzialek', doDnia),
       ])
       if (nr !== nrLadowania.current) return
       const err = pl.error ?? ty.error ?? null
@@ -78,7 +78,7 @@ export function usePlanProdukcji({ od, do: doDnia, aktywny = true, zrodlo, tylko
       setBlad(errZl?.message ?? null)
       if (zrodlo) oznaczPobranie(zrodlo, errZl, () => ponow.current())
       setWpisy(lista)
-      setTygodnie(new Map(((ty.data ?? []) as PlanTydzien[]).map((t) => [t.poniedzialek, t])))
+      setTygodnie(new Map(((ty.data ?? []) as PlanTydzien[]).map((t) => [kluczTygodnia(t.poniedzialek, t.kategoria), t])))
       if (!errZl) setZlecenia(mapa)
     },
     [od, doDnia, zrodlo, tylkoOtwarte],
@@ -131,8 +131,8 @@ export const planRpc = {
     const { error } = await supabase.rpc('plan_przestaw', { p_dzien: dzien, p_order_ids: orderIds })
     return error?.message ?? null
   },
-  async zatwierdzTydzien(poniedzialek: string): Promise<string | null> {
-    const { error } = await supabase.rpc('plan_zatwierdz_tydzien', { p_poniedzialek: poniedzialek })
+  async zatwierdzTydzien(poniedzialek: string, kategoria: string): Promise<string | null> {
+    const { error } = await supabase.rpc('plan_zatwierdz_tydzien', { p_poniedzialek: poniedzialek, p_kategoria: kategoria })
     return error?.message ?? null
   },
 }

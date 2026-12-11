@@ -10,6 +10,7 @@ import {
   ST_TITAN_STAGE_DEFS,
 } from '../constants'
 import { isStTitanOrder, isTitanBastionOrder, parseProductionStages } from '../utils'
+import { blockedStationKeys } from '../lib/stationLogic'
 import { holdValue, isStageDone, isStageHold } from '../lib/stageSpecial'
 import { ustawWartoscEtapu } from '../lib/etapZapis'
 import type { StageCompleteResult } from '../hooks/useMyStation'
@@ -118,7 +119,9 @@ export default function MasoweEtapyDialog({ tryb, zlecenia: zleceniaNaWejsciu, m
     const doZrobienia: Order[] = []
     const pominiete: Order[] = []
     for (const o of zlecenia) {
-      const ma = etapyZlecenia(o).some((d) => d.key === etap)
+      // etap robiony na zleceniu partnera (Disting Plus / Titan) — nie zapisujemy go tutaj (zwiad 11.12)
+      const uPartnera = blockedStationKeys(o, o.category ?? '', zlecenia).has(etap)
+      const ma = !uPartnera && etapyZlecenia(o).some((d) => d.key === etap)
       const v = parseProductionStages(o.production_stages, o.category ?? '')[etap]
       const zle = !ma || isStageDone(v) || (tryb === 'odhacz' && isStageHold(v)) || (tryb === 'wstrzymaj' && isStageHold(v))
       ;(zle ? pominiete : doZrobienia).push(o)
@@ -188,7 +191,7 @@ export default function MasoweEtapyDialog({ tryb, zlecenia: zleceniaNaWejsciu, m
               </p>
               {wynik.pominiete.length > 0 && (
                 <p>
-                  Pominięte (etap już zrobiony, wstrzymany albo nie dotyczy): {wynik.pominiete.join(', ')}
+                  Pominięte (etap już zrobiony, wstrzymany, nie dotyczy albo robiony na zleceniu partnera Disting Plus / Titan): {wynik.pominiete.join(', ')}
                 </p>
               )}
               {wynik.braki.length > 0 && (

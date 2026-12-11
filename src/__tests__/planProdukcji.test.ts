@@ -187,3 +187,43 @@ describe('stanowisko: kolejność z planu (wspólna logika desktop / telefon)', 
     expect(isTaskShownByDefault(rekl, plan)).toBe(false)
   })
 })
+
+describe('plan na stanowisku — tylko własne zlecenia (zwiad 11.12)', () => {
+  it('plan innej kategorii nie daje „PLAN DNIA · 0”, numeracja tylko z moich', () => {
+    const wpisy = [wpis(10, '2026-12-14', 1), wpis(20, '2026-12-14', 2), wpis(30, '2026-12-14', 3)]
+    expect(planStanowiska(wpisy, '2026-12-14', () => false, new Set([99]))).toBeNull()
+    const p = planStanowiska(wpisy, '2026-12-14', () => false, new Set([30, 10]))!
+    expect(p.razem).toBe(2)
+    expect(p.pozycja.get(10)).toBe(1)
+    expect(p.pozycja.get(30)).toBe(2)
+    expect(p.pozycja.has(20)).toBe(false)
+  })
+})
+
+describe('plan per kategoria i gotowość nóg Titan / Disting Plus (11.12)', () => {
+  it('zatwierdzenie tygodnia liczone osobno dla każdej kategorii', async () => {
+    const { kluczTygodnia, zatwierdzenieTygodnia } = await import('../lib/planProdukcji')
+    const tyg = new Map([
+      [kluczTygodnia('2026-12-14', 'STA'), { poniedzialek: '2026-12-14', kategoria: 'STA', zatwierdzony_at: '2026-12-11T10:00:00Z', zatwierdzil: null }],
+      [kluczTygodnia('2026-12-14', 'ST'), { poniedzialek: '2026-12-14', kategoria: 'ST', zatwierdzony_at: '2026-12-12T08:00:00Z', zatwierdzil: null }],
+    ])
+    expect(zatwierdzenieTygodnia(tyg, '2026-12-14', ['Bastion'])).toBeNull()
+    expect(zatwierdzenieTygodnia(tyg, '2026-12-14', ['STA'])).toBe('2026-12-11T10:00:00Z')
+    expect(zatwierdzenieTygodnia(tyg, '2026-12-14', ['STA', 'ST'])).toBe('2026-12-12T08:00:00Z')
+    expect(zatwierdzenieTygodnia(tyg, '2026-12-21', ['STA'])).toBeNull()
+  })
+  it('STA w Titanie gotowe po swoich etapach (E1/E2.1/E4 robią ST i Bastion)', () => {
+    const o = sta(1, { extra_fields: { titan_group: 1 }, production_stages: { e2_2: 'AB', e3: 'AB', e5: 'AB' } })
+    const p = postepZlecenia(o)
+    expect(p.gotowe).toBe(true)
+    expect(p.zrobione).toBe(p.razem)
+  })
+  it('STA w Titanie bez skrzydła — nie gotowe, dalej = etap STA', () => {
+    const p = postepZlecenia(sta(1, { extra_fields: { titan_group: 1 }, production_stages: { e5: 'AB' } }))
+    expect(p.gotowe).toBe(false)
+    expect(p.dalej).not.toMatch(/E1|E4/)
+  })
+  it('zwykłe STA nadal wymaga wszystkich etapów', () => {
+    expect(postepZlecenia(sta(1, { production_stages: { e2_2: 'AB', e3: 'AB', e5: 'AB' } })).gotowe).toBe(false)
+  })
+})

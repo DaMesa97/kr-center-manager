@@ -28,6 +28,7 @@ import Spinner from './Spinner'
 import { isExtraCancelled } from '../lib/orderCancelled'
 import { dataDniaWTygodniu, dodajDni, dzisRoboczy, gotoweZPlanu, isoDnia, krotkoMale, planDnia, skrotDnia, stanProdukcji, zIso, zlecenieGotowe } from '../lib/planProdukcji'
 import { usePlanProdukcji } from '../hooks/usePlanProdukcji'
+import { OKNO_ZALEGLYCH_DNI } from '../lib/planProdukcji'
 
 type Props = {
   /** otwarte zlecenia (zawężone do kategorii użytkownika) */
@@ -133,7 +134,7 @@ export default function LogisticsDeskView({
   const dzisPlanu = dzisRoboczy(new Date())
   const dzienPlanu = prefs.prod ? dataDniaWTygodniu(prefs.prod, new Date()) : null
   const odPlanu = useMemo(() => {
-    const a = isoDnia(dodajDni(zIso(dzisPlanu), -42))
+    const a = isoDnia(dodajDni(zIso(dzisPlanu), -OKNO_ZALEGLYCH_DNI))
     return dzienPlanu && dzienPlanu < a ? dzienPlanu : a
   }, [dzisPlanu, dzienPlanu])
   const plan = usePlanProdukcji({ od: odPlanu, do: dzienPlanu && dzienPlanu > dzisPlanu ? dzienPlanu : dzisPlanu, aktywny: dzienPlanu != null, tylkoOtwarte: true })

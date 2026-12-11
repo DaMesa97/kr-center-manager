@@ -44,6 +44,7 @@ import type { AluPosition, AluPositionStages, Complaint, LeadTimeRule, Order, Wo
 import { CAT_COLORS } from './mobileKategorie'
 import { isExtraCancelled } from '../../lib/orderCancelled'
 import { getOrderProblem, orderProblemText, problemStatusText } from '../../lib/orderProblem'
+import { OKNO_ZALEGLYCH_DNI } from '../../lib/planProdukcji'
 
 type ShortageRow = {
   r_component_name: string
@@ -270,20 +271,29 @@ export default function MobileStationView({ userId }: Props) {
 
   // 11.12: Plan produkcji na dziś — kolejność zadań = kolejność planu (wspólna logika z desktopem)
   const dzisPlanu = dzisRoboczy(new Date())
-  const planDane = usePlanProdukcji({ od: isoDnia(dodajDni(zIso(dzisPlanu), -42)), do: dzisPlanu, tylkoOtwarte: true })
+  const planDane = usePlanProdukcji({ od: isoDnia(dodajDni(zIso(dzisPlanu), -OKNO_ZALEGLYCH_DNI)), do: dzisPlanu, tylkoOtwarte: true })
+  const zadaniaZlecen = useMemo(() => buildTasks(orders, workerStages), [orders, workerStages])
   const plan = useMemo(() => {
     const byId = new Map<number, Order>()
     for (const o of orders) if (o.id != null) byId.set(o.id, o)
-    return planStanowiska(planDane.wpisy, dzisPlanu, (id) => {
-      const o = byId.get(id) ?? planDane.zlecenia.get(id)
-      return o ? zlecenieGotowe(o) : true
-    })
-  }, [orders, planDane.wpisy, planDane.zlecenia, dzisPlanu])
+    // tylko zlecenia z zadaniem tego pracownika — plan innej kategorii nie chowa jego kolejki
+    const moje = new Set(zadaniaZlecen.map((t) => t.order.id).filter((id): id is number => id != null))
+    return planStanowiska(
+      planDane.wpisy,
+      dzisPlanu,
+      (id) => {
+        const o = byId.get(id) ?? planDane.zlecenia.get(id)
+        return o ? zlecenieGotowe(o) : true
+      },
+      moje,
+    )
+  }, [orders, zadaniaZlecen, planDane.wpisy, planDane.zlecenia, dzisPlanu])
   const terminOf = useMemo(() => {
     if (!leadTimeRules) return undefined
-    const cache = new Map<number, string | null>()
+    const cache = new Map<string, string | null>()
     return (o: Order) => {
-      const id = o.id ?? -1
+      // reklamacja i zlecenie mogą mieć to samo id — osobne klucze
+      const id = `${(o as { complaint_number?: unknown }).complaint_number != null ? 'r' : 'z'}${o.id ?? -1}`
       if (!cache.has(id)) {
         const d = getOrderDeadline(o, leadTimeRules).overdueFrom
         cache.set(id, d ? isoDnia(d) : null)
@@ -293,11 +303,11 @@ export default function MobileStationView({ userId }: Props) {
   }, [leadTimeRules])
   const tasks = useMemo(
     () => [
-      ...sortTasks([...buildTasks(orders, workerStages), ...buildComplaintTasks(complaints, workerStages)], plan, terminOf),
+      ...sortTasks([...zadaniaZlecen, ...buildComplaintTasks(complaints, workerStages)], plan, terminOf),
       // aluminium osobno: własna kolejność (termin → zlecenie → pozycja → etap)
       ...buildAluTasks(orders, aluPositions, workerStages),
     ],
-    [orders, complaints, workerStages, aluPositions, plan, terminOf],
+    [orders, zadaniaZlecen, complaints, workerStages, aluPositions, plan, terminOf],
   )
   const readyCount = tasks.filter((t) => t.readyToWork).length
 

@@ -4549,6 +4549,7 @@ function App() {
         ) : activeTab === 'Plan' && can(currentUser?.role, 'production.planView') ? (
           <PlanProdukcjiView
             canEdit={can(currentUser?.role, 'production.plan')}
+            kategorieEdycji={isCategoryScoped(currentUser?.role) ? ((currentUser?.categories as string[] | null | undefined) ?? []) : null}
             leadTimeRules={leadTimeRules}
             onOpenOrder={otworzKarteNaMiejscu}
             pushToast={pushToast}

@@ -3,7 +3,7 @@ import { AlertTriangle, Check, ChevronDown, Hourglass, Pause, X } from 'lucide-r
 import { supabase } from '../supabaseClient'
 import type { Order, ToastVariant, WorkerStage } from '../types'
 import { fetchStationOrders } from '../lib/stationFetch'
-import { buildTasks, missingPrereqs, workersForStage, type MyTask } from '../lib/stationLogic'
+import { buildTasks, defsForCategory, missingPrereqs, workersForStage, type MyTask } from '../lib/stationLogic'
 import {
   HALA_KATEGORIE,
   etapyKategorii,
@@ -22,7 +22,7 @@ import { holdValue } from '../lib/stageSpecial'
 import { ustawWartoscEtapu } from '../lib/etapZapis'
 import { stationUndoMessage, undoStationTask } from '../lib/stationUndo'
 import { appPrompt } from '../lib/appDialogs'
-import { getOrderStageDefinitions, isReleaseDateEmpty, isRushOrderSequence, parseProductionStages } from '../utils'
+import { isReleaseDateEmpty, isRushOrderSequence, parseProductionStages } from '../utils'
 import { etapZapisany, type StageCompleteResult, type StockReleaseRow } from '../hooks/useMyStation'
 import StockShortageDialog from './StockShortageDialog'
 import Spinner from './Spinner'
@@ -215,9 +215,12 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
     }
   }
 
+  // zwiad 11.12: dwuklik „Cofnij” wysyłał revert dwa razy
+  const [cofanie, setCofanie] = useState(false)
   const cofnij = async () => {
-    if (!ostatnie) return
-    const res = await undoStationTask(ostatnie.task)
+    if (!ostatnie || cofanie) return
+    setCofanie(true)
+    const res = await undoStationTask(ostatnie.task).finally(() => setCofanie(false))
     if (!res.ok) {
       pushToast(`Nie cofnięto etapu: ${res.error}`, 'error')
       return
@@ -384,8 +387,8 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
           <span>
             Zapisano <strong>{ostatnie.task.order.order_number}</strong> · {ostatnie.task.stageHeader} · <strong>{ostatnie.kto}</strong>
           </span>
-          <button type="button" className="btn btn-sm btn-secondary" onClick={() => void cofnij()}>
-            Cofnij
+          <button type="button" className="btn btn-sm btn-secondary" disabled={cofanie} onClick={() => void cofnij()}>
+            {cofanie ? 'Cofam…' : 'Cofnij'}
           </button>
         </div>
       )}
@@ -504,7 +507,7 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
                           t.category,
                           t.actualStageKey,
                           parseProductionStages(t.order.production_stages, t.category),
-                          getOrderStageDefinitions(t.category),
+                          defsForCategory(t.order, t.category), // Titan w Bastionie: etapy tit_*
                         )
                       : []
                   return (

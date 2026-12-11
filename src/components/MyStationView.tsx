@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { AluPosition, Complaint, LeadTimeRule, Order, WorkerStage } from '../types'
-import { getOrderDeadline, getOrderStageDefinitions, parseProductionStages } from '../utils'
+import { getOrderDeadline, parseProductionStages } from '../utils'
 import { ALU_STAGE_KEYS, aluDetailFields, aluTaskKey, buildAluTasks } from '../lib/aluStation'
 import { aluStageDone } from '../lib/alu'
 import { ALU_STAGE_DEFS } from '../constants'
@@ -16,6 +16,7 @@ import {
   UNDO_MS,
   workersForTask,
   zadaniePilne,
+  defsForCategory,
   type MyTask,
   type StationWorker,
 } from '../lib/stationLogic'
@@ -31,7 +32,7 @@ import SheetNumberBadge from './SheetNumberBadge'
 import DataTable, { type DataTableColumn } from './DataTable'
 import type { ToastVariant } from '../types'
 import { usePlanProdukcji } from '../hooks/usePlanProdukcji'
-import { dodajDni, dzisRoboczy, etykietaDnia, isoDnia, krotkoMale, planStanowiska, poniedzialekTygodnia, zIso, zlecenieGotowe } from '../lib/planProdukcji'
+import { OKNO_ZALEGLYCH_DNI, dodajDni, dzisRoboczy, etykietaDnia, isoDnia, krotkoMale, planStanowiska, poniedzialekTygodnia, zIso, zatwierdzenieTygodnia, zlecenieGotowe } from '../lib/planProdukcji'
 
 /** Wiersz tabeli stanowiska: nagłówek sekcji etapu albo zadanie */
 type StationRow =
@@ -137,21 +138,36 @@ export default function MyStationView({
   // 11.12: Plan produkcji — gdy na dziś jest plan, kolejność = kolejność planu (zaległe na górze),
   // reszta gotowych w zwiniętej sekcji POZA PLANEM (wg terminu). Bez planu — jak dotąd.
   const dzisPlanu = dzisRoboczy(new Date())
-  const planDane = usePlanProdukcji({ od: isoDnia(dodajDni(zIso(dzisPlanu), -42)), do: dzisPlanu, tylkoOtwarte: true })
+  const planDane = usePlanProdukcji({ od: isoDnia(dodajDni(zIso(dzisPlanu), -OKNO_ZALEGLYCH_DNI)), do: dzisPlanu, tylkoOtwarte: true })
+  const zadaniaZlecen = useMemo(() => buildTasks(orders, workerStages), [orders, workerStages])
   const plan = useMemo(() => {
     const byId = new Map<number, Order>()
     for (const o of orders) if (o.id != null) byId.set(o.id, o)
-    return planStanowiska(planDane.wpisy, dzisPlanu, (id) => {
-      const o = byId.get(id) ?? planDane.zlecenia.get(id)
-      return o ? zlecenieGotowe(o) : true
-    })
-  }, [orders, planDane.wpisy, planDane.zlecenia, dzisPlanu])
-  const planTydzien = planDane.tygodnie.get(isoDnia(poniedzialekTygodnia(zIso(dzisPlanu))))
+    // tylko zlecenia z zadaniem tego pracownika — plan innej kategorii nie chowa jego kolejki
+    const moje = new Set(zadaniaZlecen.map((t) => t.order.id).filter((id): id is number => id != null))
+    return planStanowiska(
+      planDane.wpisy,
+      dzisPlanu,
+      (id) => {
+        const o = byId.get(id) ?? planDane.zlecenia.get(id)
+        return o ? zlecenieGotowe(o) : true
+      },
+      moje,
+    )
+  }, [orders, zadaniaZlecen, planDane.wpisy, planDane.zlecenia, dzisPlanu])
+  // zatwierdzenie tygodnia per kategoria — bierzemy kategorie zleceń z planu tego stanowiska
+  const planZatwierdzonyAt = useMemo(() => {
+    if (!plan) return null
+    const kat = new Set<string>()
+    for (const t of zadaniaZlecen) if (t.order.id != null && plan.pozycja.has(t.order.id)) kat.add(String(t.order.category ?? ''))
+    return zatwierdzenieTygodnia(planDane.tygodnie, isoDnia(poniedzialekTygodnia(zIso(dzisPlanu))), kat)
+  }, [plan, zadaniaZlecen, planDane.tygodnie, dzisPlanu])
   const terminOf = useMemo(() => {
     if (!leadTimeRules) return undefined
-    const cache = new Map<number, string | null>()
+    const cache = new Map<string, string | null>()
     return (o: Order) => {
-      const id = o.id ?? -1
+      // reklamacja i zlecenie mogą mieć to samo id — osobne klucze
+      const id = `${(o as { complaint_number?: unknown }).complaint_number != null ? 'r' : 'z'}${o.id ?? -1}`
       if (!cache.has(id)) {
         const d = getOrderDeadline(o, leadTimeRules).overdueFrom
         cache.set(id, d ? isoDnia(d) : null)
@@ -161,11 +177,11 @@ export default function MyStationView({
   }, [leadTimeRules])
   const tasks = useMemo(
     () => [
-      ...sortTasks([...buildTasks(orders, workerStages), ...buildComplaintTasks(complaints, workerStages)], plan, terminOf),
+      ...sortTasks([...zadaniaZlecen, ...buildComplaintTasks(complaints, workerStages)], plan, terminOf),
       // aluminium osobno: własna kolejność (termin → zlecenie → pozycja → etap)
       ...buildAluTasks(orders, aluPositionsByOrder, workerStages),
     ],
-    [orders, complaints, workerStages, aluPositionsByOrder, plan, terminOf],
+    [orders, zadaniaZlecen, complaints, workerStages, aluPositionsByOrder, plan, terminOf],
   )
   const [pokazPoza, setPokazPoza] = useState<boolean>(() => {
     try {
@@ -298,7 +314,7 @@ export default function MyStationView({
       // PLAN DNIA (kolejność planu) i zwinięta POZA PLANEM (gotowe spoza planu, wg terminu)
       const wPlanie = widoczneZadania.filter((t) => pozycjaWPlanie(t, plan) != null)
       const poza = widoczneZadania.filter((t) => pozycjaWPlanie(t, plan) == null)
-      const zatw = planTydzien?.zatwierdzony_at ? new Date(planTydzien.zatwierdzony_at) : null
+      const zatw = planZatwierdzonyAt ? new Date(planZatwierdzonyAt) : null
       const zatwTxt = zatw
         ? ` · zatwierdzony ${isoDnia(zatw) === dzisPlanu ? '' : `${krotkoMale(isoDnia(zatw))} `}${zatw.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`
         : ''
@@ -335,7 +351,7 @@ export default function MyStationView({
       for (const t of g.tasks) out.push({ kind: 'task', task: t })
     }
     return out
-  }, [groups, activeFilter, plan, widoczneZadania, planTydzien, dzisPlanu, pokazPoza, search])
+  }, [groups, activeFilter, plan, widoczneZadania, planZatwierdzonyAt, dzisPlanu, pokazPoza, search])
 
   const columns = useMemo<DataTableColumn<MyTask>[]>(
     () => [
@@ -460,7 +476,7 @@ export default function MyStationView({
                         task.category,
                         task.actualStageKey,
                         parseProductionStages(task.order.production_stages, task.category),
-                        getOrderStageDefinitions(task.category),
+                        defsForCategory(task.order, task.category), // Titan w Bastionie: etapy tit_*
                       )
                   return miss.length > 0 ? `⏳ Czeka na ${miss.join(' i ')}` : '⏳ Czeka na poprzedni etap'
                 })()}
