@@ -82,7 +82,7 @@ const ROLE_PERMISSIONS: Record<string, Permission[]> = {
 
   [R.KIER_MAGAZYNU]: [
     'orders.view', 'orders.create', 'orders.edit', 'orders.release', 'stages.markAny',
-    'comments.write', 'shipping.view', 'shipping.routes', 'prices.view',
+    'comments.write', 'shipping.view', 'shipping.routes', 'shipping.invoice', 'prices.view', // 11.12: logistyka (Mateusz) zaznacza do fakturowania
     'warehouse.movements', 'warehouse.manage', 'warehouse.ordering',
     'review.handle', 'stats.view', 'audit.view', 'labels.print',
     'production.planView',

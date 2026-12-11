@@ -15,7 +15,7 @@ const ROLE_LEGEND: Array<{ role: string; opis: string }> = [
   { role: 'pracownik_produkcji', opis: 'Zlecenia przypisanych kategorii. Oznacza tylko swoje przypisane etapy (Moje stanowisko), dodaje komentarze, drukuje etykiety.' },
   { role: 'magazynier', opis: 'Podgląd zleceń, Wysyłka (bez planowania tras), Stany, Komponenty i Dokumenty PZ/MM. Oznacza przypisane etapy. Bez edycji zleceń, receptur, zamawiania i inwentaryzacji.' },
   { role: 'kierownik_dzialu', opis: 'Pełny kierownik (tworzenie/edycja/wydawanie zleceń, etapy, magazyn, weryfikacja, statystyki) — ale TYLKO w przypisanych kategoriach. Zakłada konta pracowników produkcji w swoich kategoriach, edytuje je, przypisuje etapy i resetuje hasła (nie usuwa kont, nie zmienia ról).' },
-  { role: 'kierownik_magazynu', opis: 'Pełna firma, wszystkie kategorie — bez „gotowe do fakturowania” i bez kont użytkowników.' },
+  { role: 'kierownik_magazynu', opis: 'Pełna firma, wszystkie kategorie, trasy i „gotowe do fakturowania”. Plan produkcji tylko podgląd. Bez kont użytkowników.' },
   { role: 'kierownik_produkcji', opis: 'Pełna firma, wszystkie kategorie, wszystko poza Ustawieniami. W Użytkownikach przypisuje pracownikom etapy produkcji (konta i hasła — kierownik działu lub admin).' },
   { role: 'admin', opis: 'Wszystko + Ustawienia (Konfiguracja, Kontrahenci, Użytkownicy, Integracje), szablony druku i przerwy firmy.' },
   // rola 'superadmin' celowo poza legendą (Tymek 14.11: ma nie rzucać się w oczy)
