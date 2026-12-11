@@ -19,7 +19,7 @@ import {
   type MyTask,
 } from '../lib/stationLogic'
 import { isExtraCancelled } from '../lib/orderCancelled'
-import { isStageDone } from '../lib/stageSpecial'
+import { isStageDone, isStageHold } from '../lib/stageSpecial'
 import { oznaczPobranie } from '../lib/bledyPobrania'
 
 type UseMyStationParams = {
@@ -42,6 +42,8 @@ export type StageCompleteResult =
   /** 11.12 (Paczka 4, U111): etap zapisany, ale zdjęcie z magazynu nie poszło (wpis w Weryfikacji) */
   | { status: 'ok_magazyn_blad'; blad: string }
   | { status: 'error' }
+  /** 12.12: ktoś odhaczył / wstrzymał ten etap w międzyczasie — nic nie zapisano, to nie błąd */
+  | { status: 'juz_zrobione'; wartosc: string }
   | { status: 'shortage'; shortages: StockReleaseRow[] }
 
 /** Etap jest zapisany (także gdy magazyn trzeba sprawdzić). */
@@ -201,14 +203,18 @@ export function useMyStation({ pushToast, currentUser }: UseMyStationParams) {
       const { data: swiezy, error: swiezyErr } = await supabase.from('orders').select('production_stages').eq('id', order.id!).maybeSingle()
       if (!swiezyErr && swiezy) {
         const juz = parseProductionStages((swiezy as { production_stages: unknown }).production_stages as Order['production_stages'], category)[actualKey]
-        if (isStageDone(juz)) {
-          if (!opts?.cicho) pushToast(`Ten etap jest już odhaczony (${juz}) — ktoś zrobił to przed chwilą`, 'info')
+        if (isStageDone(juz) || isStageHold(juz)) {
+          if (!opts?.cicho)
+            pushToast(
+              isStageHold(juz) ? 'Ten etap ktoś właśnie wstrzymał — nie odhaczono' : `Ten etap jest już odhaczony (${juz}) — ktoś zrobił to przed chwilą`,
+              'info',
+            )
           setMyStationOrders((prev) =>
             prev.map((o) =>
               o.id === order.id ? { ...o, production_stages: { ...parseProductionStages(o.production_stages, category), [actualKey]: String(juz) } } : o,
             ),
           )
-          return { status: 'error' }
+          return { status: 'juz_zrobione', wartosc: String(juz) }
         }
       }
 

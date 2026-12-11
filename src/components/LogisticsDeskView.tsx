@@ -147,7 +147,7 @@ export default function LogisticsDeskView({
     if (!dzienPlanu) return []
     return planDnia(plan.wpisy, dzienPlanu, dzisPlanu, (id) => {
       const o = zleceniaPlanu.get(id)
-      return o ? zlecenieGotowe(o) : true
+      return o ? zlecenieGotowe(o, zleceniaPlanu) : true
     })
   }, [plan.wpisy, dzienPlanu, dzisPlanu, zleceniaPlanu])
   const lpPlanu = useMemo(() => new Map(planDniaLista.map((w) => [w.wpis.order_id, w.lp])), [planDniaLista])

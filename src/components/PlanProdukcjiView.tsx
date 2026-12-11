@@ -100,6 +100,15 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
   const pnIso = isoDnia(pn)
   const dni = useMemo(() => dniTygodnia(pn, przerwy), [pn, przerwy])
   const [wybrany, setWybrany] = useState<string>(dzis)
+  // po północy: kto patrzył na „dziś”, przechodzi na nowe dziś (z tygodniem) — reszta wyboru zostaje
+  const [poprzednieDzis, setPoprzednieDzis] = useState(dzis)
+  if (poprzednieDzis !== dzis) {
+    setPoprzednieDzis(dzis)
+    if (wybrany === poprzednieDzis) {
+      setWybrany(dzis)
+      setPn(poniedzialekTygodnia(zIso(dzis)))
+    }
+  }
   const dzien = dni.includes(wybrany) ? wybrany : (dni.includes(dzis) ? dzis : (dni[0] ?? wybrany))
   const [filtr, setFiltr] = useState<Filtr>('all')
   const [busy, setBusy] = useState(false)
@@ -140,7 +149,7 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
   }, [otwarte, zlecenia])
   const gotowe = useCallback((id: number) => {
     const o = wszystkie.get(id)
-    return o ? zlecenieGotowe(o) : true
+    return o ? zlecenieGotowe(o, wszystkie) : true
   }, [wszystkie])
 
   const info = useMemo(() => {
@@ -160,12 +169,12 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
     for (const o of otwarte) {
       if (o.id == null || wPlanie.has(o.id)) continue
       if (o.category !== kategoria) continue
-      if (isExtraCancelled(o.extra_fields) || zlecenieGotowe(o)) continue
+      if (isExtraCancelled(o.extra_fields) || zlecenieGotowe(o, wszystkie)) continue
       const i = info.get(o.id)
       if (i) out.push(i)
     }
     return sortujKandydatow(out)
-  }, [otwarte, wPlanie, info, kategoria])
+  }, [otwarte, wPlanie, info, kategoria, wszystkie])
   const podpowiedz = useMemo(() => podpowiedzDnia(dzien, wolne), [dzien, wolne])
   const podpIds = useMemo(() => new Set(podpowiedz.map((k) => k.order.id!)), [podpowiedz])
   const pasuje = useCallback(
@@ -238,7 +247,7 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
   const etapyDoZrobienia = wiersze.reduce((a, w) => {
     const o = wszystkie.get(w.wpis.order_id)
     if (!o) return a
-    const p = postepZlecenia(o)
+    const p = postepZlecenia(o, wszystkie)
     return a + (p.gotowe ? 0 : Math.max(0, p.razem - p.zrobione))
   }, 0)
   const gotoweDnia = wiersze.filter((w) => gotowe(w.wpis.order_id)).length

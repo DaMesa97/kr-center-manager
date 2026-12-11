@@ -227,3 +227,22 @@ describe('plan per kategoria i gotowość nóg Titan / Disting Plus (11.12)', ()
     expect(postepZlecenia(sta(1, { production_stages: { e2_2: 'AB', e3: 'AB', e5: 'AB' } })).gotowe).toBe(false)
   })
 })
+
+describe('etapy partnera bez listy zleceń (przegląd 12.12)', () => {
+  it('STA z linkiem bez titan_group i bez partnera: E2.2 i E4 nadal po stronie STA', async () => {
+    const { etapyPartnera } = await import('../lib/stationLogic')
+    const o = sta(5, { linked_order_id: 6 })
+    expect([...etapyPartnera(o)].sort()).toEqual(['e1', 'e2_1'])
+    expect(postepZlecenia(sta(5, { linked_order_id: 6, production_stages: { e3: 'A', e5: 'A' } })).gotowe).toBe(false)
+    expect(postepZlecenia(sta(5, { linked_order_id: 6, production_stages: { e3: 'A', e4: 'A', e5: 'A' } })).gotowe).toBe(true)
+  })
+  it('partner znany: Disting Plus blokuje E2.2, Titan (ST) blokuje E4', async () => {
+    const { etapyPartnera } = await import('../lib/stationLogic')
+    const o = sta(5, { linked_order_id: 6 })
+    const disting = new Map([[6, sta(6, { category: 'Disting' })]])
+    const st = new Map([[6, sta(6, { category: 'ST' })]])
+    expect(etapyPartnera(o, disting).has('e2_2')).toBe(true)
+    expect(etapyPartnera(o, st).has('e4')).toBe(true)
+    expect(etapyPartnera(o, st).has('e2_2')).toBe(false)
+  })
+})

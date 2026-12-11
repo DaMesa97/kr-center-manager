@@ -10,7 +10,7 @@ import {
   ST_TITAN_STAGE_DEFS,
 } from '../constants'
 import { isStTitanOrder, isTitanBastionOrder, parseProductionStages } from '../utils'
-import { blockedStationKeys } from '../lib/stationLogic'
+import { etapyPartnera } from '../lib/stationLogic'
 import { holdValue, isStageDone, isStageHold } from '../lib/stageSpecial'
 import { ustawWartoscEtapu } from '../lib/etapZapis'
 import type { StageCompleteResult } from '../hooks/useMyStation'
@@ -120,7 +120,7 @@ export default function MasoweEtapyDialog({ tryb, zlecenia: zleceniaNaWejsciu, m
     const pominiete: Order[] = []
     for (const o of zlecenia) {
       // etap robiony na zleceniu partnera (Disting Plus / Titan) — nie zapisujemy go tutaj (zwiad 11.12)
-      const uPartnera = blockedStationKeys(o, o.category ?? '', zlecenia).has(etap)
+      const uPartnera = etapyPartnera(o, zlecenia).has(etap)
       const ma = !uPartnera && etapyZlecenia(o).some((d) => d.key === etap)
       const v = parseProductionStages(o.production_stages, o.category ?? '')[etap]
       const zle = !ma || isStageDone(v) || (tryb === 'odhacz' && isStageHold(v)) || (tryb === 'wstrzymaj' && isStageHold(v))
@@ -148,6 +148,7 @@ export default function MasoweEtapyDialog({ tryb, zlecenia: zleceniaNaWejsciu, m
             w.magazyn.push(nr(o))
           }
           else if (res.status === 'shortage') w.braki.push(nr(o))
+          else if (res.status === 'juz_zrobione') w.pominiete.push(`${nr(o)} (w międzyczasie: ${res.wartosc})`)
           else w.bledy.push(`${nr(o)} (nie zapisano — spróbuj pojedynczo w tabeli)`)
         } else {
           const { error, mirrorError } = await ustawWartoscEtapu(o, etap, holdValue(powod))

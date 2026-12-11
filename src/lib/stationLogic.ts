@@ -182,6 +182,20 @@ export function blockedStationKeys(
   return new Set()
 }
 
+/**
+ * Etapy robione u partnera, gdy lista zleceń może NIE zawierać partnera (plan, akcja masowa).
+ * STA z linkiem bez titan_group i bez partnera na liście: nie wiadomo, czy to Titan (partner ST), czy Disting Plus
+ * (partner Disting) — blokujemy tylko część wspólną (E1, E2.1); E2.2 i E4 zostają po stronie STA (przegląd 12.12).
+ */
+export function etapyPartnera(order: Order, lista: Order[] | Map<number, Order> = []): Set<string> {
+  const ef = order.extra_fields as Record<string, unknown> | null
+  if (order.category === 'STA' && order.linked_order_id != null && ef?.titan_group == null) {
+    const jest = lista instanceof Map ? lista.has(order.linked_order_id) : lista.some((o) => o.id === order.linked_order_id)
+    if (!jest) return new Set(['e1', 'e2_1'])
+  }
+  return blockedStationKeys(order, order.category ?? '', lista)
+}
+
 /** Etapy TEGO zlecenia na stanowisku (noga Titana w Bastionie / ST ma swoje — tit_*). */
 export function defsForCategory(order: Order, category: string): StageDef[] {
   if (category === 'STA' || category === 'Disting') return STA_DISTING_STAGE_DEFS

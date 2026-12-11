@@ -22,9 +22,17 @@ const SECTIONS: Section[] = [
   {
     id: 'co-nowego',
     title: '✨ Co nowego',
-    keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone zmień dzień produkcji hurtem kolumny biuro produkcja dane z na żywo wspólny okres audyt historia zmian kto zmienił szczegóły otwórz zlecenie statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
+    keywords: 'nowości zmiany changelog wersja beta plan produkcji kategoria zatwierdź tydzień kierownik działu podgląd plan dnia titan disting plus gotowe już odhaczony reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone zmień dzień produkcji hurtem kolumny biuro produkcja dane z na żywo wspólny okres audyt historia zmian kto zmienił szczegóły otwórz zlecenie statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
     body: (
       <>
+        <h4>Wersja 1.1.57: plan produkcji osobno dla każdej kategorii</h4>
+        <ul>
+          <li><b>Produkcja → Plan</b>: na górze wybór kategorii (STA, Disting, ST, Bastion). Każda kategoria ma swój plan i swoje <b>Zatwierdź tydzień</b>; ✓ przy nazwie oznacza zatwierdzony tydzień. Kierownik działu układa i zatwierdza tylko swoje kategorie, pozostałe widzi w podglądzie.</li>
+          <li>Na stanowisku „Plan dnia” pokazuje tylko zlecenia, które to stanowisko robi — plan innej kategorii nie zasłania już kolejki.</li>
+          <li>Zlecenia Titan i Disting Plus są „gotowe” w planie po etapach swojej części — nie czekają na etapy robione na zleceniu partnera.</li>
+          <li>Gdy dwie osoby odhaczą ten sam etap prawie naraz, druga dostaje informację „już odhaczony” — inicjały pierwszej zostają, magazyn nie zdejmuje drugi raz. Akcja masowa „Etap zrobiony” pomija etapy robione u partnera Disting Plus / Titan.</li>
+          <li>Plan liczy dzień po polskim czasie i przechodzi na nowy dzień sam, bez ponownego otwierania ekranu.</li>
+        </ul>
         <h4>Wersja 1.1.56: lista zleceń — zmiana dnia hurtem, kolumny Biuro / Produkcja</h4>
         <ul>
           <li><b>Zmień dzień…</b> w pasku zaznaczonych zleceń (kierownik): nowy dzień produkcji dla wielu zleceń naraz. Wydane, anulowane i te, które już mają ten dzień, zostają bez zmian. Zlecenia Disting Plus i Titan zmieniają się razem z powiązanymi.</li>

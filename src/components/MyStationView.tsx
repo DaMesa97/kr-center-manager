@@ -150,7 +150,7 @@ export default function MyStationView({
       dzisPlanu,
       (id) => {
         const o = byId.get(id) ?? planDane.zlecenia.get(id)
-        return o ? zlecenieGotowe(o) : true
+        return o ? zlecenieGotowe(o, byId) : true
       },
       moje,
     )

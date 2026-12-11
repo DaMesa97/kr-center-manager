@@ -9,7 +9,7 @@
 import type { LeadTimeRule, Order } from '../types'
 import { countCompletedStages, getOrderDeadline, isReleaseDateEmpty } from '../utils'
 import { isExtraCancelled } from './orderCancelled'
-import { blockedStationKeys } from './stationLogic'
+import { etapyPartnera } from './stationLogic'
 import { findCompanyInfo, isPersonalPickup, type CompanyShippingInfo } from './companyMatch'
 import { czyDzienRoboczy, dodajDniRobocze, przerwyKalendarza, type PrzerwaFirmy } from './kalendarzRoboczy'
 import { dzienTrasy, minusDniRobocze, planTrasy } from './planTrasy'
@@ -145,12 +145,13 @@ export type PostepZlecenia = {
   dalejOpis: string | null
 }
 
-export function postepZlecenia(o: Order): PostepZlecenia {
+/** zlecenia — znane zlecenia (partner Disting Plus / Titan rozpoznawany po nich); bez listy reguła ostrożna */
+export function postepZlecenia(o: Order, zlecenia?: Map<number, Order>): PostepZlecenia {
   const wydane = !isReleaseDateEmpty(o.release_date)
   // zwiad 11.12: etapy robione na nodze partnera (Titan: E1/E2.1/E4 STA robią ST i Bastion; Disting Plus)
   // nie liczą się do gotowości TEJ nogi — inaczej zlecenie Titan wisiało w planie jako zaległe do wydania
   const st = countCompletedStages(o)
-  const blok = blockedStationKeys(o, o.category ?? '', [])
+  const blok = etapyPartnera(o, zlecenia)
   const etapy = st.stages.filter((s) => !blok.has(s.key))
   // aluminium: postęp bez listy etapów (z triggera) — liczby wprost
   const zrobione = st.stages.length ? etapy.filter((s) => s.done).length : st.completed
@@ -168,7 +169,7 @@ export function postepZlecenia(o: Order): PostepZlecenia {
   }
 }
 
-export const zlecenieGotowe = (o: Order): boolean => postepZlecenia(o).gotowe
+export const zlecenieGotowe = (o: Order, zlecenia?: Map<number, Order>): boolean => postepZlecenia(o, zlecenia).gotowe
 
 /** Stan dla logistyki: NA MAGAZYNIE (wydane) / GOTOWE / W PRODUKCJI · E4 / null (bez etapów) */
 export function stanProdukcji(o: Order): { tekst: string; ok: boolean } | null {
@@ -313,7 +314,7 @@ export function gotoweZPlanu(wiersze: WierszPlanu[], zlecenia: Map<number, Order
   let gotowe = 0
   for (const w of wiersze) {
     const o = zlecenia.get(w.wpis.order_id)
-    if (!o || zlecenieGotowe(o)) gotowe++
+    if (!o || zlecenieGotowe(o, zlecenia)) gotowe++
   }
   return { gotowe, razem: wiersze.length }
 }

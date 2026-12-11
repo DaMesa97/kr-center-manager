@@ -283,7 +283,7 @@ export default function MobileStationView({ userId }: Props) {
       dzisPlanu,
       (id) => {
         const o = byId.get(id) ?? planDane.zlecenia.get(id)
-        return o ? zlecenieGotowe(o) : true
+        return o ? zlecenieGotowe(o, byId) : true
       },
       moje,
     )
