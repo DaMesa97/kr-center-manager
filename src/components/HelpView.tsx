@@ -25,6 +25,14 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone',
     body: (
       <>
+        <h4>Wersja 1.1.45: Przyjmij dostawę — najpierw ZD czy bez ZD; okno zlecenia znów się przewija</h4>
+        <ul>
+          <li><b>Przyjmij dostawę</b> (Stany, Przyjęcia) pyta najpierw: dostawa do zamówienia u dostawcy (ZD) czy bez ZD. Lista otwartych ZD ma szukajkę (numer, dostawca, komponent); ZD wybranego magazynu są na górze.</li>
+          <li>Przyjęcie z ZD: „<b>Wpisz wszystko jak w zamówieniu</b>”, przycisk „= zostało” w każdym wierszu i podsumowanie pod tabelą (komplet / częściowe / brak). Kliknięcie obok okna pyta, zanim skasuje wpisane ilości.</li>
+          <li>Gdy w magazynie trwa <b>spis z blokadą ruchów</b>, ostrzeżenie widać od razu po wyborze magazynu (PZ, MM, przyjęcie z ZD).</li>
+          <li>Lista ZD: szukajka, domyślny filtr „<b>Do przyjęcia</b>” (wysłane i częściowe, komputer go pamięta), zielony „Przyjmij” w wierszu, spóźniona dostawa na czerwono.</li>
+          <li>Okno edycji zlecenia znów się <b>przewija</b> — przy długim zleceniu pasek „Zapisz zamówienie” był ucięty. Zaznaczenie tekstu w tabeli zleceń (żeby go skopiować) nie otwiera już zlecenia.</li>
+        </ul>
         <h4>Wersja 1.1.44: Plan — przerwa świąteczna firmy</h4>
         <ul>
           <li>Plan na karcie zlecenia uwzględnia <b>przerwy w pracy firmy</b>. Trasa, która wypada w przerwie, idzie na pierwszą trasę klienta po przerwie, a „gotowe do” liczy się bez dni przerwy. Pod planem jest dopisek, np. „trasa cz 24.12 wypada w przerwie (Przerwa świąteczna) — pierwsza trasa po przerwie”.</li>
