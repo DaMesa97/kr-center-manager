@@ -105,7 +105,7 @@ describe('D47: Statystyki zleceń z agregatów = dawne liczenie', () => {
       o({ id: 2, extra_fields: { cancelled: 'true' }, quantity: 2 }),
       o({ id: 3, source: 'optima_ro', source_metadata: { state: 3 }, quantity: 3 }),
       o({ id: 4, release_date: '2026-11-12', quantity: null as unknown as number }),
-      o({ id: 5, release_date: '2026-11-20', extra_fields: { release_date_szacunkowa: true } }),
+      o({ id: 5, release_date: '2026-11-06', extra_fields: { release_date_szacunkowa: true } }), // masowe przeniesienie z Excela
       o({ id: 6, release_date: '2026-11-01' }), // przed datą zamówienia — bez czasu realizacji
       o({ id: 7, source: 'optima_ro', source_metadata: { state: 4, optima_key: 'MR:9' } }), // MR Profil — poza statystykami
     ]).kategorie.STA

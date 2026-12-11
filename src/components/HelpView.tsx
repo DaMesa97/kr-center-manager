@@ -25,6 +25,12 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
     body: (
       <>
+        <h4>Wersja 1.1.54: prawdziwy czas realizacji Bastionu, ST i Distingu</h4>
+        <ul>
+          <li>Statystyki liczą już wydania z codziennej synchronizacji Excela — to dzień, w którym w arkuszu pojawił się „X”. Dotąd były pomijane, więc średni czas realizacji Bastionu, ST i Distingu wychodził z kilkudziesięciu zleceń zamiast z kilkuset.</li>
+          <li>Pomijane zostają tylko zlecenia przeniesione hurtem z Excela 06.11 (jedna wspólna data wydania dla ok. 4200 zleceń).</li>
+          <li>Dotyczy zakładek kategorii, „Czas realizacji”, „Firmy” i „Cała firma”.</li>
+        </ul>
         <h4>Wersja 1.1.53: Statystyki — Cała firma</h4>
         <ul>
           <li>Nowa pierwsza zakładka <b>Statystyki → Cała firma</b>: jeden okres dla wszystkiego na ekranie — Dziś, Wczoraj, Ten tydzień, Ten miesiąc, Poprzedni miesiąc albo własny zakres dat. Okres zostaje zapamiętany.</li>

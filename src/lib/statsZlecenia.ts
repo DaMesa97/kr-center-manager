@@ -8,7 +8,7 @@
 //  * ekran (CategoryStatsDashboard) w obu przypadkach rysuje z `widokKategorii` (okno miesięcy, top firm po scaleniu nazw).
 // Reguły są przepisane 1:1 z dawnego CategoryStatsDashboard — test `statsAgregaty.test.ts` porównuje wynik ze starym liczeniem.
 import type { Order } from '../types'
-import { companyNameCounts, type CompanyNameCount } from './companyStats'
+import { companyNameCounts, dataWydaniaSzacunkowa, type CompanyNameCount } from './companyStats'
 import { isMrProfilOrder, isOptimaClosed } from './optimaRo'
 import { isReleaseDateEmpty } from '../utils'
 
@@ -20,7 +20,7 @@ export type FirmaKategorii = { name: string; value: number; first: number }
 
 export type PodsumowanieKategorii = {
   status: { zrealizowane: number; w_produkcji: number; anulowane: number }
-  /** wydane z datą „z dnia synchronizacji Excela” (release_date_szacunkowa) — pomijane w czasach i produkcji */
+  /** wydane z masowego przeniesienia z Excela 06.11 (jedna wspólna data) — pomijane w czasach i produkcji */
   bez_daty: number
   realizacja: MiesiacRealizacji[]
   produkcja: Array<{ m: string; szt: number }>
@@ -43,7 +43,7 @@ export const TOP_MODELI = 15
 export const TOP_FIRM = 10
 
 const anulowane = (o: Order) => (o.extra_fields as Record<string, unknown> | null | undefined)?.cancelled === true
-const szacunkowa = (o: Order) => (o.extra_fields as Record<string, unknown> | null | undefined)?.release_date_szacunkowa === true
+const szacunkowa = (o: Order) => dataWydaniaSzacunkowa(o)
 const mies = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 
 function dodaj<K>(m: Map<K, { v: number; f: number }>, k: K, v: number, id: number) {

@@ -35,8 +35,8 @@ type Props = {
 }
 
 // D47 (28.11): liczby liczy baza (albo podsumujZlecenia na starej bazie) — reguły jak dotąd, opisane w lib/statsZlecenia.ts:
-// zrealizowane = data wydania albo RO zamknięte w Optimie; czasy realizacji i produkcja bez dat „szacunkowych” z excel-sync
-// (testy 27.11, runda 3); produkcja wg miesiąca WYDANIA; top firm po scaleniu pisowni (canon).
+// zrealizowane = data wydania albo RO zamknięte w Optimie; czasy realizacji i produkcja bez wspólnej daty z masowego
+// przeniesienia z Excela 06.11 (codzienna synchronizacja liczy się normalnie, 11.12); produkcja wg miesiąca WYDANIA; top firm po scaleniu pisowni (canon).
 export default function CategoryStatsDashboard({ category, podsumowanie, loading, canon, etykieta, tylkoZlecenia = false }: Props) {
   const nazwa = etykieta ?? category
   const [rangeMonths, setRangeMonths] = useState(12)
@@ -58,7 +58,7 @@ export default function CategoryStatsDashboard({ category, podsumowanie, loading
           <h3>Średni czas realizacji — {nazwa} <span className="stats-period-note" style={{ fontWeight: 400, fontSize: '0.8em', color: '#6b7280' }}>(kafelki: cała historia; wykres: wybrany okres)</span></h3>
           {bezPrawdziwejDaty > 0 && (
             <p className="stats-note" style={{ color: '#b45309', margin: '0 0 8px' }}>
-              Pominięto {bezPrawdziwejDaty} zleceń bez prawdziwej daty wydania (w Excelu był sam znacznik „X”, data jest z dnia synchronizacji) — czas realizacji i wykres produkcji liczone tylko z prawdziwych dat.
+              Pominięto {bezPrawdziwejDaty} zleceń przeniesionych hurtem z Excela 06.11 (jedna wspólna data wydania) — czas realizacji i wykres produkcji liczone tylko z prawdziwych dat.
             </p>
           )}
 

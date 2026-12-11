@@ -5,6 +5,8 @@
 import type { Order } from '../../types'
 import { isReleaseDateEmpty } from '../../utils'
 import { isOptimaClosed } from '../../lib/optimaRo'
+// 11.12: data szacunkowa = tylko masowe przeniesienie z Excela 06.11 (wspólna reguła z aplikacją i bazą)
+import { dataWydaniaSzacunkowa } from '../../lib/companyStats'
 
 function isCancelled(o: Order): boolean {
   const extra = o.extra_fields as Record<string, unknown> | null | undefined
@@ -26,7 +28,7 @@ export function staryWidokKategorii(category: string, orders: Order[], rangeMont
     (o) => o.category === category && !isCancelled(o) && !isReleaseDateEmpty(o.release_date),
   )
 
-  const bezPrawdziwejDaty = completedCategoryOrders.filter((o) => (o.extra_fields as Record<string, unknown> | null)?.release_date_szacunkowa === true).length
+  const bezPrawdziwejDaty = completedCategoryOrders.filter((o) => dataWydaniaSzacunkowa(o)).length
 
   const productionData = (() => {
     const map = new Map<string, number>()
@@ -36,7 +38,7 @@ export function staryWidokKategorii(category: string, orders: Order[], rangeMont
       map.set(key, 0)
     }
     for (const o of completedCategoryOrders) {
-      if ((o.extra_fields as Record<string, unknown> | null)?.release_date_szacunkowa === true) continue
+      if (dataWydaniaSzacunkowa(o)) continue
       const key = String(o.release_date ?? '').slice(0, 7)
       if (map.has(key)) {
         map.set(key, (map.get(key) ?? 0) + (Number(o.quantity) || 0))
@@ -95,7 +97,7 @@ export function staryWidokKategorii(category: string, orders: Order[], rangeMont
     const times: Array<{ order: Order; days: number; releaseMonth: string }> = []
     for (const o of filteredOrdersNonCancelled) {
       if (!o.release_date || isReleaseDateEmpty(o.release_date)) continue
-      if ((o.extra_fields as Record<string, unknown> | null)?.release_date_szacunkowa === true) continue
+      if (dataWydaniaSzacunkowa(o)) continue
       const createdStr = o.order_date || (o as { created_at?: string }).created_at
       if (!createdStr) continue
       const created = new Date(createdStr)

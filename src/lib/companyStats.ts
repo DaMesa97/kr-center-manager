@@ -103,9 +103,17 @@ export type CompanyGroup = {
  * Firmy z zleceń (bez anulowanych i bez nóg rekordów łączonych), od najczęstszej,
  * sklejone po companyKey + aliasach. Każda grupa pamięta swoje pisownie.
  */
-/** Data wydania wpisana przez excel-sync z dnia synchronizacji (sam znacznik „X”, bez daty) — nie do liczenia czasu realizacji. */
-export function dataWydaniaSzacunkowa(o: Pick<Order, 'extra_fields'>): boolean {
-  return (o.extra_fields as Record<string, unknown> | null | undefined)?.release_date_szacunkowa === true
+/**
+ * Dzień przeniesienia danych z Excela: 4210 zleceń dostało wtedy JEDNĄ wspólną datę wydania (release_date_szacunkowa).
+ * Późniejsze daty „szacunkowe” to codzienna synchronizacja Excela (data = dzień, w którym w arkuszu pojawił się „X”,
+ * 30–40 dziennie) — prawdziwe wydania Bastionu / ST / Distingu z dokładnością do dnia, liczone normalnie (11.12).
+ */
+export const PRZENIESIENIE_Z_EXCELA = '2026-11-06'
+
+/** Data wydania nieprawdziwa: z masowego przeniesienia z Excela (do 06.11 włącznie) — nie do liczenia czasu realizacji. */
+export function dataWydaniaSzacunkowa(o: Pick<Order, 'extra_fields'> & { release_date?: string | null }): boolean {
+  if ((o.extra_fields as Record<string, unknown> | null | undefined)?.release_date_szacunkowa !== true) return false
+  return String(o.release_date ?? '').slice(0, 10) <= PRZENIESIENIE_Z_EXCELA
 }
 
 /** Pisownia firmy (po trim) i liczba jej zleceń — bez anulowanych i nóg rekordów łączonych; kolejność = pierwsze wystąpienie. */

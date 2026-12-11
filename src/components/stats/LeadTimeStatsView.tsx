@@ -8,7 +8,7 @@ import Spinner from '../Spinner'
 import DataTable, { type DataTableColumn } from '../DataTable'
 import { fetchAllPages } from '../../lib/fetchPaged'
 import { localDateStr, minusMonths } from '../../lib/localDates'
-import { daysBetween } from '../../lib/companyStats'
+import { dataWydaniaSzacunkowa, daysBetween } from '../../lib/companyStats'
 
 const PROD_CATEGORIES = ['STA', 'Disting', 'ST', 'Techniczne', 'Bastion', 'DrzwiWewnetrzne'] as const
 
@@ -79,8 +79,8 @@ export default function LeadTimeStatsView() {
       let szacunkowe = 0
       for (const row of data) {
         if (row.cancelled === true) continue
-        // testy 27.11 (runda 3): data wydania wpisana przez excel-sync z dnia synchronizacji (sam znacznik „X”) — nie liczymy
-        if (row.szac === true) { szacunkowe++; continue }
+        // wspólna data z masowego przeniesienia z Excela (06.11) — nie liczymy; codzienna synchronizacja tak (11.12)
+        if (dataWydaniaSzacunkowa({ extra_fields: { release_date_szacunkowa: row.szac }, release_date: row.release_date })) { szacunkowe++; continue }
         if (!row.order_date || !row.release_date) continue
         const d = daysBetween(row.order_date, row.release_date)
         if (d == null) continue
@@ -147,7 +147,7 @@ export default function LeadTimeStatsView() {
         {!loading && (
           <span className="leadtime-total">
             Przeanalizowano <strong>{totalCount}</strong> wydanych zamówień
-            {pominieteSzac > 0 && <> · pominięto {pominieteSzac} bez prawdziwej daty wydania (sam znacznik „X” w Excelu)</>}
+            {pominieteSzac > 0 && <> · pominięto {pominieteSzac} przeniesionych hurtem z Excela 06.11 (jedna wspólna data wydania)</>}
           </span>
         )}
       </div>

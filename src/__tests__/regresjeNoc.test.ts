@@ -21,6 +21,14 @@ describe('czas realizacji bez dat wydania z dnia synchronizacji Excela (runda 3/
     expect(dataWydaniaSzacunkowa({ extra_fields: null } as Order)).toBe(false)
   })
 
+  it('11.12: tylko masowe przeniesienie z Excela (06.11) jest nieprawdziwą datą — codzienna synchronizacja liczy się', () => {
+    const szac = (release_date: string) => ({ extra_fields: { release_date_szacunkowa: true }, release_date }) as Order
+    expect(dataWydaniaSzacunkowa(szac('2026-11-06'))).toBe(true)
+    expect(dataWydaniaSzacunkowa(szac('2026-11-06T00:00:00'))).toBe(true)
+    expect(dataWydaniaSzacunkowa(szac('2026-11-09'))).toBe(false)
+    expect(dataWydaniaSzacunkowa(szac('2026-12-11'))).toBe(false)
+  })
+
   it('karta firmy: średnia liczona tylko z prawdziwych dat (59 dni → 8 dni)', () => {
     const orders = [
       order({ order_date: '2026-09-01', release_date: '2026-11-06', extra_fields: { release_date_szacunkowa: true } }),

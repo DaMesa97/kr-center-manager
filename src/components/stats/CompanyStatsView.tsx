@@ -93,7 +93,7 @@ const recentColumns: DataTableColumn<Order>[] = [
     sortValue: (o) => (isReleaseDateEmpty(o.release_date) || !o.order_date || dataWydaniaSzacunkowa(o) ? -1 : daysBetween(o.order_date, String(o.release_date)) ?? -1),
     render: (o) => {
       if (isReleaseDateEmpty(o.release_date) || !o.order_date) return '—'
-      if (dataWydaniaSzacunkowa(o)) return <span title="Data wydania z dnia synchronizacji Excela (sam znacznik „X”) — nie liczona do czasu realizacji">?</span>
+      if (dataWydaniaSzacunkowa(o)) return <span title="Wspólna data z przeniesienia danych z Excela 06.11 — nie liczona do czasu realizacji">?</span>
       const d = daysBetween(o.order_date, String(o.release_date))
       return d == null ? '—' : d
     },

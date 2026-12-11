@@ -4,7 +4,7 @@
 --   wydane / wydane_szt     — zlecenia z datą wydania w okresie,
 --   wydane_szac             — wydania z dnia masowego przeniesienia z Excela (06.11: ~4200 zleceń z jedną datą
 --                             „szacunkową”) — data nieprawdziwa, pokazywane osobno, nie liczone w wydanych ani czasie;
---                             dzień masowy = co najmniej 300 dat szacunkowych jednego dnia. Codzienna synchronizacja
+--                             (do 06.11 włącznie — stała jak PRZENIESIENIE_Z_EXCELA w aplikacji). Codzienna synchronizacja
 --                             Excela (release_date_szacunkowa = dzień synchronizacji, 30–40 dziennie) to prawdziwe
 --                             wydania Bastionu / ST / Distingu — liczone normalnie,
 --   czas_suma / czas_n      — dni od zamówienia do wydania (wydane w okresie, z order_date, bez ujemnych),
@@ -27,22 +27,14 @@ begin
   if not public.current_user_is_manager() then return null; end if;
   if p_od is null or p_do is null or p_do < p_od then return '[]'::jsonb; end if;
 
-  with masowe as materialized (
-    select o.release_date as dzien
-    from public.orders o
-    where o.release_date between p_od and p_do
-      and coalesce(o.extra_fields -> 'release_date_szacunkowa' = 'true'::jsonb, false)
-    group by o.release_date
-    having count(*) >= 300
-  ),
-  z as materialized (
+  with z as materialized (
     select o.category,
            coalesce(o.quantity, 0) as q0,
            o.release_date,
            coalesce(o.order_date, (o.created_at at time zone 'Europe/Warsaw')::date) as zam,
            o.order_date,
            (coalesce(o.extra_fields -> 'release_date_szacunkowa' = 'true'::jsonb, false)
-            and o.release_date in (select dzien from masowe)) as przeniesione
+            and o.release_date <= date '2026-11-06') as przeniesione
     from public.orders o
     where not (o.source = 'optima_ro' and coalesce(o.source_metadata ->> 'optima_key', '') like 'MR:%')
       and not coalesce(o.extra_fields -> 'cancelled' = 'true'::jsonb, false)
