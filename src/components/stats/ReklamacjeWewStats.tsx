@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { fetchWzrStat } from '../../hooks/useWzrWew'
 import { POWODY_WZR, statystykiReklamacji, type Rank, type WzrStatRow } from '../../lib/wzrWew'
+import { useWspolnyOkres } from '../../lib/okresStatystyk'
 
 const OKRESY = [3, 6, 12, 24] as const
 const MIES = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru']
@@ -33,7 +34,7 @@ function Tabela({ tytul, wiersze, etykieta, pierwsza }: { tytul: string; wiersze
 }
 
 export default function ReklamacjeWewStats() {
-  const [miesiace, setMiesiace] = useState<number>(12)
+  const [miesiace, setMiesiace] = useWspolnyOkres(OKRESY, 12)
   const [rows, setRows] = useState<WzrStatRow[]>([])
   const [zlecen, setZlecen] = useState<number | null>(null)
   const [blad, setBlad] = useState<string | null>(null)

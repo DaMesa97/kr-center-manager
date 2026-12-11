@@ -27,6 +27,7 @@ import type { ConfigOptionRecord, Order } from '../types'
 import { bastionFrameOptionForOrder, isReleaseDateEmpty, parseProductionStages } from '../utils'
 import { isOrderCancelled } from '../lib/orderCancelled'
 import { titanGroupId } from '../lib/titanGroup'
+import { useUkryjKolumne } from '../lib/ukladKolumn'
 
 // Titan w Bastionie: mapowanie etapów OKU/MONT/PAK na 3 sąsiednie kolumny tabeli.
 // Pozostałe kolumny Bastiona są dla Titana zablokowane.
@@ -95,6 +96,7 @@ function BastionOrdersTableView({
   batchNoByOrderId,
   ...ctx
 }: BastionOrdersTableViewProps) {
+  const ukryjKolumne = useUkryjKolumne()
   const { isManager, pushToast } = ctx
   useStickyCol1Width(tableWrapperRef, [filteredOrders, isManager])
 
@@ -360,6 +362,7 @@ function BastionOrdersTableView({
       wrapperClassName="orders-table-wrapper"
       tableWrapperRef={tableWrapperRef}
       zrodlo="zlecenia"
+      ukryjKolumne={ukryjKolumne}
       emptyText="Brak zamówień spełniających kryteria wyszukiwania."
       rowClassName={(order) =>
         orderRowClassName(order, isManager, {

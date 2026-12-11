@@ -40,6 +40,7 @@ import {
   type WewSprzedazRow,
   type Wykonanie,
 } from '../../lib/salesStats'
+import { useWspolnyOkres } from '../../lib/okresStatystyk'
 
 /**
  * Statystyki → Drzwi wewnętrzne (Etap 25): co się sprzedaje po grupach modelowych, kolorach
@@ -104,7 +105,7 @@ export default function InternalDoorStatsDashboard({ isManager = false }: Props)
   const [firma, setFirma] = useState<FirmaStat>(() => readLs(LS.firma, ['KR', 'MR', 'all'] as const, 'KR'))
   /** baza bez p_firma (migracja niewgrana) — liczby jak dotąd, wszystkie zlecenia */
   const [firmaNiedostepna, setFirmaNiedostepna] = useState(false)
-  const [months, setMonths] = useState<number>(() => Number(readLs(LS.okres, ['3', '6', '12', '24'] as const, '12')))
+  const [months, setMonths] = useWspolnyOkres([3, 6, 12, 24], Number(readLs(LS.okres, ['3', '6', '12', '24'] as const, '12')))
   const [trendMode, setTrendMode] = useState<TrendMode>(() => readLs(LS.trend, ['1m', '3m', '6m'] as const, '3m'))
   const [zBiezacym, setZBiezacym] = useState(false)
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null)
@@ -124,7 +125,6 @@ export default function InternalDoorStatsDashboard({ isManager = false }: Props)
 
   useEffect(() => writeLs(LS.typ, itemFilter), [itemFilter])
   useEffect(() => writeLs(LS.wykonanie, wykonanie), [wykonanie])
-  useEffect(() => writeLs(LS.okres, String(months)), [months])
   useEffect(() => writeLs(LS.trend, trendMode), [trendMode])
   useEffect(() => writeLs(LS.firma, firma), [firma])
 

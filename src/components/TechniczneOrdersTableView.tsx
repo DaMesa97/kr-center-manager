@@ -18,6 +18,7 @@ import {
   type OrderTableCtx,
 } from './orderTableColumns'
 import type { Order } from '../types'
+import { useUkryjKolumne } from '../lib/ukladKolumn'
 
 type TechniczneOrdersTableViewProps = OrderTableCtx & {
   filteredOrders: Order[]
@@ -37,6 +38,7 @@ function TechniczneOrdersTableView({
   onOpenOrderForm,
   ...ctx
 }: TechniczneOrdersTableViewProps) {
+  const ukryjKolumne = useUkryjKolumne()
   const { isManager } = ctx
   useStickyCol1Width(tableWrapperRef, [filteredOrders, isManager])
 
@@ -84,6 +86,7 @@ function TechniczneOrdersTableView({
       wrapperClassName="orders-table-wrapper"
       tableWrapperRef={tableWrapperRef}
       zrodlo="zlecenia"
+      ukryjKolumne={ukryjKolumne}
       emptyText="Brak zamówień spełniających kryteria wyszukiwania."
       rowClassName={(order) => orderRowClassName(order, isManager)}
       onRowClick={(order) => onOpenEditOrderModal(order)}

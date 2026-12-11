@@ -9,6 +9,7 @@ import DataTable, { type DataTableColumn } from '../DataTable'
 import { fetchAllPages } from '../../lib/fetchPaged'
 import { localDateStr, minusMonths } from '../../lib/localDates'
 import { dataWydaniaSzacunkowa, daysBetween } from '../../lib/companyStats'
+import { useWspolnyOkres } from '../../lib/okresStatystyk'
 
 const PROD_CATEGORIES = ['STA', 'Disting', 'ST', 'Techniczne', 'Bastion', 'DrzwiWewnetrzne'] as const
 
@@ -38,7 +39,10 @@ function presetFromDate(preset: Preset): string {
 }
 
 export default function LeadTimeStatsView() {
-  const [preset, setPreset] = useState<Preset>('quarter')
+  // wspólny okres Statystyk: Miesiąc / Kwartał / Pół roku / Rok = 1 / 3 / 6 / 12 mies.
+  const [mies, setMies] = useWspolnyOkres([1, 3, 6, 12], 3)
+  const preset: Preset = mies === 1 ? 'month' : mies === 6 ? 'halfyear' : mies === 12 ? 'year' : 'quarter'
+  const setPreset = (p: Preset) => setMies({ month: 1, quarter: 3, halfyear: 6, year: 12 }[p])
   const [loading, setLoading] = useState(false)
   const [stats, setStats] = useState<CategoryStat[]>([])
   const [buckets, setBuckets] = useState<Bucket[]>([])

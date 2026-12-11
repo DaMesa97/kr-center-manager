@@ -22,6 +22,7 @@ import {
 } from './orderTableColumns'
 import type { Order, StageDef, StStageLayoutMode } from '../types'
 import { isReleaseDateEmpty, isStTitanOrder, parseOrderExtraFields, parseProductionStages, stStageCellKind } from '../utils'
+import { useUkryjKolumne } from '../lib/ukladKolumn'
 
 type StOrdersTableViewProps = OrderTableCtx & {
   filteredOrders: Order[]
@@ -54,6 +55,7 @@ function StOrdersTableView({
   onHandleStTitanStaSheetNavigate,
   ...ctx
 }: StOrdersTableViewProps) {
+  const ukryjKolumne = useUkryjKolumne()
   const { isManager, pushToast } = ctx
   useStickyCol1Width(tableWrapperRef, [filteredOrders, stOrdersStageLayout, isManager])
 
@@ -226,6 +228,7 @@ function StOrdersTableView({
       wrapperClassName="orders-table-wrapper"
       tableWrapperRef={tableWrapperRef}
       zrodlo="zlecenia"
+      ukryjKolumne={ukryjKolumne}
       emptyText="Brak zamówień spełniających kryteria wyszukiwania."
       rowClassName={(order) => {
         const partner = partnerCancelled(order)

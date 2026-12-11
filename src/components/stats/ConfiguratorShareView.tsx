@@ -14,6 +14,7 @@ import { CATEGORY_LABELS } from '../../constants'
 import { KONFIGURATOR_POZA } from '../../lib/companyStats'
 import Spinner from '../Spinner'
 import DataTable, { type DataTableColumn } from '../DataTable'
+import { useWspolnyOkres } from '../../lib/okresStatystyk'
 
 /** Cel firmy: połowa zleceń z konfiguratora do końca 2027 */
 export const KONFIGURATOR_CEL_PROC = 50
@@ -42,7 +43,7 @@ function monthLabel(ym: string): string {
 const catLabel = (c: string): string => (CATEGORY_LABELS as Record<string, string>)[c] ?? c
 
 export default function ConfiguratorShareView() {
-  const [months, setMonths] = useState(12)
+  const [months, setMonths] = useWspolnyOkres([6, 12, 24], 12)
   const [loading, setLoading] = useState(false)
   const [rows, setRows] = useState<Row[]>([])
   const [showCategories, setShowCategories] = useState(false)

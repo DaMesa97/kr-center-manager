@@ -11296,3 +11296,17 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
   .audyt__uklad.z-panelem { grid-template-columns: minmax(0, 1fr); }
   .audit-panel { position: static; max-height: none; order: -1; }
 }
+
+/* makieta „Wszystkie zlecenia”: „Dane z HH:MM · na żywo” w pasku licznika */
+.orders-count-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.orders-swiezosc { order: 2; margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: #64748b; white-space: nowrap; }
+.orders-swiezosc__kropka { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #16a34a; margin-right: 2px; }
+.orders-swiezosc--przerwa { color: #b45309; font-weight: 600; }
+.orders-swiezosc .btn { padding: 0 8px; height: 24px; }
+
+/* makieta „Wszystkie zlecenia”: przełącznik kolumn Biuro / Produkcja */
+.uklad-kolumn { order: 3; display: inline-flex; align-items: center; gap: 0; border: 1px solid #d1d5db; border-radius: 7px; overflow: hidden; }
+.uklad-kolumn__etykieta { padding: 0 8px; color: #64748b; background: #f8fafc; height: 24px; display: inline-flex; align-items: center; border-right: 1px solid #e5e7eb; }
+.uklad-kolumn button { height: 24px; padding: 0 9px; border: 0; border-left: 1px solid #e5e7eb; background: #fff; font: inherit; font-size: 12px; color: #1f2937; cursor: pointer; }
+.uklad-kolumn button:first-of-type { border-left: 0; }
+.uklad-kolumn button.on { background: #111827; color: #fff; }

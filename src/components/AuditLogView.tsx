@@ -88,7 +88,7 @@ function renderValue(value: unknown): ReactNode {
 }
 
 /** Panel „Szczegóły” z boku listy (makieta Statystyki → Audyt) — wcześniej okno na środku ekranu */
-function AuditDetailsPanel({
+export function AuditDetailsPanel({
   row,
   userLabel,
   onClose,

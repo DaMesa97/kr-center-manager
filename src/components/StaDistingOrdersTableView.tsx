@@ -32,6 +32,7 @@ import {
   staDistingPlusMirrorStorageKey,
   staDistingPlusMirrorTitle,
 } from '../utils'
+import { useUkryjKolumne } from '../lib/ukladKolumn'
 
 type StaDistingOrdersTableViewProps = OrderTableCtx & {
   activeTab: string
@@ -145,6 +146,7 @@ function StaDistingOrdersTableView({
   handleStaTitanStSheetNavigate,
   ...ctx
 }: StaDistingOrdersTableViewProps) {
+  const ukryjKolumne = useUkryjKolumne()
   const { isManager, pushToast } = ctx
 
   // per wiersz raz: etapy + czy to STA Titana (szukanie po wszystkich zamówieniach jest drogie)
@@ -434,6 +436,7 @@ function StaDistingOrdersTableView({
       wrapperClassName="orders-table-wrapper"
       tableWrapperRef={tableWrapperRef}
       zrodlo="zlecenia"
+      ukryjKolumne={ukryjKolumne}
       emptyText="Brak zleceń dla wybranych filtrów — zobacz pasek nad tabelą („Wyczyść filtry”)."
       rowClassName={(order) => {
         const partner = partnerCancelLabel(order) !== null

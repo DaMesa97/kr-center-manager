@@ -109,11 +109,13 @@ type Props<T> = {
   /** Sortowanie kontrolowane z zewnątrz (np. gdy widok sam musi znać kolejność). */
   sort?: SortState
   onSortChange?: (s: SortState) => void
+  /** Chowanie kolumn po kluczu (np. układ Biuro / Produkcja na liście zleceń) — bez zmiany definicji kolumn. */
+  ukryjKolumne?: (key: string) => boolean
 }
 
 export default function DataTable<T>({
   rows,
-  columns,
+  columns: kolumnyWe,
   rowKey,
   className,
   tableStyle,
@@ -139,12 +141,23 @@ export default function DataTable<T>({
   defaultSort = null,
   sort: sortProp,
   onSortChange,
+  ukryjKolumne,
 }: Props<T>) {
   const bladPobrania = useBladPobrania(zrodlo)
+  // Układ kolumn (Biuro / Produkcja): chowamy po kluczu; kolumna piętrowana pod schowaną staje się zwykłą
+  const columns = useMemo(() => {
+    if (!ukryjKolumne) return kolumnyWe
+    const ukryte = new Set(kolumnyWe.filter((c) => ukryjKolumne(c.key)).map((c) => c.key))
+    if (ukryte.size === 0) return kolumnyWe
+    return kolumnyWe
+      .filter((c) => !ukryte.has(c.key))
+      .map((c) => (c.stackUnder && ukryte.has(c.stackUnder) ? { ...c, stackUnder: undefined } : c))
+  }, [kolumnyWe, ukryjKolumne])
   const tableRef = useRef<HTMLTableElement>(null)
   // resize kolumn: przeciąganie krawędzi nagłówka; szerokości per KLUCZ kolumny,
   // tabela rozpoznawana po kluczach WSZYSTKICH kolumn (stałe mimo piętrowania)
-  const tableKey = useMemo(() => columns.map((c) => c.key).join('|'), [columns])
+  // klucz z kolumn PRZED układem Biuro/Produkcja — zapamiętane szerokości wspólne dla układów
+  const tableKey = useMemo(() => kolumnyWe.map((c) => c.key).join('|'), [kolumnyWe])
   const tableKeyRef = useRef(tableKey)
   tableKeyRef.current = tableKey
   useEffect(

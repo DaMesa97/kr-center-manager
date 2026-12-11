@@ -132,6 +132,8 @@ import HalaView from './components/HalaView'
 import PlanProdukcjiView from './components/PlanProdukcjiView'
 import SzybkieFiltryPasek from './components/SzybkieFiltryPasek'
 import MasoweEtapyDialog, { etapyZlecenia, type TrybMasowy } from './components/MasoweEtapyDialog'
+import ZmienDzienDialog from './components/ZmienDzienDialog'
+import { UKLADY_KOLUMN, ustawUkladKolumn, useUkladKolumn } from './lib/ukladKolumn'
 import {
   SZYBKIE_FILTRY,
   czytajWidoki,
@@ -1682,18 +1684,22 @@ function App() {
     // Osobna flaga per kanał — wspólna sprawiała, że pierwszy kanał, który
     // wrócił (np. complaints), zerował flagę i refetch po powrocie orders
     // już nie leciał (zdarzenia orders z przerwy przepadały).
-    const makeWatcher = () => {
+    const makeWatcher = (onStatus?: (zywy: boolean) => void) => {
       let dropped = false
       return (status: string) => {
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
           dropped = true
-        } else if (status === 'SUBSCRIBED' && dropped) {
-          dropped = false
-          refetchForTab()
+          onStatus?.(false)
+        } else if (status === 'SUBSCRIBED') {
+          onStatus?.(true)
+          if (dropped) {
+            dropped = false
+            refetchForTab()
+          }
         }
       }
     }
-    ordersChannel.subscribe(makeWatcher())
+    ordersChannel.subscribe(makeWatcher(setNaZywo))
     complaintsChannel.subscribe(makeWatcher())
 
     // Powrót systemowego online (usypianie, WiFi) — też odśwież
@@ -2299,6 +2305,16 @@ function App() {
   }, [zaznaczoneWidoczne])
   // audyt UX etap 5: akcje na wielu zaznaczonych zleceniach (kierownik)
   const [masoweEtapy, setMasoweEtapy] = useState<TrybMasowy | null>(null)
+  const [zmienDzienOtwarte, setZmienDzienOtwarte] = useState(false)
+  // makieta „Wszystkie zlecenia”: „Dane z HH:MM · na żywo” nad listą — kiedy lista ostatnio się zmieniła
+  // i czy kanał zmian na żywo działa (po zerwaniu: przycisk Odśwież)
+  const [daneZ, setDaneZ] = useState<Date | null>(null)
+  const [naZywo, setNaZywo] = useState<boolean | null>(null)
+  const ukladKolumn = useUkladKolumn()
+  useEffect(() => {
+    // każda zmiana listy (pełne wczytanie albo zdarzenie na żywo) = świeże dane
+    if (!loading) setDaneZ(new Date())
+  }, [orders, loading])
   const [masowoPilne, setMasowoPilne] = useState(false)
   const ustawPilneMasowo = async (zazn: Order[], pilne: boolean) => {
     const doZmiany = zazn.filter((o) => isRushOrderSequence(o.sequence) !== pilne)
@@ -3902,6 +3918,15 @@ function App() {
                   >
                     {masowoPilne ? 'Zapisuję…' : wszystkiePilne ? 'Zdejmij PILNE' : 'Pilne'}
                   </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-secondary"
+                    disabled={zazn.length === 0}
+                    title="Zmień dzień produkcji zaznaczonych zleceń (wydane i anulowane zostają bez zmian)"
+                    onClick={() => setZmienDzienOtwarte(true)}
+                  >
+                    Zmień dzień…
+                  </button>
                   {maEtapy && (
                     <>
                       <button type="button" className="btn btn-sm btn-secondary" onClick={() => setMasoweEtapy('odhacz')}>
@@ -3919,6 +3944,18 @@ function App() {
               Wyczyść
             </button>
           </div>
+        )}
+
+        {zmienDzienOtwarte && (
+          <ZmienDzienDialog
+            zlecenia={zaznaczoneWidoczne}
+            onClose={() => setZmienDzienOtwarte(false)}
+            onDone={(bezBledow) => {
+              if (bezBledow) clearLabelSelection()
+              void fetchOrders()
+            }}
+            pushToast={pushToast}
+          />
         )}
 
         {masoweEtapy && (
@@ -4654,6 +4691,44 @@ function App() {
             )}
             {!loading && orders.length > 0 && (
               <div className="orders-count-bar">
+                {['STA', 'Disting', 'ST', 'Bastion', 'Techniczne'].includes(activeTab) && (
+                  <span className="uklad-kolumn" role="group" aria-label="Układ kolumn">
+                    <span className="uklad-kolumn__etykieta">Kolumny:</span>
+                    {UKLADY_KOLUMN.map((u) => (
+                      <button
+                        key={u.id}
+                        type="button"
+                        title={u.title}
+                        aria-pressed={ukladKolumn === u.id}
+                        className={ukladKolumn === u.id ? 'on' : ''}
+                        onClick={() => ustawUkladKolumn(u.id)}
+                      >
+                        {u.label}
+                      </button>
+                    ))}
+                  </span>
+                )}
+                {daneZ && (
+                  <span
+                    className={`orders-swiezosc ${naZywo === false ? 'orders-swiezosc--przerwa' : ''}`}
+                    title={
+                      naZywo === false
+                        ? 'Połączenie na żywo zerwane — zmiany z innych komputerów mogą nie dochodzić. Wróci samo; możesz też odświeżyć.'
+                        : 'Lista odświeża się sama, gdy ktoś zmieni zlecenie (na żywo)'
+                    }
+                  >
+                    Dane z {String(daneZ.getHours()).padStart(2, '0')}:{String(daneZ.getMinutes()).padStart(2, '0')}
+                    {naZywo === true && <> · <span className="orders-swiezosc__kropka" aria-hidden="true" />na żywo</>}
+                    {naZywo === false && (
+                      <>
+                        {' · bez połączenia na żywo '}
+                        <button type="button" className="btn btn-sm btn-ghost" onClick={() => void fetchOrders()}>
+                          Odśwież
+                        </button>
+                      </>
+                    )}
+                  </span>
+                )}
                 {isFilterPending ? (
                   <span className="orders-count-bar--filtering">Filtrowanie…</span>
                 ) : (() => {

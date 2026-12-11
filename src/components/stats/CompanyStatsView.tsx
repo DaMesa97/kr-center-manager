@@ -29,6 +29,7 @@ import type { CompanyAliasRow } from '../../hooks/useCompanyAliases'
 import type { PobierzZleceniaFirm } from '../../hooks/useStats'
 import Spinner from '../Spinner'
 import DataTable, { type DataTableColumn } from '../DataTable'
+import { useWspolnyOkres } from '../../lib/okresStatystyk'
 
 // Statystyki → Firmy (#118, Tymek 6.11): jedna firma pod lupą — ile zamawia,
 // ile reklamuje, jak szybko dostaje, co zamawia. D47 (28.11): lista firm z liczników policzonych w bazie, a zlecenia
@@ -103,10 +104,12 @@ const recentColumns: DataTableColumn<Order>[] = [
 
 export default function CompanyStatsView({ groups, pobierzZleceniaFirm, complaints, loading, aliases, aliasRows, isManager, onMerge, onRemoveAlias }: Props) {
   const [query, setQuery] = useState(() => readStored(QUERY_KEY, ''))
-  const [months, setMonths] = useState<CompanyPeriodMonths>(() => {
+  // wspólny okres Statystyk (lib/okresStatystyk); stary klucz zakładki = domyślny, póki nikt nie wybrał wspólnego
+  const [monthsRaw, setMonths] = useWspolnyOkres([0, 3, 6, 12, 24], (() => {
     const v = Number(readStored(PERIOD_KEY, '12'))
-    return ([0, 3, 6, 12, 24] as const).includes(v as CompanyPeriodMonths) ? (v as CompanyPeriodMonths) : 12
-  })
+    return [0, 3, 6, 12, 24].includes(v) ? v : 12
+  })())
+  const months = monthsRaw as CompanyPeriodMonths
   const [showNames, setShowNames] = useState(false)
   const [clusterLimit, setClusterLimit] = useState(CLUSTER_PAGE)
   const [pick, setPick] = useState<Record<string, string>>({})
@@ -116,11 +119,10 @@ export default function CompanyStatsView({ groups, pobierzZleceniaFirm, complain
   useEffect(() => {
     try {
       localStorage.setItem(QUERY_KEY, query)
-      localStorage.setItem(PERIOD_KEY, String(months))
     } catch {
       /* prywatne okno / zablokowane dane strony — bez pamiętania */
     }
-  }, [query, months])
+  }, [query])
 
   const matched = useMemo(() => resolveCompanyGroups(query, groups), [query, groups])
   // D47: zlecenia tylko wybranych pisowni (wszystkie warianty dopasowanych grup) — nie cała tabela
@@ -191,7 +193,7 @@ export default function CompanyStatsView({ groups, pobierzZleceniaFirm, complain
         <div className="stats-card">
           <div className="stats-card-header">
             <h3>Firma pod lupą</h3>
-            <select className="day-filter" value={months} onChange={(e) => setMonths(Number(e.target.value) as CompanyPeriodMonths)}>
+            <select className="day-filter" value={months} onChange={(e) => setMonths(Number(e.target.value))}>
               <option value={3}>3 miesiące</option>
               <option value={6}>6 miesięcy</option>
               <option value={12}>12 miesięcy</option>
