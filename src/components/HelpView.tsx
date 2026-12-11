@@ -22,9 +22,15 @@ const SECTIONS: Section[] = [
   {
     id: 'co-nowego',
     title: '✨ Co nowego',
-    keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
+    keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone audyt historia zmian kto zmienił szczegóły otwórz zlecenie statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
     body: (
       <>
+        <h4>Wersja 1.1.55: nowy Audyt</h4>
+        <ul>
+          <li><b>Analizy → Audyt</b> opisuje zmiany po ludzku, np. „Zmiana · Zlecenie 4405 (PO DRZWI): data wydania, etapy” — z kolumnami Kiedy, Co się stało i Kto.</li>
+          <li>Filtry: Czego dotyczy, Co się stało, Kto, okres (Dziś, 7 dni, 30 dni, Wszystko, Zakres) i szukanie. Włączone filtry widać jako plakietki — krzyżyk usuwa jeden, „Wyczyść” wszystkie.</li>
+          <li>Kliknięcie wpisu otwiera z boku panel <b>Szczegóły</b>: przed i po zmianie, polskie nazwy pól i przycisk <b>Otwórz zlecenie</b> (także przy rezerwacjach i reklamacjach zlecenia).</li>
+        </ul>
         <h4>Wersja 1.1.54: prawdziwy czas realizacji Bastionu, ST i Distingu</h4>
         <ul>
           <li>Statystyki liczą już wydania z codziennej synchronizacji Excela — to dzień, w którym w arkuszu pojawił się „X”. Dotąd były pomijane, więc średni czas realizacji Bastionu, ST i Distingu wychodził z kilkudziesięciu zleceń zamiast z kilkuset.</li>

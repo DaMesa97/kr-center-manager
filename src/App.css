@@ -11246,3 +11246,53 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
 .firma-stat__szac { color: #9ca3af; font-weight: 400; }
 .firma-stat__info { text-align: center; color: #6b7280; padding: 18px; }
 .firma-stat__przypis { margin: 0; font-size: 12px; color: #6b7280; max-width: 900px; }
+
+/* ── Audyt UX etap 6 (12.12): Analizy → Audyt — filtry jak w makiecie, plakietki, lista + panel Szczegóły ── */
+.audyt { display: flex; flex-direction: column; gap: 10px; }
+.audyt__filtry { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
+.audyt__pole { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #4b5563; }
+.audyt__pole > span { font-weight: 600; }
+.audyt__zakres > div { display: flex; gap: 6px; }
+.audyt__szukaj { flex: 1 1 220px; min-width: 200px; }
+.audyt__szukaj .search-input { width: 100%; }
+.audyt__okresy { display: flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; }
+.audyt__okresy button { height: 34px; padding: 0 11px; border: 0; border-left: 1px solid #e5e7eb; background: #fff; font: inherit; font-size: 13px; color: #1f2937; cursor: pointer; }
+.audyt__okresy button:first-child { border-left: 0; }
+.audyt__okresy button.on { background: #111827; color: #fff; }
+.audyt .audit-system-toggle { display: inline-flex; align-items: center; gap: 6px; height: 34px; white-space: nowrap; font-size: 13px; }
+.audyt__plakietki { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.audyt__plakietka { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 999px; background: #eef2ff; color: #1e3a8a; font-size: 12px; font-weight: 600; }
+.audyt__plakietka button { display: inline-flex; border: 0; background: transparent; color: inherit; padding: 2px; border-radius: 50%; cursor: pointer; }
+.audyt__plakietka button:hover { background: #c7d2fe; }
+.audyt__wyczysc { border: 0; background: none; color: #b91c1c; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; padding: 3px 6px; }
+.audyt__wyczysc:hover { text-decoration: underline; }
+.audyt__uklad { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+.audyt__uklad.z-panelem { grid-template-columns: minmax(0, 1fr) minmax(360px, 460px); }
+.audyt__lista { background: #fff; border: 1px solid #e3e6eb; border-radius: 12px; overflow: auto; }
+.audyt__tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
+.audyt__tabela thead th { position: sticky; top: 0; background: #f9fafb; text-align: left; color: #4b5563; font-weight: 600; padding: 9px 12px; z-index: 1; }
+.audyt__tabela td { padding: 8px 12px; border-top: 1px solid #eef0f3; vertical-align: top; }
+.audyt__tabela tbody tr { cursor: pointer; }
+.audyt__tabela tbody tr:hover td { background: #f8fafc; }
+.audyt__tabela tbody tr.wybrany td { background: #eff6ff; }
+.audyt__tabela tbody tr:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
+.audyt__kiedy { white-space: nowrap; color: #4b5563; font-variant-numeric: tabular-nums; width: 1%; }
+.audyt__kto { white-space: nowrap; color: #374151; width: 1%; }
+.audyt__opis { color: #111827; }
+.audyt__pusto { padding: 24px; text-align: center; color: #6b7280; margin: 0; }
+.audyt .audit-load-more { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-top: 1px solid #eef0f3; font-size: 13px; color: #64748b; }
+.audit-panel { position: sticky; top: 8px; background: #fff; border: 1px solid #e3e6eb; border-radius: 12px; padding: 14px 16px; max-height: calc(100vh - 140px); overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+.audit-panel__head { display: flex; align-items: center; justify-content: space-between; }
+.audit-panel__head h3 { margin: 0; font-size: 16px; }
+.audit-panel__pola { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; margin: 0; font-size: 13px; }
+.audit-panel__pola dt { color: #6b7280; }
+.audit-panel__pola dd { margin: 0; color: #111827; font-weight: 600; }
+.audit-panel__tabela { color: #6b7280; font-weight: 400; }
+.audit-panel__akcja { align-self: flex-start; }
+.audit-panel__diff { overflow-x: auto; }
+.audit-panel .audit-diff-table { font-size: 12px; }
+.audit-pole-tech { display: block; color: #9ca3af; font-weight: 400; font-size: 11px; }
+@media (max-width: 1100px) {
+  .audyt__uklad.z-panelem { grid-template-columns: minmax(0, 1fr); }
+  .audit-panel { position: static; max-height: none; order: -1; }
+}

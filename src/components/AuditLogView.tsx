@@ -1,29 +1,38 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import type { AuditLogRow } from '../types'
 import { supabase } from '../supabaseClient'
 import { AUDIT_PAGE_SIZE, type AuditQueryFilters } from '../hooks/useAudit'
 import Spinner from './Spinner'
-import DataTable, { type DataTableColumn } from './DataTable'
+import {
+  OKRESY_AUDYTU,
+  datyOkresu,
+  nazwaOperacji,
+  nazwaPola,
+  nazwaTabeli,
+  obiektWpisu,
+  okresZDat,
+  opisWpisu,
+  plakietkiFiltrow,
+  zlecenieWpisu,
+  type OkresAudytu,
+  type PlakietkaFiltra,
+} from '../lib/audytOpis'
 
 type AuditLogViewProps = {
   rows: AuditLogRow[]
   loading: boolean
   onRefresh: () => void
   onFilterChange: (filters: AuditQueryFilters) => void
-}
-
-type DetailsModalProps = {
-  row: AuditLogRow
-  userLabel: string
-  onClose: () => void
+  /** „Otwórz zlecenie” w panelu szczegółów (karta zlecenia na miejscu) */
+  onOpenOrder?: (orderId: number) => void
 }
 
 // Tabele objęte triggerem audytu (stan bazy 10.2026). Lista stała, bo PostgREST
 // nie zrobi DISTINCT — do tego dokładamy nazwy z wczytanych wierszy.
 const AUDITED_TABLES = [
   'orders',
+  'complaints',
   'config_options',
   'profiles',
   'stock_reservations',
@@ -35,44 +44,13 @@ const AUDITED_TABLES = [
   'purchase_orders',
 ]
 
-// 3.24: polskie nazwy tabel i operacji (w bazie i w filtrze zostają nazwy techniczne)
-const NAZWY_TABEL: Record<string, string> = {
-  orders: 'Zlecenia',
-  config_options: 'Opcje konfiguracji',
-  config_exclusions: 'Wykluczenia konfiguracji',
-  profiles: 'Użytkownicy',
-  stock_reservations: 'Rezerwacje',
-  warehouse_components: 'Komponenty',
-  warehouse_movements: 'Ruchy magazynowe',
-  warehouse_recipes: 'Receptury',
-  warehouse_recipe_components: 'Składniki receptur',
-  warehouse_recipe_criteria: 'Warunki receptur',
-  warehouse_stock: 'Stany magazynowe',
-  warehouse_assignment: 'Przypisania magazynów',
-  worker_stages: 'Etapy pracowników',
-  purchase_orders: 'Zamówienia u dostawców (ZD)',
-  order_lead_time_rules: 'Reguły terminów',
-  label_templates: 'Szablony etykiet',
-  bastion_rules: 'Reguły Bastion',
-  dimension_map: 'Mapa wymiarów',
-  complaints: 'Reklamacje',
-}
-const nazwaTabeli = (t: string | null | undefined): string => (t ? NAZWY_TABEL[t] ?? t : '—')
-
-const NAZWY_OPERACJI: Record<string, string> = {
-  INSERT: 'Dodanie',
-  UPDATE: 'Zmiana',
-  DELETE: 'Usunięcie',
-}
-const nazwaOperacji = (op: string): string => NAZWY_OPERACJI[op] ?? op
-
 const SEARCH_DEBOUNCE_MS = 300
 
-function formatDateTime(value: string): string {
+function formatDateTime(value: string, sekundy = true): string {
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return value
   const pad = (n: number) => String(n).padStart(2, '0')
-  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}${sekundy ? `:${pad(d.getSeconds())}` : ''}`
 }
 
 function renderValue(value: unknown): ReactNode {
@@ -109,11 +87,21 @@ function renderValue(value: unknown): ReactNode {
   return String(value)
 }
 
-function AuditDetailsModal({ row, userLabel, onClose }: DetailsModalProps) {
+/** Panel „Szczegóły” z boku listy (makieta Statystyki → Audyt) — wcześniej okno na środku ekranu */
+function AuditDetailsPanel({
+  row,
+  userLabel,
+  onClose,
+  onOpenOrder,
+}: {
+  row: AuditLogRow
+  userLabel: string
+  onClose: () => void
+  onOpenOrder?: (orderId: number) => void
+}) {
   const changedSet = useMemo(() => new Set(row.changed_fields ?? []), [row.changed_fields])
   const oldData = useMemo(() => row.old_data ?? {}, [row.old_data])
   const newData = useMemo(() => row.new_data ?? {}, [row.new_data])
-
   const allUpdateKeys = useMemo(() => {
     const keys = new Set([...Object.keys(oldData), ...Object.keys(newData)])
     return Array.from(keys).sort((a, b) => a.localeCompare(b))
@@ -124,48 +112,67 @@ function AuditDetailsModal({ row, userLabel, onClose }: DetailsModalProps) {
     () => (onlyChanged && changedSet.size > 0 ? allUpdateKeys.filter((k) => changedSet.has(k)) : allUpdateKeys),
     [allUpdateKeys, changedSet, onlyChanged],
   )
-
   const insertDeleteData = row.operation === 'INSERT' ? newData : oldData
-  const insertDeleteKeys = useMemo(
-    () => Object.keys(insertDeleteData).sort((a, b) => a.localeCompare(b)),
-    [insertDeleteData],
+  const insertDeleteKeys = useMemo(() => Object.keys(insertDeleteData).sort((a, b) => a.localeCompare(b)), [insertDeleteData])
+  const orderId = zlecenieWpisu(row)
+
+  const klucz = (k: string) => (
+    <th title={k}>
+      {nazwaPola(k)}
+      {nazwaPola(k) !== k && <small className="audit-pole-tech">{k}</small>}
+    </th>
   )
 
-  return createPortal(
-    <div className="modal-overlay" role="presentation" onClick={onClose}>
-      <div className="audit-details-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-        <div className="audit-details-header">
-          <h2>Szczegóły audytu</h2>
-          <button type="button" className="btn btn-icon btn-ghost" aria-label="Zamknij" onClick={onClose}>
-            <X size={18} />
-          </button>
-        </div>
-        <p className="audit-details-meta">
-          <strong title={row.table_name}>{nazwaTabeli(row.table_name)}</strong> • {nazwaOperacji(row.operation)} • {formatDateTime(row.created_at)} •{' '}
-          {userLabel}
-        </p>
+  return (
+    <aside className="audit-panel" aria-label="Szczegóły wpisu audytu">
+      <div className="audit-panel__head">
+        <h3>Szczegóły</h3>
+        <button type="button" className="btn btn-icon btn-ghost" aria-label="Zamknij szczegóły" onClick={onClose}>
+          <X size={18} />
+        </button>
+      </div>
+      <dl className="audit-panel__pola">
+        <dt>Kiedy</dt>
+        <dd>{formatDateTime(row.created_at)}</dd>
+        <dt>Kto</dt>
+        <dd>{userLabel}</dd>
+        <dt>Czego dotyczy</dt>
+        <dd>
+          {obiektWpisu(row)} <span className="audit-panel__tabela">· {nazwaTabeli(row.table_name)}</span>
+        </dd>
+        <dt>Co się stało</dt>
+        <dd>
+          <span className={`audit-op-badge audit-op-badge--${row.operation.toLowerCase()}`}>{nazwaOperacji(row.operation)}</span>
+        </dd>
+      </dl>
+      {orderId != null && onOpenOrder && (
+        <button type="button" className="btn btn-primary audit-panel__akcja" onClick={() => onOpenOrder(orderId)}>
+          Otwórz zlecenie
+        </button>
+      )}
 
-        {row.operation === 'UPDATE' && changedSet.size > 0 && (
-          <label className="audit-only-changed">
-            <input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} />
-            <span>
-              Pokaż tylko zmienione pola ({changedSet.size} z {allUpdateKeys.length})
-            </span>
-          </label>
-        )}
+      {row.operation === 'UPDATE' && changedSet.size > 0 && (
+        <label className="audit-only-changed">
+          <input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} />
+          <span>
+            Tylko zmienione pola ({changedSet.size} z {allUpdateKeys.length})
+          </span>
+        </label>
+      )}
+      <div className="audit-panel__diff">
         {row.operation === 'UPDATE' ? (
           <table className="audit-diff-table">
             <thead>
               <tr>
                 <th>Pole</th>
-                <th>Przed zmianą</th>
-                <th>Po zmianie</th>
+                <th>Przed</th>
+                <th>Po</th>
               </tr>
             </thead>
             <tbody>
               {updateKeys.map((key) => (
                 <tr key={key} className={changedSet.has(key) ? 'audit-diff-field--changed' : ''}>
-                  <th>{key}</th>
+                  {klucz(key)}
                   <td>{renderValue(oldData[key])}</td>
                   <td>{renderValue(newData[key])}</td>
                 </tr>
@@ -177,13 +184,13 @@ function AuditDetailsModal({ row, userLabel, onClose }: DetailsModalProps) {
             <thead>
               <tr>
                 <th>Pole</th>
-                <th>Wartość</th>
+                <th>{row.operation === 'INSERT' ? 'Wartość' : 'Wartość przed usunięciem'}</th>
               </tr>
             </thead>
             <tbody>
               {insertDeleteKeys.map((key) => (
                 <tr key={key}>
-                  <th>{key}</th>
+                  {klucz(key)}
                   <td>{renderValue(insertDeleteData[key])}</td>
                 </tr>
               ))}
@@ -191,26 +198,20 @@ function AuditDetailsModal({ row, userLabel, onClose }: DetailsModalProps) {
           </table>
         )}
       </div>
-    </div>,
-    document.body,
+    </aside>
   )
-}
-
-function previewChangedFields(fields: string[] | null): string {
-  if (!fields || fields.length === 0) return '—'
-  if (fields.length <= 3) return fields.join(', ')
-  return `${fields.slice(0, 3).join(', ')} i ${fields.length - 3} więcej`
 }
 
 type ProfileOption = { id: string; label: string }
 
-export default function AuditLogView({ rows, loading, onRefresh, onFilterChange }: AuditLogViewProps) {
-  const [detailsRow, setDetailsRow] = useState<AuditLogRow | null>(null)
+export default function AuditLogView({ rows, loading, onRefresh, onFilterChange, onOpenOrder }: AuditLogViewProps) {
+  const [wybranyId, setWybranyId] = useState<number | null>(null)
   const [filters, setFilters] = useState<AuditQueryFilters>({})
   const [searchInput, setSearchInput] = useState('')
   const [profiles, setProfiles] = useState<ProfileOption[]>([])
+  const [okres, setOkres] = useState<OkresAudytu>(() => okresZDat({}))
 
-  // Imiona zamiast UUID + lista „Użytkownik" ze WSZYSTKICH profili (nie z 1000 wierszy)
+  // Imiona zamiast UUID + lista „Kto" ze WSZYSTKICH profili (nie z wczytanych wierszy)
   useEffect(() => {
     let cancelled = false
     void supabase
@@ -232,8 +233,7 @@ export default function AuditLogView({ rows, loading, onRefresh, onFilterChange 
   }, [])
 
   const profileLabel = useMemo(() => new Map(profiles.map((p) => [p.id, p.label])), [profiles])
-  const userLabel = (r: AuditLogRow) =>
-    (r.user_id && profileLabel.get(r.user_id)) || r.user_email || r.user_id || '(system)'
+  const userLabel = (r: AuditLogRow) => (r.user_id && profileLabel.get(r.user_id)) || r.user_email || r.user_id || '(system)'
 
   const tableOptions = useMemo(
     () =>
@@ -243,56 +243,32 @@ export default function AuditLogView({ rows, loading, onRefresh, onFilterChange 
     [rows],
   )
 
-  const columns = useMemo<DataTableColumn<AuditLogRow>[]>(() => {
-    const label = (r: AuditLogRow) =>
-      (r.user_id && profileLabel.get(r.user_id)) || r.user_email || r.user_id || '(system)'
-    return [
-      { key: 'created_at', label: 'DATA', sortValue: (r) => r.created_at, render: (r) => formatDateTime(r.created_at) },
-      {
-        key: 'user',
-        label: 'UŻYTKOWNIK',
-        stackUnder: 'created_at',
-        sortValue: (r) => label(r),
-        render: (r) => <span title={r.user_email || r.user_id || undefined}>{label(r)}</span>,
-      },
-      {
-        key: 'table_name',
-        label: 'TABELA',
-        sortValue: (r) => nazwaTabeli(r.table_name),
-        render: (r) => <span title={r.table_name}>{nazwaTabeli(r.table_name)}</span>,
-      },
-      {
-        key: 'operation',
-        label: 'OPERACJA',
-        stackUnder: 'table_name',
-        sortValue: (r) => r.operation,
-        render: (r) => <span className={`audit-op-badge audit-op-badge--${r.operation.toLowerCase()}`}>{nazwaOperacji(r.operation)}</span>,
-      },
-      {
-        key: 'record_id',
-        label: 'ID REKORDU',
-        sortValue: (r) => r.record_id || null,
-        render: (r) => {
-          const nr = r.new_data?.order_number ?? r.old_data?.order_number
-          return nr ? `${r.record_id ?? '—'} · ${String(nr)}` : r.record_id || '—'
-        },
-      },
-      { key: 'changed_fields', label: 'ZMIENIONE POLA', render: (r) => previewChangedFields(r.changed_fields) },
-      {
-        key: 'actions',
-        label: 'AKCJE',
-        render: (r) => (
-          <button type="button" className="btn btn-primary" onClick={() => setDetailsRow(r)}>
-            Szczegóły
-          </button>
-        ),
-      },
-    ]
-  }, [profileLabel])
-
   // Każda zmiana filtra wraca do pierwszej porcji
   const updateFilters = (patch: Partial<AuditQueryFilters>) => {
     const next = { ...filters, limit: undefined, ...patch }
+    setFilters(next)
+    onFilterChange(next)
+  }
+
+  const wybierzOkres = (o: OkresAudytu) => {
+    setOkres(o)
+    const daty = datyOkresu(o)
+    if (daty) updateFilters(daty)
+  }
+
+  const usunFiltr = (k: PlakietkaFiltra['klucz']) => {
+    if (k === 'daty') {
+      setOkres('wszystko')
+      updateFilters({ dateFrom: undefined, dateTo: undefined })
+    } else if (k === 'searchQuery') {
+      setSearchInput('')
+      updateFilters({ searchQuery: undefined })
+    } else updateFilters({ [k]: undefined })
+  }
+  const wyczyscWszystko = () => {
+    setOkres('wszystko')
+    setSearchInput('')
+    const next: AuditQueryFilters = {}
     setFilters(next)
     onFilterChange(next)
   }
@@ -313,97 +289,150 @@ export default function AuditLogView({ rows, loading, onRefresh, onFilterChange 
     return () => window.clearTimeout(t)
   }, [searchInput, onFilterChange])
 
+  const plakietki = plakietkiFiltrow(filters, (id) => profileLabel.get(id) ?? id)
+  const wybrany = wybranyId != null ? rows.find((r) => r.id === wybranyId) ?? null : null
   const limit = filters.limit ?? AUDIT_PAGE_SIZE
   const canLoadMore = !loading && rows.length >= limit
 
   return (
-    <>
-      <div className="orders-filters audit-filters">
-        <select className="day-filter" value={filters.table ?? ''} onChange={(e) => updateFilters({ table: e.target.value || undefined })}>
-          <option value="">Wszystkie tabele</option>
-          {tableOptions.map((table) => (
-            <option key={table} value={table}>
-              {nazwaTabeli(table)}
-            </option>
-          ))}
-        </select>
-
-        <select
-          className="day-filter"
-          value={filters.operation ?? ''}
-          onChange={(e) => updateFilters({ operation: e.target.value || undefined })}
-        >
-          <option value="">Wszystkie operacje</option>
-          <option value="INSERT">{nazwaOperacji('INSERT')}</option>
-          <option value="UPDATE">{nazwaOperacji('UPDATE')}</option>
-          <option value="DELETE">{nazwaOperacji('DELETE')}</option>
-        </select>
-
-        <select className="day-filter" value={filters.userId ?? ''} onChange={(e) => updateFilters({ userId: e.target.value || undefined })}>
-          <option value="">Wszyscy użytkownicy</option>
-          {profiles.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.label}
-            </option>
-          ))}
-        </select>
-
-        <input
-          type="text"
-          className="search-input"
-          placeholder="Szukaj po nr zlecenia, record_id, email, nazwie pola..."
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
-        />
-
-        <input
-          type="date"
-          className="day-filter"
-          value={filters.dateFrom ?? ''}
-          onChange={(e) => updateFilters({ dateFrom: e.target.value || undefined })}
-        />
-
-        <input
-          type="date"
-          className="day-filter"
-          value={filters.dateTo ?? ''}
-          onChange={(e) => updateFilters({ dateTo: e.target.value || undefined })}
-        />
-
+    <div className="audyt">
+      <div className="audyt__filtry">
+        <label className="audyt__pole">
+          <span>Czego dotyczy</span>
+          <select className="day-filter" value={filters.table ?? ''} onChange={(e) => updateFilters({ table: e.target.value || undefined })}>
+            <option value="">Wszystko</option>
+            {tableOptions.map((table) => (
+              <option key={table} value={table}>
+                {nazwaTabeli(table)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="audyt__pole">
+          <span>Co się stało</span>
+          <select className="day-filter" value={filters.operation ?? ''} onChange={(e) => updateFilters({ operation: e.target.value || undefined })}>
+            <option value="">Wszystko</option>
+            <option value="INSERT">{nazwaOperacji('INSERT')}</option>
+            <option value="UPDATE">{nazwaOperacji('UPDATE')}</option>
+            <option value="DELETE">{nazwaOperacji('DELETE')}</option>
+          </select>
+        </label>
+        <label className="audyt__pole">
+          <span>Kto</span>
+          <select className="day-filter" value={filters.userId ?? ''} onChange={(e) => updateFilters({ userId: e.target.value || undefined })}>
+            <option value="">Wszyscy</option>
+            {profiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="audyt__pole">
+          <span>Okres</span>
+          <div className="audyt__okresy" role="group" aria-label="Okres">
+            {OKRESY_AUDYTU.map((o) => (
+              <button key={o.id} type="button" aria-pressed={okres === o.id} className={okres === o.id ? 'on' : ''} onClick={() => wybierzOkres(o.id)}>
+                {o.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {okres === 'zakres' && (
+          <div className="audyt__pole audyt__zakres">
+            <span>Od – do</span>
+            <div>
+              <input type="date" className="day-filter" value={filters.dateFrom ?? ''} onChange={(e) => updateFilters({ dateFrom: e.target.value || undefined })} />
+              <input type="date" className="day-filter" value={filters.dateTo ?? ''} onChange={(e) => updateFilters({ dateTo: e.target.value || undefined })} />
+            </div>
+          </div>
+        )}
+        <label className="audyt__pole audyt__szukaj">
+          <span>Szukaj</span>
+          <input
+            type="text"
+            className="search-input"
+            placeholder="nr zlecenia, e-mail, nazwa pola…"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+          />
+        </label>
         <label
           className="audit-system-toggle"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}
           title="Wpisy systemowe (bez użytkownika): triggery, synchronizacja par, importy i Edge Functions"
         >
-          <input
-            type="checkbox"
-            checked={!filters.showSystem}
-            onChange={(e) => updateFilters({ showSystem: e.target.checked ? undefined : true })}
-          />{' '}
-          Ukryj systemowe
+          <input type="checkbox" checked={!filters.showSystem} onChange={(e) => updateFilters({ showSystem: e.target.checked ? undefined : true })} /> Ukryj
+          systemowe
         </label>
-
-        <button type="button" className="btn btn-primary" onClick={onRefresh}>
+        <button type="button" className="btn btn-secondary" onClick={onRefresh}>
           Odśwież
         </button>
       </div>
 
-      {loading && rows.length === 0 ? (
-        <Spinner center label="Ładowanie historii zmian…" />
-      ) : (
-        <>
-          <DataTable
-            rows={rows}
-            rowKey={(r) => r.id}
-            columns={columns}
-            className="audit-table"
-            emptyText="Brak wpisów audytu dla wybranych filtrów."
-          />
-          <div className="audit-load-more" style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', margin: '0.75rem 0' }}>
-            {loading ? (
+      {plakietki.length > 0 && (
+        <div className="audyt__plakietki" aria-label="Aktywne filtry">
+          {plakietki.map((p) => (
+            <span key={p.klucz} className="audyt__plakietka">
+              {p.tekst}
+              <button type="button" aria-label={`Usuń filtr: ${p.tekst}`} onClick={() => usunFiltr(p.klucz)}>
+                <X size={12} />
+              </button>
+            </span>
+          ))}
+          <button type="button" className="audyt__wyczysc" onClick={wyczyscWszystko}>
+            Wyczyść
+          </button>
+        </div>
+      )}
+
+      <div className={`audyt__uklad ${wybrany ? 'z-panelem' : ''}`}>
+        <div className="audyt__lista">
+          {loading && rows.length === 0 ? (
+            <Spinner center label="Ładowanie historii zmian…" />
+          ) : rows.length === 0 ? (
+            <p className="audyt__pusto">Brak wpisów dla wybranych filtrów.</p>
+          ) : (
+            <table className="audyt__tabela">
+              <thead>
+                <tr>
+                  <th scope="col">Kiedy</th>
+                  <th scope="col">Co się stało</th>
+                  <th scope="col">Kto</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr
+                    key={r.id}
+                    className={r.id === wybranyId ? 'wybrany' : ''}
+                    tabIndex={0}
+                    aria-selected={r.id === wybranyId}
+                    onClick={() => setWybranyId(r.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        setWybranyId(r.id)
+                      }
+                    }}
+                  >
+                    <td className="audyt__kiedy">{formatDateTime(r.created_at, false)}</td>
+                    <td>
+                      <span className={`audit-op-badge audit-op-badge--${r.operation.toLowerCase()}`}>{nazwaOperacji(r.operation)}</span>{' '}
+                      <span className="audyt__opis">{opisWpisu(r)}</span>
+                    </td>
+                    <td className="audyt__kto" title={r.user_email || undefined}>
+                      {userLabel(r)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <div className="audit-load-more">
+            {loading && rows.length > 0 ? (
               <Spinner inline label="Ładowanie…" />
             ) : (
-              <span style={{ color: '#64748b', fontSize: '0.85rem' }}>Wczytano {rows.length} najnowszych wpisów</span>
+              <span>Wczytano {rows.length} najnowszych wpisów</span>
             )}
             {canLoadMore && (
               <button
@@ -420,10 +449,11 @@ export default function AuditLogView({ rows, loading, onRefresh, onFilterChange 
               </button>
             )}
           </div>
-        </>
-      )}
-
-      {detailsRow && <AuditDetailsModal row={detailsRow} userLabel={userLabel(detailsRow)} onClose={() => setDetailsRow(null)} />}
-    </>
+        </div>
+        {wybrany && (
+          <AuditDetailsPanel row={wybrany} userLabel={userLabel(wybrany)} onClose={() => setWybranyId(null)} onOpenOrder={onOpenOrder} />
+        )}
+      </div>
+    </div>
   )
 }
