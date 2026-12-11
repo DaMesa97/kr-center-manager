@@ -3974,6 +3974,7 @@ function App() {
             setActiveConfigSubTab={setActiveConfigSubTab}
             isManager={isManager}
             canEditTemplates={canEditPrintTemplates(currentUser?.role)}
+            canEditPrzerwy={['admin', 'manager', 'superadmin'].includes(String(currentUser?.role ?? ''))}
             selectedConfigCategory={selectedConfigCategory}
             setSelectedConfigCategory={setSelectedConfigCategory}
             selectedConfigDictKey={selectedConfigDictKey}

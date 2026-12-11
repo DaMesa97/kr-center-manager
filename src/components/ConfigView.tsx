@@ -15,6 +15,7 @@ import SearchableSelect from './SearchableSelect'
 import CompanySettingsView from './config/CompanySettingsView'
 import LabelTemplatesEditor from './LabelTemplatesEditor'
 import LeadTimeRulesView from './config/LeadTimeRulesView'
+import PrzerwyFirmyView from './config/PrzerwyFirmyView'
 import BastionRulesSection from './config/BastionRulesSection'
 import Spinner from './Spinner'
 import DataTable, { type DataTableColumn } from './DataTable'
@@ -45,6 +46,8 @@ type ConfigViewProps = {
   isManager: boolean
   /** D59: edycja szablonów etykiet tylko admin / superadmin (domyślnie = isManager) */
   canEditTemplates?: boolean
+  /** przerwy firmy w app_config — zapis jak RLS current_user_is_admin (admin / kierownik produkcji) */
+  canEditPrzerwy?: boolean
   selectedConfigCategory: ConfigFormCategory
   setSelectedConfigCategory: Dispatch<SetStateAction<ConfigFormCategory>>
   selectedConfigDictKey: string
@@ -118,6 +121,7 @@ export default function ConfigView({
   setActiveConfigSubTab,
   isManager,
   canEditTemplates,
+  canEditPrzerwy,
   selectedConfigCategory,
   setSelectedConfigCategory,
   selectedConfigDictKey,
@@ -898,6 +902,9 @@ export default function ConfigView({
           onRefresh={async () => { await fetchLeadTimeRules() }}
           pushToast={pushToast}
         />
+      )}
+      {activeConfigSubTab === 'Terminy realizacji' && isManager && (
+        <PrzerwyFirmyView canEdit={canEditPrzerwy ?? false} pushToast={pushToast} />
       )}
     </>
   )

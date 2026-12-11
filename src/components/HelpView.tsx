@@ -25,6 +25,12 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone',
     body: (
       <>
+        <h4>Wersja 1.1.44: Plan — przerwa świąteczna firmy</h4>
+        <ul>
+          <li>Plan na karcie zlecenia uwzględnia <b>przerwy w pracy firmy</b>. Trasa, która wypada w przerwie, idzie na pierwszą trasę klienta po przerwie, a „gotowe do” liczy się bez dni przerwy. Pod planem jest dopisek, np. „trasa cz 24.12 wypada w przerwie (Przerwa świąteczna) — pierwsza trasa po przerwie”.</li>
+          <li>Wpisana jest <b>przerwa świąteczna 21.12.2026 – 11.01.2027</b> (oba dni włącznie).</li>
+          <li>Przerwy są w <b>Ustawienia → Konfiguracja → Terminy realizacji</b>, pod regułami terminów: lista, „Dodaj przerwę” (nazwa, od, do) i „Usuń”. Zmieniać może administrator i kierownik produkcji.</li>
+        </ul>
         <h4>Wersja 1.1.43: Plan — trasa w święto idzie tydzień naprzód</h4>
         <ul>
           <li>Gdy trasa klienta wypada w święto, Plan przesuwa ją o tydzień naprzód (nie wstecz) i pisze o tym pod spodem, np. „trasa pt 25.12 wypada w święto — przesunięta tydzień naprzód”. Gdy kolejny tydzień też jest świętem (1.01) — następny.</li>

@@ -14,6 +14,7 @@ import { erpStatusLabel, hasErpInfo, isErpError, isErpOk } from '../lib/erpStatu
 import { findCompanyInfo, isPersonalPickup } from '../lib/companyMatch'
 import { dzienTrasy, fmtKrotko, planTrasy } from '../lib/planTrasy'
 import { useFirmyTras } from '../hooks/useFirmyTras'
+import { usePrzerwyFirmy } from '../hooks/usePrzerwyFirmy'
 import {
   fmtData,
   fmtKiedy,
@@ -202,23 +203,26 @@ export default function KartaZlecenia({
         : `${deadline.overdueDays} dni roboczych od zamówienia`
   // 11.12: wstępny plan — ostatnia trasa klienta przed terminem i do kiedy gotowe
   const firmy = useFirmyTras()
+  const przerwy = usePrzerwyFirmy()
   const plan = useMemo(() => {
     if (anulowane || wydane || !deadline.overdueFrom || kategoria === 'Aluminium') return null
     if (isPersonalPickup(order)) return { tekst: 'odbiór osobisty — bez trasy', dop: '', zle: false }
     const info = findCompanyInfo(firmy, order.company)
     const td = dzienTrasy(info?.route_day, order.production_day)
     if (!td) return { tekst: 'firma nie ma dnia trasy', dop: 'uzupełnij dzień trasy w danych firmy', zle: false }
-    const p = planTrasy(deadline.overdueFrom, td)
+    const p = planTrasy(deadline.overdueFrom, td, new Date(), przerwy)
     return {
       tekst: `gotowe do ${fmtKrotko(p.gotoweDo)} → trasa ${fmtKrotko(p.trasa)}`,
       dop: p.poTerminie
         ? `przed terminem nie zdąży już na trasę (${td.toLowerCase()}) — to najbliższa możliwa`
-        : p.swieto
-          ? `trasa ${fmtKrotko(p.swieto)} wypada w święto — przesunięta tydzień naprzód`
+        : p.przesuniecie
+          ? p.przesuniecie.powod === 'święto'
+            ? `trasa ${fmtKrotko(p.przesuniecie.z)} wypada w święto — przesunięta tydzień naprzód`
+            : `trasa ${fmtKrotko(p.przesuniecie.z)} wypada w przerwie (${p.przesuniecie.powod}) — pierwsza trasa po przerwie`
           : `ostatnia trasa klienta (${td.toLowerCase()}) przed terminem`,
       zle: p.poTerminie,
     }
-  }, [anulowane, wydane, deadline.overdueFrom, kategoria, order, firmy])
+  }, [anulowane, wydane, deadline.overdueFrom, kategoria, order, firmy, przerwy])
   const wiekTekst = !anulowane && !wydane && order.order_date
     ? `zamówione ${dni} ${dni === 1 ? 'dzień roboczy' : 'dni roboczych'} temu${deadline.ruleName ? ` · reguła: ${deadline.ruleName}` : ''}`
     : ''
