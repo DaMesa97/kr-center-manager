@@ -22,9 +22,14 @@ const SECTIONS: Section[] = [
   {
     id: 'co-nowego',
     title: '✨ Co nowego',
-    keywords: 'nowości zmiany changelog wersja beta plan produkcji kategoria zatwierdź tydzień kierownik działu podgląd plan dnia titan disting plus gotowe już odhaczony reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone zmień dzień produkcji hurtem kolumny biuro produkcja dane z na żywo wspólny okres audyt historia zmian kto zmienił szczegóły otwórz zlecenie statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
+    keywords: 'nowości zmiany changelog wersja beta stare zlecenia ukryto stare pokaż hala karta zlecenia kliknięcie plan produkcji kategoria zatwierdź tydzień kierownik działu podgląd plan dnia titan disting plus gotowe już odhaczony reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone zmień dzień produkcji hurtem kolumny biuro produkcja dane z na żywo wspólny okres audyt historia zmian kto zmienił szczegóły otwórz zlecenie statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
     body: (
       <>
+        <h4>Wersja 1.1.58: bez starych zleceń w Hali i Planie</h4>
+        <ul>
+          <li><b>Hala</b> i lista <b>Do zaplanowania</b> w Planie produkcji nie pokazują już zleceń zamówionych ponad 60 dni temu, w których w aplikacji nic się nie działo (w etapach tylko jednoliterowe kody z Excela, bez problemu i bez wstrzymania). Przycisk „Ukryto stare: N · Pokaż” wyświetla je z powrotem.</li>
+          <li>Plan produkcji: kliknięcie w wiersz zlecenia (w planie dnia i na liście do zaplanowania) otwiera kartę zlecenia ze szczegółami.</li>
+        </ul>
         <h4>Wersja 1.1.57: plan produkcji osobno dla każdej kategorii</h4>
         <ul>
           <li><b>Produkcja → Plan</b>: na górze wybór kategorii (STA, Disting, ST, Bastion). Każda kategoria ma swój plan i swoje <b>Zatwierdź tydzień</b>; ✓ przy nazwie oznacza zatwierdzony tydzień. Kierownik działu układa i zatwierdza tylko swoje kategorie, pozostałe widzi w podglądzie.</li>

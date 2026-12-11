@@ -11184,7 +11184,10 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
 .plan-akcje-grupa { display: inline-flex; gap: 4px; align-items: center; }
 .plan-dzien-wybor { height: 30px; padding: 0 6px; font-size: 12px; }
 .plan-komorka { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.plan-nr { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.plan-nr { background: none; border: 0; padding: 0; font: inherit; color: #1d4ed8; font-weight: 600; cursor: pointer; }
+.plan-wiersz-klik { cursor: pointer; }
+.plan-wiersz-klik:hover td { background: #f1f5f9; }
+.plan-stare { margin-left: 8px; }
 .plan-nr:hover { text-decoration: underline; color: #1e3a8a; }
 .plan-wiersz--gotowe td { background: #f6fbf7; }
 .plan-gotowe { color: #166534; font-weight: 600; }

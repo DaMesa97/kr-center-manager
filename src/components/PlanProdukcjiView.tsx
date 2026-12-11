@@ -44,6 +44,13 @@ import { usePrzerwyFirmy } from '../hooks/usePrzerwyFirmy'
 import Spinner from './Spinner'
 import { OKNO_ZALEGLYCH_DNI } from '../lib/planProdukcji'
 import { useDzienKalendarza } from '../hooks/useDzienKalendarza'
+import { HALA_STARE_DNI, staraBezRuchu } from '../lib/halaStare'
+
+/** 12.12: klik w wiersz otwiera kartę zlecenia — poza przyciskami, listami i polami w wierszu */
+const otworzZWiersza = (e: React.MouseEvent, otworz: () => void) => {
+  if ((e.target as HTMLElement).closest('button, select, input, a, label')) return
+  otworz()
+}
 
 type Props = {
   /** układa plan (production.plan); bez tego tylko podgląd */
@@ -164,17 +171,25 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
   const wpisyKat = useMemo(() => wpisy.filter((w) => wszystkie.get(w.order_id)?.category === kategoria), [wpisy, wszystkie, kategoria])
   const wiersze = useMemo(() => planDnia(wpisyKat, dzien, dzis, gotowe), [wpisyKat, dzien, dzis, gotowe])
 
-  const wolne = useMemo(() => {
+  // 12.12: stare zlecenia bez ruchu w aplikacji (dane z Excela, np. Disting 3370 z czerwca) domyślnie poza listą
+  const [pokazStare, setPokazStare] = useState(false)
+  const { wolne, stare } = useMemo(() => {
     const out: InfoZlecenia[] = []
+    let stare = 0
+    const teraz = zIso(dzis)
     for (const o of otwarte) {
       if (o.id == null || wPlanie.has(o.id)) continue
       if (o.category !== kategoria) continue
       if (isExtraCancelled(o.extra_fields) || zlecenieGotowe(o, wszystkie)) continue
+      if (staraBezRuchu(o, teraz)) {
+        stare++
+        if (!pokazStare) continue
+      }
       const i = info.get(o.id)
       if (i) out.push(i)
     }
-    return sortujKandydatow(out)
-  }, [otwarte, wPlanie, info, kategoria, wszystkie])
+    return { wolne: sortujKandydatow(out), stare }
+  }, [otwarte, wPlanie, info, kategoria, wszystkie, pokazStare, dzis])
   const podpowiedz = useMemo(() => podpowiedzDnia(dzien, wolne), [dzien, wolne])
   const podpIds = useMemo(() => new Set(podpowiedz.map((k) => k.order.id!)), [podpowiedz])
   const pasuje = useCallback(
@@ -410,7 +425,19 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
           <section className="pulpit-panel pulpit-panel--waski plan-kandydaci" aria-labelledby="plan-kand-h">
             <div className="pulpit-panel-naglowek">
               <h2 id="plan-kand-h">Do zaplanowania · {wolne.length}</h2>
-              <span className="pulpit-opis">wg terminu</span>
+              <span className="pulpit-opis">
+                wg terminu
+                {stare > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost plan-stare"
+                    title={`Zamówione ponad ${HALA_STARE_DNI} dni temu, bez inicjałów w etapach (same kody z Excela), bez problemu i wstrzymania`}
+                    onClick={() => setPokazStare((v) => !v)}
+                  >
+                    {pokazStare ? `Schowaj stare (${stare})` : `Ukryto stare: ${stare} · Pokaż`}
+                  </button>
+                )}
+              </span>
             </div>
             <div className="szybkie-filtry plan-filtry" role="group" aria-label="Filtr">
               {filtry.map(([k, label, cls]) => (
@@ -443,7 +470,7 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
                     </tr>
                   ) : (
                     kandydaci.map((k) => (
-                      <tr key={k.order.id}>
+                      <tr key={k.order.id} className="plan-wiersz-klik" onClick={(e) => otworzZWiersza(e, () => onOpenOrder(k.order.id!))}>
                         <td>
                           <div className="my-station-cell-main plan-komorka">
                             <button type="button" className="plan-nr" onClick={() => onOpenOrder(k.order.id!)}>
@@ -511,7 +538,10 @@ function WierszDnia({
           ? `etapy ${p.zrobione}/${p.razem}${p.dalejOpis ? ` · dalej ${p.dalejOpis}` : ''}`
           : ''
   return (
-    <tr className={`my-station-row${p?.gotowe ? ' plan-wiersz--gotowe' : ''}`}>
+    <tr
+      className={`my-station-row plan-wiersz-klik${p?.gotowe ? ' plan-wiersz--gotowe' : ''}`}
+      onClick={(e) => otworzZWiersza(e, () => onOpen(w.wpis.order_id))}
+    >
       <td>
         <span className="plan-lp">{w.lp}</span>
       </td>

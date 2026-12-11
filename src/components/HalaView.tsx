@@ -25,6 +25,7 @@ import { appPrompt } from '../lib/appDialogs'
 import { isReleaseDateEmpty, isRushOrderSequence, parseProductionStages } from '../utils'
 import { etapZapisany, type StageCompleteResult, type StockReleaseRow } from '../hooks/useMyStation'
 import StockShortageDialog from './StockShortageDialog'
+import { HALA_STARE_DNI, odfiltrujStare } from '../lib/halaStare'
 import Spinner from './Spinner'
 
 type Profil = { id: string; initials: string | null; full_name: string | null; role: string | null }
@@ -53,6 +54,7 @@ type Props = {
 
 type Zakladka = 'kolejki' | 'obsada'
 const KLUCZ_KAT = 'hala:kategoria'
+const KLUCZ_STARE = 'hala:pokaz-stare'
 const UNDO_MS = 5 * 60_000
 
 const taskKey = kluczZadania
@@ -160,9 +162,29 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
     void wczytaj(true)
   }, [odswiez, wczytaj])
 
+  // 12.12: stare zlecenia bez żadnego etapu (dane z Excela) domyślnie schowane — przełącznik zapamiętuje komputer
+  const [pokazStare, setPokazStareStan] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(KLUCZ_STARE) === '1'
+    } catch {
+      return false
+    }
+  })
+  const setPokazStare = (v: boolean) => {
+    setPokazStareStan(v)
+    try {
+      localStorage.setItem(KLUCZ_STARE, v ? '1' : '0')
+    } catch {
+      /* ignore */
+    }
+  }
+  const { widoczne: zleceniaHali, stare: ileStarych } = useMemo(
+    () => odfiltrujStare(orders, pokazStare, stanZ ?? new Date()),
+    [orders, pokazStare, stanZ],
+  )
   const tasks = useMemo(
-    () => (katAktywna ? buildTasks(orders, wszystkieEtapyJakoPrzypisania(katAktywna)) : []),
-    [orders, katAktywna],
+    () => (katAktywna ? buildTasks(zleceniaHali, wszystkieEtapyJakoPrzypisania(katAktywna)) : []),
+    [zleceniaHali, katAktywna],
   )
   const kafle = useMemo(() => kafleHali(katAktywna, tasks, przypisania, profile), [katAktywna, tasks, przypisania, profile])
 
@@ -366,6 +388,20 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
           ))}
         </div>
         <span className="hala-stan">
+          {ileStarych > 0 && !pokazStare ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              title={`Zlecenia zamówione ponad ${HALA_STARE_DNI} dni temu, w których nie odhaczono żadnego etapu (bez problemu i wstrzymania)`}
+              onClick={() => setPokazStare(true)}
+            >
+              Ukryto stare: {ileStarych} · Pokaż
+            </button>
+          ) : ileStarych > 0 ? (
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPokazStare(false)}>
+              Schowaj stare ({ileStarych})
+            </button>
+          ) : null}
           {stanZ ? `Stan z ${stanZ.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}` : ''}
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => void wczytaj()} disabled={loading}>
             Odśwież
