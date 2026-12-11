@@ -8,7 +8,7 @@ import type { LeadTimeRule, Order, OrderCategory } from '../types'
 import { CATEGORY_LABELS } from '../constants'
 import { countCompletedStages, getDaysElapsed, getOrderAgeStatus, isReleaseDateEmpty, isRushOrderSequence, parseProductionStages } from '../utils'
 import { isOrderCancelled } from '../lib/orderCancelled'
-import { getOrderProblem } from '../lib/orderProblem'
+import { getOrderProblem, problemStatusText } from '../lib/orderProblem'
 import { isStageHold, isStageNA, stageHoldReason, stageInitials } from '../lib/stageSpecial'
 import { erpStatusLabel, hasErpInfo, isErpError, isErpOk } from '../lib/erpStatus'
 import {
@@ -45,6 +45,9 @@ type Props = {
   onComments: (order: Order) => void
   onHistory: (order: Order) => void
   onPrint?: (order: Order) => void
+  /** 11.12 (etap 4): kierownik przyjmuje / zamyka problem z hali (undefined = brak uprawnień) */
+  onProblemAck?: (order: Order) => Promise<void>
+  onProblemClear?: (order: Order) => Promise<void>
 }
 
 const STATUS_REZERWACJI: Record<string, string> = {
@@ -65,7 +68,10 @@ export default function KartaZlecenia({
   onComments,
   onHistory,
   onPrint,
+  onProblemAck,
+  onProblemClear,
 }: Props) {
+  const [problemZapis, setProblemZapis] = useState(false)
   const [zakladka, setZakladka] = useState<Zakladka>('przeglad')
   const [wpisy, setWpisy] = useState<WpisAudytuEtapow[] | null>(null)
   const [bladAudytu, setBladAudytu] = useState<string | null>(null)
@@ -296,7 +302,41 @@ export default function KartaZlecenia({
             {problem && (
               <div className="karta-zl-problem">
                 <b>Problem z hali: {problem.reason}</b>
-                <span>{[problem.by && `zgłosił ${problem.by}`, problem.at && fmtKiedy(problem.at)].filter(Boolean).join(' · ')}</span>
+                <span>
+                  {[problem.by && `zgłosił ${problem.by}`, problem.at && fmtKiedy(problem.at), problemStatusText(problem)].filter(Boolean).join(' · ')}
+                </span>
+                {(onProblemAck || onProblemClear) && (
+                  <div className="karta-zl-problem-akcje">
+                    {onProblemAck && !problem.seenAt && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-secondary"
+                        disabled={problemZapis}
+                        title="Zgłaszający zobaczy, że kierownik się tym zajął"
+                        onClick={() => {
+                          setProblemZapis(true)
+                          void onProblemAck(order).finally(() => setProblemZapis(false))
+                        }}
+                      >
+                        Przyjąłem
+                      </button>
+                    )}
+                    {onProblemClear && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        disabled={problemZapis}
+                        title="Zdejmuje flagę problemu — zgłaszający dostanie powiadomienie, że może pracować dalej"
+                        onClick={() => {
+                          setProblemZapis(true)
+                          void onProblemClear(order).finally(() => setProblemZapis(false))
+                        }}
+                      >
+                        Załatwione — zdejmij problem
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
             <div className="karta-zl-kafle">

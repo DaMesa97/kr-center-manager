@@ -64,6 +64,8 @@ export const INITIAL_COMPLAINT_FORM_DATA: ComplaintFormData = {
 export const TABS = [
   'Pulpit',
   'Moje stanowisko',
+  // Audyt UX etap 4 (11.12): kolejki etapów i obsada dla kierownika
+  'Hala',
   'STA',
   'Disting',
   'ST',

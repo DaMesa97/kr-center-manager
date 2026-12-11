@@ -123,6 +123,8 @@ import ShippingView from './components/ShippingView'
 import LogisticsDeskView from './components/LogisticsDeskView'
 import ShippingDetailsModal from './components/ShippingDetailsModal'
 import WorkerStagesModal from './components/WorkerStagesModal'
+import HalaView from './components/HalaView'
+import { ackStationProblem, clearStationProblem } from './lib/stationProblemRpc'
 import MyStationView from './components/MyStationView'
 import StageWorkerConfirmDialog from './components/StageWorkerConfirmDialog'
 import { workersForStage } from './lib/stationLogic'
@@ -1336,7 +1338,7 @@ function App() {
       setComplaints([])
       return
     }
-    if (activeTab === 'Pulpit' || activeTab === 'ZKP' || activeTab === 'Integracje' || activeTab === 'CRM' || activeTab === 'Wysyłki') {
+    if (activeTab === 'Pulpit' || activeTab === 'Hala' || activeTab === 'ZKP' || activeTab === 'Integracje' || activeTab === 'CRM' || activeTab === 'Wysyłki') {
       setOrders([])
       setComplaints([])
       return
@@ -1370,6 +1372,7 @@ function App() {
         'Wysyłka',
         'Wysyłki',
         'ZKP',
+        'Hala',
         'CRM',
       ].includes(activeTab)
     )
@@ -1720,6 +1723,7 @@ function App() {
       activeTab === 'Pomoc' ||
       activeTab === 'Zgłoszenia' ||
       activeTab === 'ZKP' ||
+      activeTab === 'Hala' ||
       activeTab === 'CRM'
     ) {
       return []
@@ -2052,6 +2056,39 @@ function App() {
   useEffect(() => {
     setKartaZlecenia(null)
   }, [activeTab])
+  // 11.12 (etap 4): Hala otwiera kartę zlecenia NA MIEJSCU (bez przeskoku do zakładki kategorii)
+  const otworzKarteNaMiejscu = useCallback(
+    async (id: number) => {
+      const { data, error } = await supabase.from('orders').select('*').eq('id', id).maybeSingle()
+      if (error || !data) {
+        pushToast(error ? `Nie udało się otworzyć zlecenia: ${error.message}` : 'Nie znaleziono zlecenia', 'error')
+        return
+      }
+      setKartaZlecenia(data as Order)
+    },
+    [pushToast],
+  )
+  // 11.12 (etap 4): kierownik „Przyjąłem” / „Załatwione” na problemie z hali (karta zlecenia)
+  const problemKierownika = useCallback(
+    async (order: Order, co: 'ack' | 'clear') => {
+      if (order.id == null) return
+      const { extra, error } = co === 'ack' ? await ackStationProblem('order', order.id) : await clearStationProblem('order', order.id)
+      if (error) {
+        pushToast(`Nie zapisano: ${error}`, 'error')
+        return
+      }
+      const podmien = (o: Order) => (o.id === order.id ? { ...o, extra_fields: extra ?? o.extra_fields } : o)
+      setOrders((prev) => prev.map(podmien))
+      setKartaZlecenia((k) => (k ? podmien(k) : k))
+      pushToast(
+        co === 'ack'
+          ? `Przyjęto problem ze zlecenia ${order.order_number ?? ''} — zgłaszający to zobaczy`
+          : `Zdjęto problem ze zlecenia ${order.order_number ?? ''} — zgłaszający dostał powiadomienie`,
+        'success',
+      )
+    },
+    [pushToast, setOrders],
+  )
   useEffect(() => {
     if (kartaCzeka == null) return
     const o = orders.find((x) => x.id === kartaCzeka)
@@ -3137,6 +3174,8 @@ function App() {
           onComments={handleOpenCommentsPanel}
           onHistory={handleShowOrderHistory}
           onPrint={can(currentUser?.role, 'labels.print') ? setPrintComboOrder : undefined}
+          onProblemAck={isManager ? (o) => problemKierownika(o, 'ack') : undefined}
+          onProblemClear={isManager ? (o) => problemKierownika(o, 'clear') : undefined}
         />
       )}
       <OrderHistoryModal
@@ -4020,6 +4059,15 @@ function App() {
         ) : isShipmentsTab ? (
           <ShipmentsView
             canEdit={isManager || ['magazynier', 'obsluga_klienta'].includes(String(currentUser?.role ?? ''))}
+            pushToast={pushToast}
+          />
+        ) : activeTab === 'Hala' && can(currentUser?.role, 'stages.markAny') ? (
+          <HalaView
+            currentUser={currentUser ? { id: currentUser.id, initials: currentUser.initials } : null}
+            kategorie={visibleTabs as readonly string[] as string[]}
+            canAssign={canManageUsers(currentUser?.role) || can(currentUser?.role, 'users.assignStages') || can(currentUser?.role, 'users.manageProduction')}
+            onStageComplete={handleStageComplete}
+            onOpenOrder={otworzKarteNaMiejscu}
             pushToast={pushToast}
           />
         ) : isZkpTab ? (

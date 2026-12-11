@@ -360,7 +360,7 @@ export function useMyStation({ pushToast, currentUser }: UseMyStationParams) {
           prev.map((o) => (o.id !== id ? o : { ...o, extra_fields: extraFieldsPoZapisie(o.extra_fields, zBazy, { problem }) as Order['extra_fields'] })),
         )
       }
-      pushToast(problem ? `Zgłoszono problem ${label} — kierownik zobaczy go z powodem` : `Zdjęto flagę problemu z ${label}`, 'success')
+      pushToast(problem ? `Zgłoszono problem ${label} — kierownik dostał powiadomienie` : `Zdjęto flagę problemu z ${label}`, 'success')
     },
     [pushToast, currentUser?.initials, currentUser?.full_name],
   )

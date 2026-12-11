@@ -10974,3 +10974,87 @@ body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-r
 .pulpit-zlecenia { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; align-items: center; }
 .pulpit-zlecenie { font: inherit; font-size: 13px; font-weight: 600; padding: 3px 10px; min-height: 28px; border-radius: 999px; border: 1px solid #f3c9a8; background: #fff7ed; color: #9a3412; cursor: pointer; }
 .pulpit-zlecenie:hover { background: #ffedd5; }
+
+/* ── Audyt UX etap 4 (11.12): stanowisko — karta NASTĘPNE, okno problemu ── */
+.station-next-card { background: #fff; border: 2px solid var(--color-primary); border-radius: 14px; padding: 16px 18px; margin: 10px 0 14px; display: flex; flex-direction: column; gap: 10px; }
+.station-next-card__top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.station-next-card__badge { font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 8px; background: var(--color-primary); color: #fff; }
+.station-next-card__nr { font-size: 24px; }
+.station-next-card__pilne { font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 8px; background: #fee2e2; color: #991b1b; }
+.station-next-card__rekl { font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 8px; background: #f3e8ff; color: #6b21a8; }
+.station-next-card__opis { font-size: 16px; color: #374151; }
+.station-next-card__etap { font-size: 19px; }
+.station-next-card__uwagi { font-size: 15px; background: #eef2ff; border-radius: 10px; padding: 10px 12px; color: #1e3a8a; white-space: pre-wrap; }
+.station-next-card__akcje { display: flex; flex-wrap: wrap; gap: 10px; }
+.station-next-card__problem { font-size: 16px; font-weight: 600; color: #9a3412; }
+.station-big-btn { min-height: 56px; padding: 0 22px; border-radius: 12px; border: 1px solid #d1d5db; background: #fff; font: inherit; font-size: 17px; font-weight: 600; color: #111827; cursor: pointer; }
+.station-big-btn:hover { background: #f9fafb; }
+.station-big-btn--done { border: 0; background: #047857; color: #fff; font-weight: 700; }
+.station-big-btn--done:hover { background: #065f46; }
+.station-big-btn--problem { border: 2px solid #fdba74; background: #fff7ed; color: #9a3412; font-weight: 700; }
+.station-big-btn--problem:hover { background: #ffedd5; }
+.my-station-problem-status { font-weight: 400; }
+.problem-dialog { width: min(640px, calc(100% - 32px)); background: #fff; border-radius: 16px; display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25); }
+.problem-dialog__head { padding: 16px 20px; border-bottom: 1px solid var(--color-border); display: flex; align-items: center; gap: 10px; font-size: 18px; }
+.problem-dialog__head b { flex: 1; }
+.problem-dialog__grid { padding: 18px 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.problem-dialog__tile { min-height: 76px; border-radius: 12px; border: 2px solid var(--color-border); background: #fff; font: inherit; font-size: 17px; font-weight: 600; color: #111827; cursor: pointer; }
+.problem-dialog__tile:hover, .problem-dialog__tile:focus-visible { border-color: #fdba74; background: #fff7ed; }
+.problem-dialog__tile--inne { color: #374151; font-weight: 500; }
+.problem-dialog__inne { padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; font-size: 16px; }
+.problem-dialog__inne input { height: 48px; font-size: 17px; }
+.problem-dialog__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.problem-dialog__note { margin: 0; padding: 0 20px 16px; font-size: 14px; color: #4b5563; }
+.karta-zl-problem-akcje { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+/* ── Audyt UX etap 4 (11.12): Hala — kolejki i obsada (kierownik) ── */
+.hala-view { display: flex; flex-direction: column; gap: 14px; padding: 4px 0 40px; }
+.hala-gora { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; border-bottom: 1px solid var(--color-border); }
+.hala-zakladki { display: flex; gap: 20px; }
+.hala-zakladka { height: 40px; border: 0; background: none; padding: 0; font: inherit; font-size: 14px; color: #374151; cursor: pointer; }
+.hala-zakladka--on { color: var(--color-primary); font-weight: 600; box-shadow: inset 0 -2px 0 var(--color-primary); }
+.hala-kategorie { display: flex; flex-wrap: wrap; gap: 6px; }
+.hala-chip { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid #d1d5db; background: #fff; font: inherit; font-size: 13px; color: #1f2937; cursor: pointer; }
+.hala-chip--on { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+.hala-stan { margin-left: auto; font-size: 12px; color: #4b5563; display: inline-flex; align-items: center; gap: 6px; }
+.hala-blad { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; border-radius: 10px; padding: 10px 14px; font-size: 13px; }
+.hala-kafle { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.hala-kafel { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; text-align: left; padding: 14px; border-radius: 12px; border: 1px solid var(--color-border); background: #fff; font: inherit; color: #111827; cursor: pointer; }
+.hala-kafel:hover { border-color: #94a3b8; }
+.hala-kafel--on { border: 2px solid var(--color-primary); padding: 13px; }
+.hala-kafel b { font-size: 14px; }
+.hala-kafel-liczby { display: flex; flex-wrap: wrap; gap: 6px; }
+.hala-pill { padding: 2px 8px; border-radius: 999px; background: #f3f4f6; color: #374151; font-size: 12px; font-weight: 600; }
+.hala-pill--gotowe { background: #dcfce7; color: #166534; }
+.hala-pill--stop { background: #ffedd5; color: #9a3412; }
+.hala-pill--pilne { background: #fee2e2; color: #991b1b; }
+.hala-kafel-obsada { font-size: 12px; color: #4b5563; }
+.hala-kafel-obsada--brak { color: #b45309; font-weight: 600; }
+.hala-lista { background: #fff; border: 1px solid var(--color-border); border-radius: 12px; overflow: hidden; }
+.hala-lista-naglowek { padding: 12px 16px; border-bottom: 1px solid var(--color-border); display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.hala-lista-naglowek b { flex: 1; }
+.hala-pusto { padding: 18px 16px; font-size: 14px; color: #4b5563; }
+.hala-wiersz { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; border-top: 1px solid #eef0f3; }
+.hala-wiersz:first-of-type { border-top: 0; }
+.hala-wiersz--problem { background: #fff7ed; }
+.hala-wiersz-opis { flex: 1 1 360px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 14px; }
+.hala-nr { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; font-size: 14px; color: #1e3a8a; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.hala-wiersz-tekst { color: #374151; }
+.hala-stan-tekst { font-size: 13px; color: #4b5563; }
+.hala-stan-tekst--stop { color: #9a3412; font-weight: 600; }
+.hala-stan-tekst--problem { color: #9a3412; font-weight: 600; }
+.hala-wiersz-akcje { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.hala-kto { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.hala-kto-pytanie { font-size: 12px; color: #4b5563; }
+.hala-btn-stop { border: 1px solid #fdba74; background: #fff7ed; color: #9a3412; }
+.hala-btn-stop:hover:not(:disabled) { background: #ffedd5; }
+.hala-obsada { display: flex; flex-direction: column; gap: 10px; }
+.hala-obsada-gora { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 13px; color: #4b5563; }
+.hala-obsada-gora .search-input { width: 220px; }
+.hala-ostrzezenie { color: #b45309; font-weight: 600; }
+.hala-obsada-tabela { background: #fff; border: 1px solid var(--color-border); border-radius: 12px; overflow-x: auto; }
+.hala-obsada-tabela table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.hala-obsada-tabela th { text-align: center; padding: 10px 8px; background: #f9fafb; color: #4b5563; font-weight: 600; white-space: nowrap; }
+.hala-obsada-tabela th:first-child, .hala-obsada-tabela td:first-child { text-align: left; padding-left: 16px; font-weight: 600; white-space: nowrap; }
+.hala-obsada-tabela td { text-align: center; padding: 8px; border-top: 1px solid #eef0f3; }
+.hala-obsada-tabela input[type='checkbox'] { width: 18px; height: 18px; cursor: pointer; }

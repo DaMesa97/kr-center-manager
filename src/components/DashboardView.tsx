@@ -108,9 +108,14 @@ export default function DashboardView({
       for (const o of active) naKategorie[o.category] = (naKategorie[o.category] ?? 0) + 1
       setWiersze(naKategorie)
       setProblemy(
-        (active as unknown as { id: number; order_number: string | null; problem: { reason?: unknown } | null }[])
+        (active as unknown as { id: number; order_number: string | null; problem: { reason?: unknown; seen_by?: unknown; seen_at?: unknown } | null }[])
           .filter((o) => String(o.problem?.reason ?? '').trim() !== '')
-          .map((o) => ({ id: o.id, nr: String(o.order_number ?? o.id), powod: String(o.problem?.reason ?? '').trim() })),
+          .map((o) => ({
+            id: o.id,
+            nr: String(o.order_number ?? o.id),
+            // etap 4: widać, czy ktoś już przyjął zgłoszenie (Przyjąłem na karcie zlecenia)
+            powod: `${String(o.problem?.reason ?? '').trim()}${o.problem?.seen_at ? ` — przyjął ${String(o.problem?.seen_by ?? '').trim() || 'kierownik'}` : ' — nikt jeszcze nie przyjął'}`,
+          })),
       )
       setSummary(summarizeDashboard(active, leadTimeRules))
       setStanRo(ro.error ? null : ((ro.data as StanRo) ?? null))

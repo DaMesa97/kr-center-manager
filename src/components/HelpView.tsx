@@ -22,9 +22,18 @@ const SECTIONS: Section[] = [
   {
     id: 'co-nowego',
     title: '✨ Co nowego',
-    keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane',
+    keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz',
     body: (
       <>
+        <h4>Wersja 1.1.39: hala — problem dociera do kierownika, karta „Następne”, ekran Hala</h4>
+        <ul>
+          <li><b>Zgłoś problem</b> (Moje stanowisko): zamiast pisania — duże przyciski z powodami: Brak szyby, Brak okuć, Brak materiału, Uszkodzony element, Niejasny rysunek; „Inne…” pozwala wpisać własny.</li>
+          <li><b>Problem dociera do kierownika</b>: kierownicy dostają powiadomienie z numerem zlecenia i powodem (kierownik działu — tylko ze swoich kategorii). Na karcie zlecenia i w Hali kierownik klika <b>„Przyjąłem”</b> — pracownik widzi przy zleceniu „kierownik przyjął — KP, 11.12 09:12” i dostaje powiadomienie. Po <b>„Załatwione”</b> flaga znika, a pracownik dostaje powiadomienie, że może pracować dalej. Pulpit przy każdym problemie pokazuje, czy ktoś go już przyjął.</li>
+          <li><b>Karta „NASTĘPNE”</b> na górze Mojego stanowiska: pierwsze gotowe zadanie w dużym formacie — numer, PILNE, klient, model, etap, uwagi biura i duże przyciski: ✓ Oznacz zrobione, Drukuj etykietę, Zgłoś problem. Lista pod spodem działa jak dotąd.</li>
+          <li><b>Hala</b> (Produkcja → Hala — kolejki i obsada, dla kierowników): kafelki etapów jednej kategorii (STA, Disting, ST, Bastion) — ile gotowe, czeka, wstrzymane, z problemem, kto obsadza i ile dni ma najstarsze gotowe zlecenie. Klik w kafelek pokazuje listę zleceń: <b>„Odhacz za…”</b> (wybierasz, kto zrobił, albo „Ja”), <b>„Wstrzymaj”</b> z powodem / „Zdejmij wstrzymanie”, „Przyjąłem” i „Załatwione” przy problemach, klik w numer otwiera kartę zlecenia bez opuszczania Hali. Po odhaczeniu przez 5 minut jest „Cofnij”. Stan odświeża się co minutę.</li>
+          <li><b>Hala → Obsada stanowisk</b>: tabela pracownicy × etapy danej kategorii — zaznaczenie przypisuje etap od razu (kierownik produkcji, kierownik działu, administrator). Widać też konta bez inicjałów, których nie da się wybrać przy odhaczaniu.</li>
+          <li>Aluminium (etapy na sztuki) zostaje na Moim stanowisku — w Hali są kategorie z etapami na całym zleceniu.</li>
+        </ul>
         <h4>Wersja 1.1.38: menu według pracy, własny ekran startowy, jedno słowo na jedną rzecz</h4>
         <ul>
           <li><b>Menu</b>: nowa grupa <b>Logistyka</b> (Wysyłka, Wysyłki kurierem) — wcześniej siedziały w Produkcji. <b>Szkło</b> przeszło do grupy Magazyn. Pomoc i Zgłoszenia są na dole menu. Magazynierzy mają grupę Magazyn na samej górze.</li>
@@ -405,7 +414,7 @@ const SECTIONS: Section[] = [
         <h4>Menu po porządkach (beta.86)</h4>
         <ul>
           <li><b>Zlecenia</b> — kategorie, a pod nimi <b>Weryfikacja</b> (duble, braki numerów, błędy ERP) i <b>Zakończone</b> (archiwum wydanych zleceń).</li>
-          <li><b>Produkcja</b> — Etykiety i druk, ZKP AS 75EI.</li>
+          <li><b>Produkcja</b> — Hala (kolejki etapów i obsada, kierownicy; od 1.1.39), Etykiety i druk, ZKP AS 75EI.</li>
           <li><b>Logistyka</b> (od 1.1.38) — Wysyłka, Wysyłki kurierem.</li>
           <li><b>Magazyn</b> — <b>Stany</b> (stany, rezerwacje, ruchy), <b>Szkło</b> (lista szyb do naświetlenia), <b>Komponenty</b> (kartoteka, receptury), <b>Dokumenty PZ / MM</b>, <b>Zamawianie</b> (sugestie, alerty, prognozy, zamówienia do dostawców), <b>Inwentaryzacja</b>.</li>
           <li><b>Analizy</b> — Statystyki (także „Zużycie magazynu") i Audyt.</li>

@@ -14,7 +14,13 @@ export type OrderProblem = {
   at: string
   /** inicjały / nazwa zgłaszającego */
   by: string
+  /** 11.12 (etap 4): kierownik „Przyjąłem” — kiedy i kto (puste = jeszcze nikt) */
+  seenAt: string
+  seenBy: string
 }
+
+/** Najczęstsze powody — duże przyciski zamiast pisania (hala 55+, audyt UX #5). */
+export const PROBLEM_POWODY = ['Brak szyby', 'Brak okuć', 'Brak materiału', 'Uszkodzony element', 'Niejasny rysunek'] as const
 
 export const getOrderProblem = (order: Pick<Order, 'extra_fields'>): OrderProblem | null => {
   const ef = order.extra_fields
@@ -24,7 +30,13 @@ export const getOrderProblem = (order: Pick<Order, 'extra_fields'>): OrderProble
   const r = p as Record<string, unknown>
   const reason = String(r.reason ?? '').trim()
   if (!reason) return null
-  return { reason, at: String(r.at ?? ''), by: String(r.by ?? '') }
+  return {
+    reason,
+    at: String(r.at ?? ''),
+    by: String(r.by ?? ''),
+    seenAt: String(r.seen_at ?? ''),
+    seenBy: String(r.seen_by ?? ''),
+  }
 }
 
 export const hasOrderProblem = (order: Pick<Order, 'extra_fields'>): boolean => getOrderProblem(order) !== null
@@ -40,3 +52,9 @@ export const orderProblemText = (p: OrderProblem): string => {
   const who = [p.by, p.at ? fmtWhen(p.at) : ''].filter(Boolean).join(', ')
   return `Problem: ${p.reason}${who ? ` — ${who}` : ''}`
 }
+
+/** Status dla zgłaszającego: „czeka na kierownika” albo „kierownik przyjął — KP 10:12”. */
+export const problemStatusText = (p: OrderProblem): string =>
+  p.seenAt
+    ? `kierownik przyjął${p.seenBy ? ` — ${p.seenBy}` : ''}, ${fmtWhen(p.seenAt)}`
+    : 'czeka na kierownika'

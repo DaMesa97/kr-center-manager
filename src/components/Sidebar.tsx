@@ -50,7 +50,7 @@ export const TAB_GROUPS: TabGroupDef[] = [
     id: 'production',
     label: 'Produkcja',
     Icon: Factory,
-    tabs: ['Etykiety', 'ZKP'],
+    tabs: ['Hala', 'Etykiety', 'ZKP'],
   },
   {
     // 11.12 (audyt UX, etap 3): wysyłka i kurier to nie produkcja — osobna grupa jak w makiecie
@@ -118,6 +118,7 @@ const TAB_LABELS: Record<string, string> = {
   // Id zakładki zostaje 'Archiwum' (uprawnienia, nawigacja z lupki).
   Archiwum: 'Zakończone',
   Etykiety: 'Etykiety i druk',
+  Hala: 'Hala — kolejki i obsada',
   ZKP: 'ZKP AS 75EI',
   Wysyłki: 'Wysyłki kurierem',
   Dokumenty: 'Dokumenty PZ / MM',

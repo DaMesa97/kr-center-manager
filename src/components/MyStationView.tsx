@@ -18,8 +18,9 @@ import {
 } from '../lib/stationLogic'
 import type { StageCompleteResult, StockReleaseRow } from '../hooks/useMyStation'
 import StageWorkerConfirmDialog from './StageWorkerConfirmDialog'
-import { appConfirm, appPrompt } from '../lib/appDialogs'
-import { getOrderProblem, orderProblemText } from '../lib/orderProblem'
+import { appConfirm } from '../lib/appDialogs'
+import { getOrderProblem, orderProblemText, problemStatusText } from '../lib/orderProblem'
+import ProblemDialog from './ProblemDialog'
 import StockShortageDialog from './StockShortageDialog'
 import DamageReportModal from './DamageReportModal'
 import Spinner from './Spinner'
@@ -91,6 +92,8 @@ export default function MyStationView({
   const [confirmTask, setConfirmTask] = useState<MyTask | null>(null)
   const [confirmSaving, setConfirmSaving] = useState(false)
   const [damageTask, setDamageTask] = useState<MyTask | null>(null)
+  // 11.12 (etap 4): zgłoszenie problemu — okno z dużymi przyciskami powodów
+  const [problemTask, setProblemTask] = useState<MyTask | null>(null)
   const [shortageDialog, setShortageDialog] = useState<{
     task: MyTask
     shortages: StockReleaseRow[]
@@ -222,6 +225,13 @@ export default function MyStationView({
     return out
   }, [groups, activeFilter])
 
+  // 11.12 (etap 4, makieta „Moje stanowisko”): pierwsze gotowe zadanie jako duża karta nad listą
+  const nastepne = useMemo<MyTask | null>(() => {
+    const visible = activeFilter === 'all' ? groups : groups.filter((g) => g.key === activeFilter)
+    const ready = visible.flatMap((g) => g.tasks.filter((t) => t.readyToWork))
+    return sortTasks(ready)[0] ?? null
+  }, [groups, activeFilter])
+
   const rows = useMemo<StationRow[]>(() => {
     const visible = activeFilter === 'all' ? groups : groups.filter((g) => g.key === activeFilter)
     const out: StationRow[] = []
@@ -324,9 +334,7 @@ export default function MyStationView({
                 }}
               >
                 {/* #89: „Zrobione" wyglądało jak status — przycisk mówi, który etap oznacza */}
-                {task.alu
-                  ? `✓ Sztuka ${Math.min(task.alu.done + 1, task.alu.quantity)}/${task.alu.quantity}`
-                  : `✓ Oznacz ${task.stageHeader} jako zrobione`}
+                {oznaczLabel(task)}
               </button>
             ) : (
               // Szary nieaktywny przycisk nic nie tłumaczył („kliknąłem i nie działa") —
@@ -398,6 +406,7 @@ export default function MyStationView({
               return p ? (
                 <div className="my-station-problem-text" title={orderProblemText(p)}>
                   ⚠ Problem: {p.reason}
+                  <span className="my-station-problem-status"> — {problemStatusText(p)}</span>
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost my-station-problem-btn"
@@ -423,13 +432,7 @@ export default function MyStationView({
                     title="Zgłoś problem ze zleceniem (brak materiału, uszkodzony element, niejasny rysunek) — kierownik zobaczy pomarańczowy wiersz z powodem"
                     onClick={(e) => {
                       e.stopPropagation()
-                      void (async () => {
-                        const reason = await appPrompt('Co jest nie tak z tym zleceniem? (np. brak szyby, uszkodzony profil)', {
-                          title: task.isComplaint ? `Problem — reklamacja ${task.complaintNumber ?? ''}` : `Problem — zlecenie ${task.order.order_number}`,
-                          confirmLabel: 'Zgłoś',
-                        })
-                        if (reason && reason.trim()) await onProblemToggle(task, reason)
-                      })()
+                      setProblemTask(task)
                     }}
                   >
                     ⚠ Problem
@@ -563,6 +566,56 @@ export default function MyStationView({
           ))}
         </div>
       )}
+
+      {nastepne && !search.trim() && (() => {
+        const t = nastepne
+        const p = t.alu ? null : getOrderProblem(t.order)
+        const notes = String(t.order.notes ?? '').trim()
+        return (
+          <article className="station-next-card" aria-label="Następne zadanie">
+            <div className="station-next-card__top">
+              <span className="station-next-card__badge">NASTĘPNE</span>
+              <b className="station-next-card__nr">{t.isComplaint ? t.complaintNumber : t.order.order_number}</b>
+              {isRushOrderSequence(t.order.sequence) && <span className="station-next-card__pilne">PILNE</span>}
+              {t.isComplaint && <span className="station-next-card__rekl">REKLAMACJA · zlecenie {t.order.order_number}</span>}
+              <span className="station-next-card__opis">
+                {[t.category, t.order.company, t.alu ? `poz. ${t.alu.posNo} · ${t.alu.position.description || t.alu.position.system}` : t.order.model]
+                  .filter((x) => String(x ?? '').trim())
+                  .join(' · ')}
+              </span>
+            </div>
+            <b className="station-next-card__etap">
+              {t.stageHeader} · {t.stageTitle}
+            </b>
+            {notes && (
+              <div className="station-next-card__uwagi">
+                <b>Uwagi:</b> {notes}
+              </div>
+            )}
+            <div className="station-next-card__akcje">
+              <button type="button" className="station-big-btn station-big-btn--done" onClick={() => setConfirmTask(t)}>
+                {oznaczLabel(t)}
+              </button>
+              {onPrintOrder && !t.isComplaint && !t.alu && (
+                <button type="button" className="station-big-btn" onClick={() => onPrintOrder(t.order)}>
+                  🖨️ Drukuj etykietę
+                </button>
+              )}
+              {onProblemToggle && !t.alu && !p && (
+                <button type="button" className="station-big-btn station-big-btn--problem" onClick={() => setProblemTask(t)}>
+                  ⚠ Zgłoś problem
+                </button>
+              )}
+            </div>
+            {p && (
+              <div className="station-next-card__problem" role="status">
+                Zgłoszono: {p.reason}
+                {p.by ? ` — ${p.by}` : ''} · {problemStatusText(p)}
+              </div>
+            )}
+          </article>
+        )
+      })()}
 
       <DataTable
         rows={rows}
@@ -721,6 +774,22 @@ export default function MyStationView({
         />
       )}
 
+      {problemTask && onProblemToggle && (
+        <ProblemDialog
+          title={
+            problemTask.isComplaint
+              ? `reklamacja ${problemTask.complaintNumber ?? ''} · ${problemTask.stageHeader}`
+              : `zlecenie ${problemTask.order.order_number} · ${problemTask.stageHeader}`
+          }
+          onCancel={() => setProblemTask(null)}
+          onPick={(reason) => {
+            const task = problemTask
+            setProblemTask(null)
+            void onProblemToggle(task, reason)
+          }}
+        />
+      )}
+
       <DamageReportModal
         open={damageTask !== null}
         onClose={() => setDamageTask(null)}
@@ -756,6 +825,12 @@ export default function MyStationView({
 }
 
 const UNDO_MS = 5 * 60_000
+
+/** Tekst zielonego przycisku — mówi, KTÓRY etap oznacza (#89) */
+const oznaczLabel = (task: MyTask): string =>
+  task.alu
+    ? `✓ Sztuka ${Math.min(task.alu.done + 1, task.alu.quantity)}/${task.alu.quantity}`
+    : `✓ Oznacz ${task.stageHeader} jako zrobione`
 
 // Prefiks dla reklamacji — mają własną numerację id i mogłyby kolidować z zamówieniami
 const taskKey = (task: MyTask) =>

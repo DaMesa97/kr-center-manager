@@ -1,0 +1,558 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { supabase } from '../supabaseClient'
+import type { Order, ToastVariant, WorkerStage } from '../types'
+import { fetchStationOrders } from '../lib/stationFetch'
+import { buildTasks, missingPrereqs, workersForStage, type MyTask } from '../lib/stationLogic'
+import {
+  HALA_KATEGORIE,
+  etapyKategorii,
+  kafleHali,
+  osobyDoObsady,
+  wiekTekst,
+  wszystkieEtapyJakoPrzypisania,
+  zadaniaEtapu,
+} from '../lib/hala'
+import { getOrderProblem, problemStatusText } from '../lib/orderProblem'
+import { ackStationProblem, clearStationProblem } from '../lib/stationProblemRpc'
+import { holdValue } from '../lib/stageSpecial'
+import { mirrorStageKey } from '../lib/stageMirror'
+import { markLocalStageWrite } from '../lib/stageWrites'
+import { stationUndoMessage, undoStationTask } from '../lib/stationUndo'
+import { appPrompt } from '../lib/appDialogs'
+import { getOrderStageDefinitions, isRushOrderSequence, orderRouteMark, parseProductionStages } from '../utils'
+import type { StageCompleteResult, StockReleaseRow } from '../hooks/useMyStation'
+import StockShortageDialog from './StockShortageDialog'
+import Spinner from './Spinner'
+
+type Profil = { id: string; initials: string | null; full_name: string | null; role: string | null }
+
+type Props = {
+  currentUser: { id: string; initials?: string | null } | null
+  /** kategorie, które ten kierownik widzi (KD — tylko swoje) */
+  kategorie: string[]
+  /** przypisywanie ludzi do etapów (KP, admin, KD) */
+  canAssign: boolean
+  onStageComplete: (
+    order: Order,
+    stageKey: string,
+    category: string,
+    opts?: { force?: boolean; markInitials?: string },
+  ) => Promise<StageCompleteResult>
+  onOpenOrder: (orderId: number) => void
+  pushToast: (msg: string, variant: ToastVariant) => void
+}
+
+type Zakladka = 'kolejki' | 'obsada'
+const KLUCZ_KAT = 'hala:kategoria'
+const UNDO_MS = 5 * 60_000
+
+const taskKey = (t: MyTask) => `${t.order.id}-${t.stageKey}`
+
+/** „E3 · frezowanie otworów w skrzydle”; bez dubla, gdy tytuł = skrót („CNC · CNC”) */
+const nazwaKafla = (header: string, title: string): string => {
+  const t = title.replace(/^ETAP [\d.]+ - /, '').trim()
+  return !t || t.toLowerCase() === header.toLowerCase() ? header : `${header} · ${t}`
+}
+
+/**
+ * Hala — kolejki i obsada (audyt UX etap 4, #13). Kierownik widzi wszystkie etapy
+ * kategorii naraz, odhacza za pracownika (wybór osoby), wstrzymuje jednym kliknięciem,
+ * przyjmuje problemy z hali i przypisuje ludzi do etapów w jednej tabeli.
+ */
+export default function HalaView({ currentUser, kategorie, canAssign, onStageComplete, onOpenOrder, pushToast }: Props) {
+  const dostepne = useMemo(() => HALA_KATEGORIE.filter((k) => kategorie.includes(k)), [kategorie])
+  const [zakladka, setZakladka] = useState<Zakladka>('kolejki')
+  const [kat, setKat] = useState<string>(() => {
+    try {
+      return localStorage.getItem(KLUCZ_KAT) ?? 'STA'
+    } catch {
+      return 'STA'
+    }
+  })
+  const katAktywna = dostepne.includes(kat as (typeof HALA_KATEGORIE)[number]) ? kat : (dostepne[0] ?? '')
+  const wybierzKat = (k: string) => {
+    setKat(k)
+    setEtap(null)
+    try {
+      localStorage.setItem(KLUCZ_KAT, k)
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const [orders, setOrders] = useState<Order[]>([])
+  const [przypisania, setPrzypisania] = useState<WorkerStage[]>([])
+  const [profile, setProfile] = useState<Profil[]>([])
+  const [loading, setLoading] = useState(false)
+  const [blad, setBlad] = useState<string | null>(null)
+  const [stanZ, setStanZ] = useState<Date | null>(null)
+  const nrLadowania = useRef(0)
+
+  const wczytaj = useCallback(
+    async (cicho = false) => {
+      if (!katAktywna) return
+      const nr = ++nrLadowania.current
+      if (!cicho) setLoading(true)
+      const [zl, ws, pr] = await Promise.all([
+        fetchStationOrders([katAktywna]),
+        supabase.from('worker_stages').select('*'),
+        supabase.from('profiles').select('id, initials, full_name, role'),
+      ])
+      if (nr !== nrLadowania.current) return
+      const err = zl.error?.message ?? ws.error?.message ?? pr.error?.message ?? null
+      setBlad(err)
+      if (!zl.error) setOrders(zl.data)
+      if (!ws.error) setPrzypisania((ws.data ?? []) as WorkerStage[])
+      if (!pr.error) setProfile((pr.data ?? []) as Profil[])
+      setStanZ(new Date())
+      setLoading(false)
+    },
+    [katAktywna],
+  )
+
+  useEffect(() => {
+    void wczytaj()
+    // co minutę po cichu — hala zmienia się cały dzień
+    const t = setInterval(() => void wczytaj(true), 60_000)
+    return () => clearInterval(t)
+  }, [wczytaj])
+
+  const tasks = useMemo(
+    () => (katAktywna ? buildTasks(orders, wszystkieEtapyJakoPrzypisania(katAktywna)) : []),
+    [orders, katAktywna],
+  )
+  const kafle = useMemo(() => kafleHali(katAktywna, tasks, przypisania, profile), [katAktywna, tasks, przypisania, profile])
+
+  const [etap, setEtap] = useState<string | null>(null)
+  // domyślnie etap z największą liczbą gotowych
+  const etapAktywny = useMemo(() => {
+    if (etap && kafle.some((k) => k.stageKey === etap)) return etap
+    const best = [...kafle].sort((a, b) => b.gotowe - a.gotowe || b.problem - a.problem)[0]
+    return best?.stageKey ?? null
+  }, [etap, kafle])
+  const kafelAktywny = kafle.find((k) => k.stageKey === etapAktywny) ?? null
+
+  const [pokazCzekajace, setPokazCzekajace] = useState(false)
+  const lista = useMemo(
+    () => (etapAktywny ? zadaniaEtapu(tasks, katAktywna, etapAktywny) : []),
+    [tasks, katAktywna, etapAktywny],
+  )
+  const czekajace = lista.filter((t) => !t.readyToWork && t.holdReason == null).length
+  const widoczne = pokazCzekajace ? lista : lista.filter((t) => t.readyToWork || t.holdReason != null)
+
+  const [otwarte, setOtwarte] = useState<string | null>(null)
+  const [zapis, setZapis] = useState<string | null>(null)
+  const [ostatnie, setOstatnie] = useState<{ task: MyTask; kto: string } | null>(null)
+  useEffect(() => {
+    if (!ostatnie) return
+    const t = setTimeout(() => setOstatnie(null), UNDO_MS)
+    return () => clearTimeout(t)
+  }, [ostatnie])
+  const [braki, setBraki] = useState<{ task: MyTask; kto: string; rows: StockReleaseRow[] } | null>(null)
+
+  const mojeInicjaly = String(currentUser?.initials ?? '').trim()
+
+  const odhacz = async (task: MyTask, kto: string, force = false) => {
+    setZapis(taskKey(task))
+    try {
+      const res = await onStageComplete(task.order, task.stageKey, task.category, { markInitials: kto, force })
+      setOtwarte(null)
+      if (res.status === 'shortage') {
+        setBraki({ task, kto, rows: res.shortages })
+        return
+      }
+      if (res.status === 'ok') setOstatnie({ task, kto })
+      await wczytaj(true)
+    } finally {
+      setZapis(null)
+    }
+  }
+
+  const cofnij = async () => {
+    if (!ostatnie) return
+    const res = await undoStationTask(ostatnie.task)
+    if (!res.ok) {
+      pushToast(`Nie cofnięto etapu: ${res.error}`, 'error')
+      return
+    }
+    pushToast(stationUndoMessage(res, false), res.mirrorError ? 'error' : 'success')
+    setOstatnie(null)
+    await wczytaj(true)
+  }
+
+  const ustawWstrzymanie = async (task: MyTask, wartosc: string) => {
+    const id = task.order.id
+    if (id == null) return
+    setZapis(taskKey(task))
+    try {
+      markLocalStageWrite(id, task.actualStageKey)
+      const { error } = await supabase.rpc('update_order_stage', {
+        p_order_id: id,
+        p_stage_key: task.actualStageKey,
+        p_stage_value: wartosc,
+      })
+      if (error) {
+        pushToast(`Nie zapisano: ${error.message}`, 'error')
+        return
+      }
+      const mirror = mirrorStageKey(task.category, task.actualStageKey)
+      if (mirror && task.order.linked_order_id != null) {
+        markLocalStageWrite(task.order.linked_order_id, mirror)
+        const { error: mErr } = await supabase.rpc('update_order_stage', {
+          p_order_id: task.order.linked_order_id,
+          p_stage_key: mirror,
+          p_stage_value: wartosc,
+        })
+        if (mErr) pushToast(`Zlecenie powiązane nie zostało zsynchronizowane: ${mErr.message}`, 'error')
+      }
+      pushToast(
+        wartosc
+          ? `Wstrzymano ${task.stageHeader} w zleceniu ${task.order.order_number} — hala zobaczy powód`
+          : `Zdjęto wstrzymanie ${task.stageHeader} w zleceniu ${task.order.order_number}`,
+        'success',
+      )
+      await wczytaj(true)
+    } finally {
+      setZapis(null)
+    }
+  }
+
+  const wstrzymaj = async (task: MyTask) => {
+    const powod = await appPrompt('Powód wstrzymania — zobaczy go hala przy zleceniu (można zostawić puste):', {
+      title: `Wstrzymaj ${task.stageHeader} w zleceniu ${task.order.order_number}`,
+      confirmLabel: 'Wstrzymaj',
+    })
+    if (powod === null) return
+    await ustawWstrzymanie(task, holdValue(powod))
+  }
+
+  const problemAkcja = async (task: MyTask, co: 'ack' | 'clear') => {
+    const id = task.order.id
+    if (id == null) return
+    setZapis(taskKey(task))
+    try {
+      const { error } = co === 'ack' ? await ackStationProblem('order', id) : await clearStationProblem('order', id)
+      if (error) {
+        pushToast(`Nie zapisano: ${error}`, 'error')
+        return
+      }
+      pushToast(
+        co === 'ack' ? 'Przyjęto problem — zgłaszający to zobaczy' : 'Problem zdjęty — zgłaszający dostał powiadomienie',
+        'success',
+      )
+      await wczytaj(true)
+    } finally {
+      setZapis(null)
+    }
+  }
+
+  // ── Obsada ─────────────────────────────────────────────────────────
+  const osoby = useMemo(() => osobyDoObsady(profile, przypisania), [profile, przypisania])
+  const etapy = useMemo(() => etapyKategorii(katAktywna), [katAktywna])
+  const [obsadaZapis, setObsadaZapis] = useState<string | null>(null)
+  const [szukajOsoby, setSzukajOsoby] = useState('')
+  const osobyWidoczne = osoby.filter((o) =>
+    `${o.fullName} ${o.initials}`.toLowerCase().includes(szukajOsoby.trim().toLowerCase()),
+  )
+  const bezInicjalow = osoby.filter((o) => !o.initials).length
+
+  const przelaczObsade = async (osoba: { id: string; initials: string; fullName: string }, stageKey: string, header: string, ma: boolean) => {
+    const k = `${osoba.id}|${stageKey}`
+    setObsadaZapis(k)
+    try {
+      const { error } = ma
+        ? await supabase.from('worker_stages').delete().eq('worker_id', osoba.id).eq('category', katAktywna).eq('stage_key', stageKey)
+        : await supabase.from('worker_stages').insert({ worker_id: osoba.id, category: katAktywna, stage_key: stageKey })
+      if (error) {
+        pushToast(`Nie zapisano obsady: ${error.message}`, 'error')
+        return
+      }
+      const kto = osoba.initials || osoba.fullName
+      pushToast(ma ? `${kto} nie ma już ${katAktywna} ${header}` : `${kto} dostał(a) ${katAktywna} ${header}`, 'success')
+      const { data } = await supabase.from('worker_stages').select('*')
+      if (data) setPrzypisania(data as WorkerStage[])
+    } finally {
+      setObsadaZapis(null)
+    }
+  }
+
+  if (dostepne.length === 0) {
+    return <div className="hala-view hala-pusto">Nie masz przypisanych kategorii z etapami produkcji.</div>
+  }
+
+  return (
+    <div className="hala-view">
+      <div className="hala-gora">
+        <div role="tablist" aria-label="Hala — widok" className="hala-zakladki">
+          {(
+            [
+              ['kolejki', 'Kolejki'],
+              ['obsada', 'Obsada stanowisk'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={zakladka === id}
+              className={`hala-zakladka ${zakladka === id ? 'hala-zakladka--on' : ''}`}
+              onClick={() => setZakladka(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="hala-kategorie" role="group" aria-label="Kategoria">
+          {dostepne.map((k) => (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={k === katAktywna}
+              className={`hala-chip ${k === katAktywna ? 'hala-chip--on' : ''}`}
+              onClick={() => wybierzKat(k)}
+            >
+              {k}
+            </button>
+          ))}
+        </div>
+        <span className="hala-stan">
+          {stanZ ? `Stan z ${stanZ.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}` : ''}
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => void wczytaj()} disabled={loading}>
+            Odśwież
+          </button>
+        </span>
+      </div>
+
+      {blad && (
+        <div className="hala-blad" role="alert">
+          Nie udało się wczytać hali: {blad}{' '}
+          <button type="button" className="btn btn-sm btn-secondary" onClick={() => void wczytaj()}>
+            Spróbuj ponownie
+          </button>
+        </div>
+      )}
+
+      {ostatnie && (
+        <div className="station-undo-bar" role="status">
+          <span>
+            Zapisano <strong>{ostatnie.task.order.order_number}</strong> · {ostatnie.task.stageHeader} · <strong>{ostatnie.kto}</strong>
+          </span>
+          <button type="button" className="btn btn-sm btn-secondary" onClick={() => void cofnij()}>
+            Cofnij
+          </button>
+        </div>
+      )}
+
+      {loading && orders.length === 0 ? (
+        <Spinner center label="Wczytuję halę…" />
+      ) : zakladka === 'kolejki' ? (
+        <>
+          <div className="hala-kafle">
+            {kafle.map((k) => (
+              <button
+                key={k.stageKey}
+                type="button"
+                className={`hala-kafel ${k.stageKey === etapAktywny ? 'hala-kafel--on' : ''}`}
+                aria-pressed={k.stageKey === etapAktywny}
+                onClick={() => {
+                  setEtap(k.stageKey)
+                  setOtwarte(null)
+                }}
+              >
+                <b>{nazwaKafla(k.header, k.title)}</b>
+                <span className="hala-kafel-liczby">
+                  <span className="hala-pill hala-pill--gotowe">Gotowe {k.gotowe}</span>
+                  <span className="hala-pill">Czeka {k.czeka}</span>
+                  {k.wstrzymane > 0 && <span className="hala-pill hala-pill--stop">Wstrzymane {k.wstrzymane}</span>}
+                  {k.problem > 0 && <span className="hala-pill hala-pill--stop">Problem {k.problem}</span>}
+                </span>
+                <span className={`hala-kafel-obsada ${k.obsada.length === 0 && k.gotowe > 0 ? 'hala-kafel-obsada--brak' : ''}`}>
+                  obsada: {k.obsada.length ? k.obsada.join(', ') : 'nikt'} · najstarsze: {wiekTekst(k.najstarszeDni)}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {kafelAktywny && (
+            <section className="hala-lista">
+              <div className="hala-lista-naglowek">
+                <b>
+                  {katAktywna} · {kafelAktywny.header} — gotowe do pracy i wstrzymane
+                </b>
+                {czekajace > 0 && (
+                  <button type="button" className="btn btn-sm btn-secondary" onClick={() => setPokazCzekajace((v) => !v)}>
+                    {pokazCzekajace ? 'Ukryj czekające' : `Pokaż czekające (${czekajace})`}
+                  </button>
+                )}
+              </div>
+              {widoczne.length === 0 ? (
+                <div className="hala-pusto">
+                  Na tym etapie nie ma nic gotowego ani wstrzymanego{czekajace > 0 ? ` (czeka na wcześniejsze etapy: ${czekajace})` : ''}.
+                </div>
+              ) : (
+                widoczne.map((t) => {
+                  const k = taskKey(t)
+                  const p = getOrderProblem(t.order)
+                  const ludzie = workersForStage(t.category, [t.stageKey, t.actualStageKey], przypisania, profile)
+                  const zajety = zapis === k
+                  const mark = orderRouteMark(t.order)
+                  const czekaNa =
+                    !t.readyToWork && t.holdReason == null
+                      ? missingPrereqs(
+                          t.category,
+                          t.actualStageKey,
+                          parseProductionStages(t.order.production_stages, t.category),
+                          getOrderStageDefinitions(t.category),
+                        )
+                      : []
+                  return (
+                    <div key={k} className={`hala-wiersz ${p ? 'hala-wiersz--problem' : ''}`}>
+                      <div className="hala-wiersz-opis">
+                        <button type="button" className="hala-nr" onClick={() => t.order.id != null && onOpenOrder(t.order.id)} title="Otwórz kartę zlecenia">
+                          {t.order.order_number}
+                        </button>
+                        {isRushOrderSequence(t.order.sequence) && <span className="hala-pill hala-pill--pilne">PILNE</span>}
+                        {mark && <span className={`route-mark-chip route-mark-chip--${mark.toLowerCase()}`}>{mark}</span>}
+                        <span className="hala-wiersz-tekst">
+                          {[t.order.company, t.order.model, t.order.quantity ? `${t.order.quantity} szt.` : ''].filter((x) => String(x ?? '').trim()).join(' · ')}
+                        </span>
+                        {t.holdReason != null && (
+                          <span className="hala-stan-tekst hala-stan-tekst--stop">⏸ Wstrzymane{t.holdReason ? `: ${t.holdReason}` : ''}</span>
+                        )}
+                        {czekaNa.length > 0 && <span className="hala-stan-tekst">⏳ Czeka na {czekaNa.join(' i ')}</span>}
+                        {p && (
+                          <span className="hala-stan-tekst hala-stan-tekst--problem">
+                            ⚠ {p.reason}
+                            {p.by ? ` — ${p.by}` : ''} · {problemStatusText(p)}
+                          </span>
+                        )}
+                      </div>
+                      <div className="hala-wiersz-akcje">
+                        {t.readyToWork &&
+                          (otwarte === k ? (
+                            <span className="hala-kto" role="group" aria-label="Kto zrobił?">
+                              <span className="hala-kto-pytanie">Kto zrobił?</span>
+                              {ludzie.map((w) => (
+                                <button key={w.id} type="button" className="btn btn-sm btn-secondary" disabled={zajety} title={w.fullName} onClick={() => void odhacz(t, w.initials)}>
+                                  {w.initials}
+                                </button>
+                              ))}
+                              {mojeInicjaly && !ludzie.some((w) => w.initials === mojeInicjaly) && (
+                                <button type="button" className="btn btn-sm btn-secondary" disabled={zajety} onClick={() => void odhacz(t, mojeInicjaly)}>
+                                  Ja ({mojeInicjaly})
+                                </button>
+                              )}
+                              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setOtwarte(null)}>
+                                ✕
+                              </button>
+                            </span>
+                          ) : (
+                            <button type="button" className="btn btn-sm btn-primary" disabled={zajety} onClick={() => setOtwarte(k)}>
+                              ✓ Odhacz za… ▾
+                            </button>
+                          ))}
+                        {t.holdReason != null ? (
+                          <button type="button" className="btn btn-sm btn-secondary" disabled={zajety} onClick={() => void ustawWstrzymanie(t, '')}>
+                            Zdejmij wstrzymanie
+                          </button>
+                        ) : (
+                          <button type="button" className="btn btn-sm hala-btn-stop" disabled={zajety} onClick={() => void wstrzymaj(t)}>
+                            Wstrzymaj
+                          </button>
+                        )}
+                        {p && !p.seenAt && (
+                          <button type="button" className="btn btn-sm btn-secondary" disabled={zajety} onClick={() => void problemAkcja(t, 'ack')}>
+                            Przyjąłem
+                          </button>
+                        )}
+                        {p && (
+                          <button type="button" className="btn btn-sm btn-secondary" disabled={zajety} onClick={() => void problemAkcja(t, 'clear')}>
+                            Załatwione
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })
+              )}
+            </section>
+          )}
+        </>
+      ) : (
+        <section className="hala-obsada">
+          <div className="hala-obsada-gora">
+            <input
+              type="search"
+              className="search-input"
+              placeholder="Szukaj osoby"
+              aria-label="Szukaj osoby"
+              value={szukajOsoby}
+              onChange={(e) => setSzukajOsoby(e.target.value)}
+            />
+            <span>Kategoria: {katAktywna}</span>
+            {bezInicjalow > 0 && (
+              <span className="hala-ostrzezenie">
+                {bezInicjalow === 1 ? '1 konto bez inicjałów' : `${bezInicjalow} kont bez inicjałów`} — tych osób nie da się wybrać przy odhaczaniu (uzupełnij w Użytkownikach)
+              </span>
+            )}
+            {!canAssign && <span className="hala-ostrzezenie">Podgląd — przypisywać etapy może kierownik produkcji</span>}
+          </div>
+          <div className="hala-obsada-tabela">
+            <table>
+              <thead>
+                <tr>
+                  <th>Pracownik</th>
+                  {etapy.map((e) => (
+                    <th key={e.stageKey} title={e.title}>
+                      {e.header}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {osobyWidoczne.map((o) => (
+                  <tr key={o.id}>
+                    <td>
+                      {o.fullName || '—'}
+                      {o.initials ? ` (${o.initials})` : ' — brak inicjałów'}
+                    </td>
+                    {etapy.map((e) => {
+                      const ma = przypisania.some((p) => p.worker_id === o.id && p.category === katAktywna && p.stage_key === e.stageKey)
+                      return (
+                        <td key={e.stageKey}>
+                          <input
+                            type="checkbox"
+                            checked={ma}
+                            disabled={!canAssign || obsadaZapis != null}
+                            aria-label={`${o.fullName || o.initials} — ${katAktywna} ${e.header}`}
+                            onChange={() => void przelaczObsade(o, e.stageKey, e.header, ma)}
+                          />
+                        </td>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {braki && (
+        <StockShortageDialog
+          stageHeader={braki.task.stageHeader}
+          stageTitle={braki.task.stageTitle}
+          orderNumber={String(braki.task.order.order_number ?? '')}
+          shortages={braki.rows}
+          isManager
+          onForce={() => {
+            const { task, kto } = braki
+            setBraki(null)
+            void odhacz(task, kto, true)
+          }}
+          onCancel={() => setBraki(null)}
+        />
+      )}
+    </div>
+  )
+}

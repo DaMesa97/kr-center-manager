@@ -200,6 +200,8 @@ function baseTabsForUser(
     if (isManagerRole(role) || roleNormalized === 'pracownik_produkcji' || roleNormalized === 'magazynier') {
       out.push('Moje stanowisko')
     }
+    // audyt UX etap 4: kierownik ma swoją halę (kolejki etapów, odhaczanie za pracownika, obsada)
+    if (can(role, 'stages.markAny')) out.push('Hala')
     out.push(...orderTabs)
     if (can(role, 'shipping.view')) out.push('Wysyłka')
     if (can(role, 'stats.view')) out.push('Statystyki')
