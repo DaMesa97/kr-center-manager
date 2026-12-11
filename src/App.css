@@ -10951,6 +10951,8 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
 .karta-zl-tabela .num { text-align: right; white-space: nowrap; }
 .karta-zl-link { border: 0; background: none; padding: 0; font: inherit; color: #1e3a8a; font-weight: 600; cursor: pointer; text-decoration: underline; }
 .karta-zl-link:hover { color: #111827; }
+.karta-zl-link:disabled { color: #9ca3af; cursor: default; text-decoration: none; }
+.karta-zl-sekcja-naglowek { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-right: min(620px, 100vw); }
 @media (max-width: 1100px) { body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-right: 0; } }
 .app-toolbar-szukaj { display: inline-flex; align-items: center; gap: 8px; height: 32px; min-width: 0; flex: 0 1 380px; margin: 0 12px; padding: 0 10px; border: 1px solid #d1d5db; border-radius: 8px; background: #f9fafb; color: #6b7280; font: inherit; font-size: 13px; cursor: text; text-align: left; }
@@ -11097,6 +11099,7 @@ body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-r
 .szybki-filtr--po_terminie .szybki-filtr-n { color: #b91c1c; }
 .szybki-filtr--zbliza .szybki-filtr-n { color: #b45309; }
 .szybki-filtr--pilne .szybki-filtr-n { color: #991b1b; }
+.szybki-filtr--braki .szybki-filtr-n { color: #b91c1c; }
 .szybki-filtr--on { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
 .szybki-filtr--on .szybki-filtr-n { color: #fff; }
 .szybkie-wyczysc { border: 0; background: none; color: #1e3a8a; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; padding: 0 4px; }
@@ -11134,3 +11137,8 @@ body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-r
 .przerwy-firmy__lista li { display: flex; align-items: center; gap: 8px; }
 .przerwy-firmy__form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
 .przerwy-firmy__form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #4b5563; }
+
+/* 3.8: Szkło — tytuł z kategorią i przełącznik STA | Disting */
+.glass-view-naglowek { display: flex; align-items: center; gap: 14px; margin: 0 0 10px; flex-wrap: wrap; }
+.glass-view-tytul { margin: 0; font-size: 18px; font-weight: 700; }
+.glass-view-przelacznik { display: inline-flex; gap: 4px; }

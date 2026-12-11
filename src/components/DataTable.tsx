@@ -86,6 +86,11 @@ type Props<T> = {
   rowStyle?: (row: T, index: number) => CSSProperties | undefined
   rowTitle?: (row: T, index: number) => string | undefined
   onRowClick?: (row: T, e: MouseEvent<HTMLTableRowElement>) => void
+  /**
+   * Dwuklik w wiersz (np. formularz zlecenia). Pomija komórki ze stopRowClick i kontrolki (przyciski, pola);
+   * zaznaczenie słowa, które przeglądarka robi przy dwukliku, jest czyszczone.
+   */
+  onRowDoubleClick?: (row: T, e: MouseEvent<HTMLTableRowElement>) => void
   /** Pozostałe atrybuty <tr> (np. draggable + onDragStart/onDragOver do zmiany kolejności). */
   rowProps?: (row: T, index: number) => HTMLAttributes<HTMLTableRowElement> | undefined
   /** Dodatkowe wiersze pod danym wierszem (rozwinięcia, szczegóły). */
@@ -125,6 +130,7 @@ export default function DataTable<T>({
   rowStyle,
   rowTitle,
   onRowClick,
+  onRowDoubleClick,
   rowProps,
   renderAfterRow,
   renderRow,
@@ -379,6 +385,16 @@ export default function DataTable<T>({
               }
             : undefined
         }
+        onDoubleClick={
+          onRowDoubleClick
+            ? (e) => {
+                const cel = e.target as HTMLElement | null
+                if (cel?.closest?.('button, input, select, textarea, a, label, [data-no-row-dblclick]')) return
+                window.getSelection()?.removeAllRanges()
+                onRowDoubleClick(row, e)
+              }
+            : undefined
+        }
       >
         {visible.map(({ col: c, subs }) => {
           const tdCls = typeof c.tdClassName === 'function' ? c.tdClassName(row) : c.tdClassName
@@ -390,6 +406,7 @@ export default function DataTable<T>({
               style={{ ...alignStyle(c.align), ...tdSt }}
               title={c.tdTitle?.(row)}
               onClick={c.stopRowClick ? (e) => e.stopPropagation() : undefined}
+              onDoubleClick={c.stopRowClick ? (e) => e.stopPropagation() : undefined}
             >
               {c.render(row, i)}
               {subs.map((sc) => (
@@ -398,6 +415,7 @@ export default function DataTable<T>({
                   className="dt-stack-sub"
                   title={sc.tdTitle?.(row)}
                   onClick={sc.stopRowClick ? (e) => e.stopPropagation() : undefined}
+                  onDoubleClick={sc.stopRowClick ? (e) => e.stopPropagation() : undefined}
                 >
                   {sc.render(row, i)}
                 </div>

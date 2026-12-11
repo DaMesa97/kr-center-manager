@@ -30,6 +30,8 @@ type StOrdersTableViewProps = OrderTableCtx & {
   canSeePrices?: boolean
   productionStageUpdating: string | null
   onOpenEditOrderModal: (order: Order) => void
+  /** Dwuklik w wiersz — formularz zlecenia (kierownik edytuje, reszta podgląd) */
+  onOpenOrderForm?: (order: Order) => void
   onMarkProductionStageWithProfileInitials: (orderId: number, stageKey: string) => void | boolean | Promise<void | boolean>
   onSetStageRevertTarget: (target: { orderId: number; stageKey: string }) => void
   onHandleStTitanStaSheetNavigate: (staRef: string, event: MouseEvent<HTMLButtonElement>) => void
@@ -46,6 +48,7 @@ function StOrdersTableView({
   canSeePrices = true,
   productionStageUpdating,
   onOpenEditOrderModal,
+  onOpenOrderForm,
   onMarkProductionStageWithProfileInitials,
   onSetStageRevertTarget,
   onHandleStTitanStaSheetNavigate,
@@ -232,6 +235,7 @@ function StOrdersTableView({
         })
       }}
       onRowClick={(order) => onOpenEditOrderModal(order)}
+      onRowDoubleClick={onOpenOrderForm ? (order) => onOpenOrderForm(order) : undefined}
     />
   )
 }

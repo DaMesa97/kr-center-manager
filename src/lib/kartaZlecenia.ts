@@ -177,3 +177,13 @@ export function specyfikacja(o: Order): Array<{ etykieta: string; wartosc: strin
 
 /** Czy etap ma wartość „zrobione” (inicjały, nie dotyczy) — re-eksport dla komponentu. */
 export const etapZrobiony = isStageDone
+
+/**
+ * 11.12 (U40/U103): „Zostało” w rezerwacji = zarezerwowane − wydane (nie mniej niż 0).
+ * Anulowana rezerwacja nic już nie trzyma → null (karta pokazuje „—”).
+ */
+export function zostaloZRezerwacji(r: { quantity_reserved: number | string | null; quantity_released: number | string | null; status: string }): number | null {
+  if (r.status === 'cancelled') return null
+  const zost = (Number(r.quantity_reserved) || 0) - (Number(r.quantity_released) || 0)
+  return Math.max(0, Math.round(zost * 1000) / 1000)
+}

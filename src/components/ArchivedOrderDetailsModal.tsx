@@ -8,7 +8,8 @@ type Props = {
   open: boolean
   order: ArchivedOrder | null
   onClose: () => void
-  onCreateComplaint: (archivedOrder: ArchivedOrder) => void
+  /** brak = bez przycisku „Utwórz reklamację” (np. okno otwarte z szukania u roli bez reklamacji) */
+  onCreateComplaint?: (archivedOrder: ArchivedOrder) => void
 }
 
 type FieldDef = { key: keyof ArchivedOrder; label: string }
@@ -125,7 +126,7 @@ export default function ArchivedOrderDetailsModal({ open, order, onClose, onCrea
           <button type="button" className="btn btn-sm btn-primary" onClick={onClose}>
             Zamknij
           </button>
-          {hasComplaints(order.category) && (
+          {onCreateComplaint && hasComplaints(order.category) && (
             <button type="button" className="btn btn-sm btn-warning" onClick={() => onCreateComplaint(order)}>
               Utwórz reklamację
             </button>

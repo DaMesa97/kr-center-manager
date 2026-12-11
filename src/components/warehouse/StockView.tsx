@@ -13,6 +13,9 @@ import type {
 import DamageReportModal from '../DamageReportModal'
 import Spinner from '../Spinner'
 import DataTable, { type DataTableColumn } from '../DataTable'
+
+// 11.12 (TOP 9): błąd wczytania stanów / poziomów = komunikat w tabeli, nie „Brak wierszy”
+const ZRODLA_STANOW = ['magazyn.stany', 'magazyn.poziomy'] as const
 import StockAtDateExport from './StockAtDateExport'
 import type { SortState } from '../../lib/tableSort'
 import { appConfirm } from '../../lib/appDialogs'
@@ -758,6 +761,7 @@ function StockView({
           sort={sort}
           onSortChange={setSort}
           emptyText="Brak wierszy spełniających kryteria."
+          zrodlo={ZRODLA_STANOW}
         />
       ) : (
         <DataTable
@@ -768,6 +772,7 @@ function StockView({
           sort={sort}
           onSortChange={setSort}
           emptyText="Brak wierszy spełniających kryteria."
+          zrodlo={ZRODLA_STANOW}
         />
       )}
 

@@ -39,6 +39,10 @@ type Props = {
   ) => Promise<StageCompleteResult>
   onOpenOrder: (orderId: number) => void
   pushToast: (msg: string, variant: ToastVariant) => void
+  /** 11.12 (U22/U89): licznik z App — zmiana = akcja na karcie zlecenia, wczytaj kolejki po cichu */
+  odswiez?: number
+  /** 11.12 (U22/U89): po akcji tutaj (odhacz za…, cofnij, wstrzymaj, problem) — karta tego zlecenia odświeża wiersz */
+  onPoZmianie?: (orderId: number) => void
 }
 
 type Zakladka = 'kolejki' | 'obsada'
@@ -58,7 +62,7 @@ const nazwaKafla = (header: string, title: string): string => {
  * kategorii naraz, odhacza za pracownika (wybór osoby), wstrzymuje jednym kliknięciem,
  * przyjmuje problemy z hali i przypisuje ludzi do etapów w jednej tabeli.
  */
-export default function HalaView({ currentUser, kategorie, canAssign, onStageComplete, onOpenOrder, pushToast }: Props) {
+export default function HalaView({ currentUser, kategorie, canAssign, onStageComplete, onOpenOrder, pushToast, odswiez = 0, onPoZmianie }: Props) {
   const dostepne = useMemo(() => HALA_KATEGORIE.filter((k) => kategorie.includes(k)), [kategorie])
   const [zakladka, setZakladka] = useState<Zakladka>('kolejki')
   const [kat, setKat] = useState<string>(() => {
@@ -116,6 +120,14 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
     return () => clearInterval(t)
   }, [wczytaj])
 
+  // akcja na karcie zlecenia (App podbija licznik) → po cichu wczytaj jeszcze raz
+  const odswiezPoprzednie = useRef(odswiez)
+  useEffect(() => {
+    if (odswiezPoprzednie.current === odswiez) return
+    odswiezPoprzednie.current = odswiez
+    void wczytaj(true)
+  }, [odswiez, wczytaj])
+
   const tasks = useMemo(
     () => (katAktywna ? buildTasks(orders, wszystkieEtapyJakoPrzypisania(katAktywna)) : []),
     [orders, katAktywna],
@@ -162,6 +174,7 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
       }
       if (res.status === 'ok') setOstatnie({ task, kto })
       await wczytaj(true)
+      if (task.order.id != null) onPoZmianie?.(task.order.id)
     } finally {
       setZapis(null)
     }
@@ -175,8 +188,10 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
       return
     }
     pushToast(stationUndoMessage(res, false), res.mirrorError ? 'error' : 'success')
+    const cofnieteId = ostatnie.task.order.id
     setOstatnie(null)
     await wczytaj(true)
+    if (cofnieteId != null) onPoZmianie?.(cofnieteId)
   }
 
   const ustawWstrzymanie = async (task: MyTask, wartosc: string) => {
@@ -197,6 +212,7 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
         'success',
       )
       await wczytaj(true)
+      onPoZmianie?.(id)
     } finally {
       setZapis(null)
     }
@@ -226,6 +242,7 @@ export default function HalaView({ currentUser, kategorie, canAssign, onStageCom
         'success',
       )
       await wczytaj(true)
+      onPoZmianie?.(id)
     } finally {
       setZapis(null)
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { kiedyEtap, krokiSprawy, specyfikacja, zdarzeniaEtapow, zdarzeniaZFunkcji } from '../lib/kartaZlecenia'
+import { kiedyEtap, krokiSprawy, specyfikacja, zdarzeniaEtapow, zdarzeniaZFunkcji, zostaloZRezerwacji } from '../lib/kartaZlecenia'
 import type { Order } from '../types'
 
 describe('karta zlecenia — kto i kiedy odhaczył etap', () => {
@@ -72,5 +72,15 @@ describe('karta zlecenia — historia z funkcji bazy', () => {
     expect(z.map((x) => x.klucz)).toEqual(['stage1', 'stage2_1'])
     expect(z[0]).toMatchObject({ kto: 'CD', bylo: '', jest: 'CD' })
     expect(kiedyEtap(z, 'stage2_1', 'AB 10.12')?.at).toBe('2026-12-10T12:00:00+00:00')
+  })
+})
+
+describe('karta zlecenia — „Zostało” w rezerwacji (U40/U103)', () => {
+  it('zarezerwowane − wydane, bez minusa, anulowana = brak', () => {
+    expect(zostaloZRezerwacji({ quantity_reserved: 5, quantity_released: 2, status: 'partially_released' })).toBe(3)
+    expect(zostaloZRezerwacji({ quantity_reserved: 4, quantity_released: 4, status: 'released' })).toBe(0)
+    expect(zostaloZRezerwacji({ quantity_reserved: 1, quantity_released: 3, status: 'released' })).toBe(0)
+    expect(zostaloZRezerwacji({ quantity_reserved: '2.5', quantity_released: '0.3', status: 'reserved' })).toBe(2.2)
+    expect(zostaloZRezerwacji({ quantity_reserved: 3, quantity_released: 0, status: 'cancelled' })).toBeNull()
   })
 })

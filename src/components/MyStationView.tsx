@@ -628,6 +628,7 @@ export default function MyStationView({
         columns={rowColumns}
         className="my-station-table"
         wrapperClassName="orders-table-wrapper"
+        zrodlo={['stanowisko.zadania', 'stanowisko.reklamacje']}
         loading={loading}
         loadingText={<Spinner center label="Ładowanie…" />}
         emptyText={

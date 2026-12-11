@@ -25,7 +25,16 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone',
     body: (
       <>
-        <h4>Wersja 1.1.47: termin bez świąt i przerwy firmy; karta zlecenia na miejscu</h4>
+        <h4>Wersja 1.1.48: szukanie bez zmiany ekranu, dwuklik, magazyn prowadzi do zlecenia</h4>
+        <ul>
+          <li>Szukanie (Ctrl+K): drzwi wewnętrzne i aluminium otwierają okno szczegółów na miejscu, a zlecenie z archiwum — szczegóły archiwalne, bez zmiany ekranu. Escape zamyka samo szukanie, karta pod nim zostaje.</li>
+          <li>„Pokaż na liście” zdejmuje filtry, które chowały zlecenie (szybkie filtry, data, „Tylko TITAN”). Nowy szybki filtr <b>Braki materiału</b> z licznikiem.</li>
+          <li><b>Dwuklik</b> w wiersz zlecenia otwiera formularz (kierownik edytuje, reszta podgląd). Pojedynczy klik dalej otwiera kartę.</li>
+          <li>Magazyn: numer zlecenia w historii komponentu, rezerwacjach i ruchach otwiera kartę zlecenia. Karta pokazuje „Zostało” do wydania i ma „Odśwież”. Historia komponentu pokazuje korekty KOR z minusem.</li>
+          <li>W czasie spisu z blokadą przycisk zapisu w PZ, MM i „Przyjmij dostawę” jest nieaktywny. Zamknięcie okna korekty pyta o porzucenie wpisanych ilości.</li>
+          <li>Gdy listy nie udało się wczytać (reklamacje, moje stanowisko, stany, rezerwacje, alerty), widać błąd i „Spróbuj ponownie” zamiast „Brak…”. Szkło ma w nagłówku „Szkło — STA/Disting” i przełącznik.</li>
+        </ul>
+        <h4>Wersja 1.1.47:termin bez świąt i przerwy firmy; karta zlecenia na miejscu</h4>
         <ul>
           <li><b>Termin</b> zlecenia liczy dni robocze bez świąt i bez przerwy świątecznej firmy — tak samo jak Plan. Liczniki „po terminie” i „zbliża się termin” nie zrobią się czerwone w czasie przerwy. Plan wskazuje ostatnią trasę przed terminem.</li>
           <li>Klik w <b>powiadomienie</b> albo wynik <b>szukania</b> otwiera kartę zlecenia na miejscu — bez zmiany ekranu (np. „Moje stanowisko” zostaje). Przycisk „Pokaż na liście” prowadzi do zakładki zlecenia.</li>
@@ -598,7 +607,7 @@ const SECTIONS: Section[] = [
         <h4>Komentarze i wyszukiwanie</h4>
         <ul>
           <li><b>💬 przy numerze</b> — komentarze do zlecenia; <code>@imię</code> oznacza osobę (dostanie powiadomienie). Licznik pokazuje nieprzeczytane.</li>
-          <li><b>Ctrl+K</b> — globalna wyszukiwarka zleceń (numer, firma, model) ze wszystkich kategorii.</li>
+          <li><b>Ctrl+K</b> (albo pole „Szukaj zlecenia” w górnym pasku) — wyszukiwarka zleceń (numer, firma, model) ze wszystkich kategorii i z archiwum. Wybrany wynik otwiera się na miejscu, bez zmiany ekranu: STA, Disting, ST, Bastion i Techniczne — karta zlecenia; drzwi wewnętrzne i aluminium — okno szczegółów; archiwum — szczegóły archiwalnego zlecenia. „Pokaż na liście” na karcie prowadzi do zakładki zlecenia i zdejmuje filtry, które by je schowały. Escape zamyka samo szukanie.</li>
           <li><b>Filtry nad tabelą</b> — dzień produkcji, szukanie tekstowe, filtr źródła (ręczne / konfigurator).</li>
         </ul>
         <h4>Kolory wierszy</h4>

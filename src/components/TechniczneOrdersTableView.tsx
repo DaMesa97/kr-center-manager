@@ -24,6 +24,8 @@ type TechniczneOrdersTableViewProps = OrderTableCtx & {
   tableWrapperRef: MutableRefObject<HTMLDivElement | null>
   canSeePrices?: boolean
   onOpenEditOrderModal: (order: Order) => void
+  /** Dwuklik w wiersz — formularz zlecenia (kierownik edytuje, reszta podgląd) */
+  onOpenOrderForm?: (order: Order) => void
 }
 
 // memo: tabela re-renderuje się tylko gdy zmienią się jej propsy (nie każdy toast/stan App)
@@ -32,6 +34,7 @@ function TechniczneOrdersTableView({
   tableWrapperRef,
   canSeePrices = true,
   onOpenEditOrderModal,
+  onOpenOrderForm,
   ...ctx
 }: TechniczneOrdersTableViewProps) {
   const { isManager } = ctx
@@ -84,6 +87,7 @@ function TechniczneOrdersTableView({
       emptyText="Brak zamówień spełniających kryteria wyszukiwania."
       rowClassName={(order) => orderRowClassName(order, isManager)}
       onRowClick={(order) => onOpenEditOrderModal(order)}
+      onRowDoubleClick={onOpenOrderForm ? (order) => onOpenOrderForm(order) : undefined}
     />
   )
 }

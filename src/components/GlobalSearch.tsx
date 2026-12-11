@@ -15,7 +15,7 @@ type SearchResult = {
   client_order_number: string | null
   release_date: string | null
   extra_fields: unknown
-  /** Wynik z orders_archive — nawigacja prowadzi do zakładki Archiwum */
+  /** Wynik z orders_archive — otwiera okno szczegółów archiwalnego zlecenia (bez zmiany zakładki) */
   archived?: boolean
 }
 
@@ -126,6 +126,9 @@ export default function GlobalSearch({ open, onClose, onNavigate }: Props) {
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
+      // 11.12 (U7/U73): Escape zamyka tylko szukanie — karta / okno pod spodem (nasłuch na window) zostaje
+      e.stopPropagation()
+      e.nativeEvent.stopImmediatePropagation()
       onClose()
       return
     }

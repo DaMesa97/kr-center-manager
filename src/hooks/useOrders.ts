@@ -724,7 +724,9 @@ export function useOrders({
       if (activeTab === 'DrzwiWewnetrzne') {
         await fetchInternalDoorItemsForVisibleOrders(loaded, { onlyOpen: true })
       } else {
-        setInternalDoorItems([])
+        // 11.12 (U4): szczegóły DW otwarte z szukania na innej zakładce — ich pozycje zostają
+        const keepFor = intDoorDetailsIdRef.current
+        setInternalDoorItems((prev) => (keepFor == null ? [] : prev.filter((it) => it.order_id === keepFor)))
       }
 
       if (activeTab === 'STA') {
@@ -3565,6 +3567,7 @@ export function useOrders({
     openEditInternalDoorOrder,
     openInternalDoorDetails,
     closeInternalDoorDetails,
+    ensureInternalDoorItems,
     handleRushToggle,
     handleProblemToggle,
     handleBastionSalesChangesUpdate,

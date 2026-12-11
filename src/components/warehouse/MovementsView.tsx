@@ -20,6 +20,7 @@ type MovementDocGroup = {
   reference_doc: string
   newest_at: string
   order_number: string
+  order_id: number | null
   warehouse_codes: string
   rows: WarehouseMovementRow[]
 }
@@ -42,6 +43,8 @@ type MovementsViewProps = {
   pushToast?: (msg: string, variant: ToastVariant) => void
   /** po cofnięciu zniszczenia — odśwież ruchy i stany */
   onChanged?: () => void
+  /** 11.12 (U36/U102): klik w numer zlecenia — karta zlecenia na miejscu */
+  onOpenOrder?: (orderId: number) => void
 }
 
 function formatMovementDate(iso: string): string {
@@ -108,7 +111,25 @@ const componentLabelFlat = (row: WarehouseMovementRow): string =>
     ? `${row.component_code ?? '—'} — ${row.component_name ?? ''} (${row.component_unit ?? ''})`
     : '—'
 
-function MovementsView({ movements, loading, truncated, onLoadMore, warehouses, components, isManager, pushToast, onChanged }: MovementsViewProps) {
+function MovementsView({ movements, loading, truncated, onLoadMore, warehouses, components, isManager, pushToast, onChanged, onOpenOrder }: MovementsViewProps) {
+  // numer zlecenia jako link (gdy znamy id zlecenia); klik nie rozwija wiersza dokumentu
+  const linkZlecenia = (orderNumber: string | null | undefined, orderId: number | null | undefined): ReactNode => {
+    if (!orderNumber) return ''
+    if (!onOpenOrder || orderId == null) return orderNumber
+    return (
+      <button
+        type="button"
+        className="btn-link"
+        title="Otwórz kartę zlecenia"
+        onClick={(e) => {
+          e.stopPropagation()
+          onOpenOrder(orderId)
+        }}
+      >
+        {orderNumber}
+      </button>
+    )
+  }
   const [typeFilter, setTypeFilter] = useState<string>('')
   const [undoingId, setUndoingId] = useState<number | null>(null)
 
@@ -210,6 +231,7 @@ function MovementsView({ movements, loading, truncated, onLoadMore, warehouses, 
           reference_doc: ref,
           newest_at: row.created_at,
           order_number: row.order_number ?? '',
+          order_id: row.order_id ?? null,
           warehouse_codes: '',
           rows: [],
         }
@@ -218,7 +240,10 @@ function MovementsView({ movements, loading, truncated, onLoadMore, warehouses, 
       }
       g.rows.push(row)
       if (row.created_at > g.newest_at) g.newest_at = row.created_at
-      if (!g.order_number && row.order_number) g.order_number = row.order_number
+      if (!g.order_number && row.order_number) {
+        g.order_number = row.order_number
+        g.order_id = row.order_id ?? null
+      }
     }
     for (const g of byKey.values()) {
       const codes = new Set<string>()
@@ -260,7 +285,7 @@ function MovementsView({ movements, loading, truncated, onLoadMore, warehouses, 
     { key: 'qty', label: 'ILOŚĆ', render: single((r) => formatQuantityDisplay(r.row)) },
     { key: 'from', label: 'MAGAZYN Z', render: single((r) => r.row.warehouse_from_code ?? '') },
     { key: 'to', label: 'MAGAZYN DO', render: single((r) => r.row.warehouse_to_code ?? '') },
-    { key: 'order', label: 'ZAMÓWIENIE', render: single((r) => r.row.order_number ?? '') },
+    { key: 'order', label: 'ZAMÓWIENIE', render: single((r) => linkZlecenia(r.row.order_number, r.row.order_id)) },
     { key: 'doc', label: 'DOKUMENT', render: single((r) => r.row.reference_doc ?? '') },
     { key: 'notes', label: 'UWAGI', render: single((r) => r.row.notes ?? '') },
     ...(isManager
@@ -412,7 +437,7 @@ function MovementsView({ movements, loading, truncated, onLoadMore, warehouses, 
                 </td>
                 <td>—</td>
                 <td colSpan={2}>{g.warehouse_codes}</td>
-                <td>{g.order_number}</td>
+                <td>{linkZlecenia(g.order_number, g.order_id)}</td>
                 <td>{g.reference_doc}</td>
                 <td></td>
               </tr>

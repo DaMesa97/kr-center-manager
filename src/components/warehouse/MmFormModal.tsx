@@ -243,7 +243,13 @@ function MmFormModal({
         </div>
 
         <div className="order-form-actions">
-          <button type="button" className="btn btn-primary" onClick={() => void onSave()} disabled={saving}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => void onSave()}
+            disabled={saving || !!lockMessage}
+            title={lockMessage ? 'Trwa spis na magazynie — zapis wstrzymany (zobacz czerwony pasek u góry)' : undefined}
+          >
             {saving ? 'Zapisywanie…' : 'Zapisz'}
           </button>
           <button type="button" className="btn btn-sm btn-primary" onClick={() => void requestClose()} disabled={saving}>

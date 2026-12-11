@@ -23,12 +23,14 @@ import {
   specyfikacja,
   zdarzeniaEtapow,
   zdarzeniaZFunkcji,
+  zostaloZRezerwacji,
   type WierszHistoriiEtapow,
   type WpisAudytuEtapow,
   type ZdarzenieEtapu,
 } from '../lib/kartaZlecenia'
 
-type Zakladka = 'przeglad' | 'spec' | 'magazyn' | 'historia'
+export type ZakladkaKarty = 'przeglad' | 'spec' | 'magazyn' | 'historia'
+type Zakladka = ZakladkaKarty
 
 type Rezerwacja = {
   id: number
@@ -58,6 +60,8 @@ type Props = {
   /** 11.12 (etap 4): kierownik przyjmuje / zamyka problem z hali (undefined = brak uprawnień) */
   onProblemAck?: (order: Order) => Promise<void>
   onProblemClear?: (order: Order) => Promise<void>
+  /** 11.12 (U36/U102): zakładka, od której karta startuje (np. 'magazyn' z ruchów / rezerwacji) */
+  zakladkaStartowa?: ZakladkaKarty
 }
 
 const STATUS_REZERWACJI: Record<string, string> = {
@@ -82,9 +86,10 @@ export default function KartaZlecenia({
   onPrint,
   onProblemAck,
   onProblemClear,
+  zakladkaStartowa,
 }: Props) {
   const [problemZapis, setProblemZapis] = useState(false)
-  const [zakladka, setZakladka] = useState<Zakladka>('przeglad')
+  const [zakladka, setZakladka] = useState<Zakladka>(zakladkaStartowa ?? 'przeglad')
   const [wpisy, setWpisy] = useState<WpisAudytuEtapow[] | null>(null)
   // wynik funkcji historia_etapow_zlecenia (po migracji); null = stara droga przez audit_log
   const [zdarzeniaRpc, setZdarzeniaRpc] = useState<ZdarzenieEtapu[] | null>(null)
@@ -193,14 +198,14 @@ export default function KartaZlecenia({
     }
   }, [id, zakladka, odswiez])
 
-  // nowa karta → od Przeglądu
+  // nowa karta → od Przeglądu (albo od zakładki startowej, np. Magazyn z ruchów magazynowych)
   useEffect(() => {
-    setZakladka('przeglad')
+    setZakladka(zakladkaStartowa ?? 'przeglad')
     setWpisy(null)
     setZdarzeniaRpc(null)
     setTylkoKierownik(false)
     setRezerwacje(null)
-  }, [id])
+  }, [id, zakladkaStartowa])
 
   const kategoria = String(order.category ?? '')
   const anulowane = isOrderCancelled(order)
@@ -528,7 +533,21 @@ export default function KartaZlecenia({
               </section>
             )}
             <section className="karta-zl-sekcja">
-              <h3>Rezerwacje i wydania</h3>
+              <div className="karta-zl-sekcja-naglowek">
+                <h3>Rezerwacje i wydania</h3>
+                {/* 11.12 (U40/U103): po wydaniu na hali stan rezerwacji zmienia się bez zamykania karty */}
+                <button
+                  type="button"
+                  className="karta-zl-link"
+                  onClick={() => {
+                    setRezerwacje(null)
+                    setOdswiez((n) => n + 1)
+                  }}
+                  disabled={rezerwacje === null}
+                >
+                  Odśwież
+                </button>
+              </div>
               {rezerwacje === null ? (
                 <p className="muted">Wczytywanie…</p>
               ) : bladRezerwacji ? (
@@ -548,6 +567,7 @@ export default function KartaZlecenia({
                       <th>Mag.</th>
                       <th className="num">Zarezerw.</th>
                       <th className="num">Wydano</th>
+                      <th className="num" title="Zarezerwowane minus wydane — tyle jeszcze czeka na wydanie">Zostało</th>
                       <th>Stan</th>
                     </tr>
                   </thead>
@@ -563,6 +583,10 @@ export default function KartaZlecenia({
                           {r.quantity_reserved} {r.warehouse_components?.unit ?? ''}
                         </td>
                         <td className="num">{r.quantity_released}</td>
+                        <td className="num">{(() => {
+                          const z = zostaloZRezerwacji(r)
+                          return z == null ? '—' : z > 0 ? <b>{z}</b> : z
+                        })()}</td>
                         <td>{STATUS_REZERWACJI[r.status] ?? r.status}</td>
                       </tr>
                     ))}

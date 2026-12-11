@@ -615,6 +615,7 @@ export default function ComplaintsView({
     wrapperClassName: 'orders-table-wrapper',
     tableWrapperRef,
     emptyText: 'Brak reklamacji',
+    zrodlo: 'reklamacje',
   }
 
   return (

@@ -49,6 +49,22 @@ describe('Szybkie filtry listy zleceń (audyt UX etap 5)', () => {
   })
 })
 
+describe('Szybki filtr „Braki materiału” (U38/U105)', () => {
+  it('liczy i filtruje tylko stock_status = insufficient', () => {
+    const lista = [
+      zl(1, { stock_status: 'insufficient' }),
+      zl(2, { stock_status: 'ok' }),
+      zl(3, { stock_status: 'no_recipe' }),
+      zl(4, { stock_status: null }),
+      zl(5, { stock_status: 'insufficient', sequence: 'X' }),
+    ]
+    expect(licznikiSzybkich(lista, []).braki).toBe(2)
+    expect(filtrujSzybkie(lista, ['braki'], []).map((o) => o.id)).toEqual([1, 5])
+    expect(filtrujSzybkie(lista, ['braki', 'pilne'], []).map((o) => o.id)).toEqual([1, 5])
+    expect(normalizujFiltry({ szybkie: ['braki'] }).szybkie).toEqual(['braki'])
+  })
+})
+
 describe('Zapisane widoki', () => {
   beforeEach(() => {
     const mem = new Map<string, string>()

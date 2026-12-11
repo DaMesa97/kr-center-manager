@@ -43,6 +43,8 @@ type StaDistingOrdersTableViewProps = OrderTableCtx & {
   orders: Order[]
   linkedOrders: Order[]
   onOpenEditOrderModal: (order: Order) => void
+  /** Dwuklik w wiersz — formularz zlecenia (kierownik edytuje, reszta podgląd) */
+  onOpenOrderForm?: (order: Order) => void
   onMarkProductionStageWithProfileInitials: (orderId: number, stageKey: string) => void | boolean | Promise<void | boolean>
   onSetStageRevertTarget: (target: { orderId: number; stageKey: string }) => void
   onToggleOscReceived?: (order: Order) => void | Promise<void>
@@ -134,6 +136,7 @@ function StaDistingOrdersTableView({
   orders,
   linkedOrders,
   onOpenEditOrderModal,
+  onOpenOrderForm,
   onMarkProductionStageWithProfileInitials,
   onSetStageRevertTarget,
   onToggleOscReceived,
@@ -440,6 +443,7 @@ function StaDistingOrdersTableView({
         })
       }}
       onRowClick={(order) => onOpenEditOrderModal(order)}
+      onRowDoubleClick={onOpenOrderForm ? (order) => onOpenOrderForm(order) : undefined}
     />
   )
 }

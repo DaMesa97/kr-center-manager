@@ -19,6 +19,7 @@ import {
   type MyTask,
 } from '../lib/stationLogic'
 import { isExtraCancelled } from '../lib/orderCancelled'
+import { oznaczPobranie } from '../lib/bledyPobrania'
 
 type UseMyStationParams = {
   pushToast: (msg: string, variant: ToastVariant) => void
@@ -82,9 +83,13 @@ export function useMyStation({ pushToast, currentUser }: UseMyStationParams) {
   const userIdRef = useRef(currentUser?.id)
   userIdRef.current = currentUser?.id
 
+  // „Spróbuj ponownie” w tabeli stanowiska (rejestr błędów pobierania) — pełne wczytanie zadań
+  const ponowStanowisko = useRef<() => void>(() => {})
   const fetchStationComplaints = useCallback(async () => {
     // Reklamacje jako zadania stanowisk — otwarte (nieanulowane, niezrealizowane)
     const { data, error } = await supabase.from('complaints').select('*').is('release_date', null)
+    // 11.12 (TOP 9): błąd wczytania = komunikat w tabeli, nie „Brak zadań”
+    oznaczPobranie('stanowisko.reklamacje', error, () => ponowStanowisko.current())
     if (error) {
       console.error('station complaints fetch:', error)
       return
@@ -129,6 +134,7 @@ export function useMyStation({ pushToast, currentUser }: UseMyStationParams) {
     scopeRef.current = new Set(categories ?? ALL_STATION_CATEGORIES)
 
     const { data: stationOrders, error: fetchError } = await fetchStationOrders(categories)
+    oznaczPobranie('stanowisko.zadania', fetchError, () => ponowStanowisko.current())
     if (fetchError) {
       setMyStationLoading(false)
       pushToast(`Błąd: ${fetchError.message}`, 'error')
@@ -151,6 +157,7 @@ export function useMyStation({ pushToast, currentUser }: UseMyStationParams) {
     // currentUser?.id w deps: po wczytaniu profilu zakładka pobiera się od nowa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pushToast, fetchStationComplaints, currentUser?.id])
+  ponowStanowisko.current = () => void fetchMyStationOrders()
 
   /**
    * Zdarzenie realtime z tabeli orders — scalane lokalnie zamiast pełnego

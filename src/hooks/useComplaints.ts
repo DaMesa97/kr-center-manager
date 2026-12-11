@@ -1,10 +1,11 @@
 ﻿import { appAlert } from '../lib/appDialogs'
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { INITIAL_COMPLAINT_FORM_DATA, TABS } from '../constants'
 import { generateComplaintNumber } from '../utils'
 import { mirrorStageKey } from '../lib/stageMirror'
 import { isManagerRole } from '../lib/permissions'
+import { oznaczPobranie } from '../lib/bledyPobrania'
 import type {
   ArchivedOrder,
   Complaint,
@@ -49,6 +50,7 @@ export function useComplaints({
 
   const isManager = isManagerRole(currentUser?.role)
 
+  const ponowReklamacje = useRef<() => void>(() => {})
   const fetchComplaints = useCallback(async () => {
     touchSession()
     const categoryTab = activeTab as string
@@ -62,6 +64,8 @@ export function useComplaints({
       .select('*')
       .eq('category', categoryTab)
       .order('created_at', { ascending: false })
+    // 11.12 (TOP 9): błąd wczytania = komunikat w tabeli reklamacji, nie „Brak reklamacji”
+    oznaczPobranie('reklamacje', error, () => ponowReklamacje.current())
     if (error) {
       console.error(error)
     } else {
@@ -86,6 +90,7 @@ export function useComplaints({
       }
     }
   }, [activeTab, touchSession])
+  ponowReklamacje.current = () => void fetchComplaints()
 
   const searchOrdersForComplaint = useCallback((o: Order) => {
     setComplaintFormData((prev) => ({

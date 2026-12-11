@@ -35,16 +35,35 @@ function fmtDateTime(v: string): string {
 
 function movementDirection(m: WarehouseMovementRow): string {
   if (m.movement_type === 'PZ' || m.movement_type === 'ZWR') return `→ ${m.warehouse_to_code ?? '—'}`
-  if (m.movement_type === 'WZ') return `${m.warehouse_from_code ?? '—'} →`
+  if (m.movement_type === 'WZ' || m.movement_type === 'ZN') return `${m.warehouse_from_code ?? '—'} →`
+  // INW / KOR: ruch tylko z jednej strony (nadwyżka → do, niedobór / korekta PZ → z)
+  if ((m.movement_type === 'INW' || m.movement_type === 'KOR') && (m.warehouse_from_id == null || m.warehouse_to_id == null)) {
+    return m.warehouse_to_id != null ? `→ ${m.warehouse_to_code ?? '—'}` : `${m.warehouse_from_code ?? '—'} →`
+  }
   return `${m.warehouse_from_code ?? '—'} → ${m.warehouse_to_code ?? '—'}`
 }
 
-function movementQty(m: WarehouseMovementRow): string {
+/** Znak ilości jak w Ruchach (MovementsView): 3.24 — KOR bez magazynu docelowego (korekta PZ) to zdjęcie ze stanu. */
+function movementQty(m: Pick<WarehouseMovementRow, 'movement_type' | 'quantity' | 'warehouse_to_id'>): string {
   const abs = Math.abs(Number(m.quantity) || 0)
-  if (m.movement_type === 'PZ' || m.movement_type === 'ZWR') return `+${abs}`
-  if (m.movement_type === 'WZ') return `-${abs}`
-  return String(abs)
+  switch (m.movement_type) {
+    case 'PZ':
+    case 'ZWR':
+      return `+${abs}`
+    case 'WZ':
+    case 'ZN':
+      return `-${abs}`
+    case 'INW':
+      return m.warehouse_to_id != null ? `+${abs}` : `-${abs}`
+    case 'KOR':
+      // korekta PZ zdejmuje ze stanu; korekta MM przesuwa z powrotem (z → do)
+      return m.warehouse_to_id != null ? String(abs) : `-${abs}`
+    default:
+      return String(abs)
+  }
 }
+
+type FiltrTypu = 'all' | 'PZ' | 'WZ' | 'MM' | 'ZWR' | 'KOR' | 'INW' | 'ZN'
 
 function truncateWithTitle(v: string | null | undefined, max = 60): { label: string; title?: string } {
   const raw = String(v ?? '').trim()
@@ -54,7 +73,7 @@ function truncateWithTitle(v: string | null | undefined, max = 60): { label: str
 }
 
 function ComponentHistoryModal({ open, component, stockRows, movements, onClose, onOpenOrder }: Props) {
-  const [typeFilter, setTypeFilter] = useState<'all' | 'PZ' | 'WZ' | 'MM' | 'ZWR'>('all')
+  const [typeFilter, setTypeFilter] = useState<FiltrTypu>('all')
   const [visibleCount, setVisibleCount] = useState(50)
   const [actorMap, setActorMap] = useState<Record<string, string>>({})
 
@@ -111,6 +130,9 @@ function ComponentHistoryModal({ open, component, stockRows, movements, onClose,
       WZ: movements.filter((m) => m.movement_type === 'WZ').length,
       MM: movements.filter((m) => m.movement_type === 'MM').length,
       ZWR: movements.filter((m) => m.movement_type === 'ZWR').length,
+      KOR: movements.filter((m) => m.movement_type === 'KOR').length,
+      INW: movements.filter((m) => m.movement_type === 'INW').length,
+      ZN: movements.filter((m) => m.movement_type === 'ZN').length,
     }),
     [movements],
   )
@@ -146,8 +168,8 @@ function ComponentHistoryModal({ open, component, stockRows, movements, onClose,
       key: 'order',
       label: 'Zamówienie',
       render: (m) =>
-        m.order_number && onOpenOrder ? (
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => onOpenOrder(m)}>
+        m.order_number && onOpenOrder && m.order_id != null ? (
+          <button type="button" className="btn-link" title="Otwórz kartę zlecenia" onClick={() => onOpenOrder(m)}>
             {m.order_number}
           </button>
         ) : (
@@ -226,6 +248,10 @@ function ComponentHistoryModal({ open, component, stockRows, movements, onClose,
               { key: 'WZ', label: 'WZ', count: counts.WZ },
               { key: 'MM', label: 'MM', count: counts.MM },
               { key: 'ZWR', label: 'ZWR', count: counts.ZWR },
+              { key: 'KOR', label: 'KOR (korekty)', count: counts.KOR },
+              // INW / ZN tylko, gdy są (rzadkie)
+              ...(counts.INW > 0 ? [{ key: 'INW', label: 'INW', count: counts.INW }] : []),
+              ...(counts.ZN > 0 ? [{ key: 'ZN', label: 'ZN', count: counts.ZN }] : []),
             ].map((f) => (
               <button
                 key={f.key}

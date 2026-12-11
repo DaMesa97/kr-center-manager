@@ -282,7 +282,13 @@ export default function PurchaseOrderReceiveModal({
         )}
 
         <div className="order-form-actions">
-          <button type="button" className="btn btn-primary" onClick={() => void handleSave()} disabled={saving}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => void handleSave()}
+            disabled={saving || !!lockMessage}
+            title={lockMessage ? 'Trwa spis na tym magazynie — przyjęcie wstrzymane (zobacz czerwony pasek u góry)' : undefined}
+          >
             {saving ? 'Zapisywanie...' : 'Zatwierdź przyjęcie'}
           </button>
           <button type="button" className="btn btn-secondary" onClick={() => void requestClose()}>

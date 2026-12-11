@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { supabase } from '../../supabaseClient'
 import Spinner from '../Spinner'
 import DataTable, { type DataTableColumn } from '../DataTable'
-import { appConfirm } from '../../lib/appDialogs'
+import { appAlert, appConfirm } from '../../lib/appDialogs'
 import { pozycjeDoKorekty, sprawdzKorekte, type RuchKorekty } from '../../lib/korektaDokumentu'
 import type { ToastVariant } from '../../types'
 
@@ -256,6 +256,11 @@ export default function DocumentDetailsModal({
     }
     setZapis(false)
     if (error) {
+      // 3.23: blokada spisu (P0423) — komunikat zostaje, aż ktoś go zamknie (dymek znikał, zanim się go przeczytało)
+      if (error.code === 'P0423') {
+        await appAlert(`Korekta nie zapisana — na magazynie trwa spis z blokadą ruchów.\n\n${error.message}\n\nWpisane ilości zostają w oknie: zapisz korektę po zamknięciu spisu albo zdjęciu blokady (Magazyn → Inwentaryzacja).`)
+        return
+      }
       pushToast?.(error.code === 'PGRST202' ? 'Korekta niedostępna — brak funkcji w bazie (migracja korekta_pz_mm)' : `Korekta nie zapisana: ${error.message}`, 'error')
       return
     }
@@ -301,6 +306,26 @@ export default function DocumentDetailsModal({
     }
   }, [rows, movementType])
 
+  // 3.14: „X” / tło w trybie korekty pyta, zanim porzuci wpisane ilości i powód
+  const zamknij = async () => {
+    if (zapis) return
+    if (wpisane) {
+      const cosWpisane = Object.keys(wpisane).length > 0 || powod.trim() !== ''
+      if (cosWpisane) {
+        const ok = await appConfirm('Porzucić korektę? Wpisane ilości i powód nie zostaną zapisane.', {
+          title: `Korekta ${movementType ?? ''} ${referenceDoc ?? ''}`.trim(),
+          confirmLabel: 'Tak, porzuć',
+          cancelLabel: 'Nie, wróć do korekty',
+          tone: 'danger',
+        })
+        if (!ok) return
+      }
+      setWpisane(null)
+      setPowod('')
+    }
+    onClose()
+  }
+
   if (!open) return null
 
   const title = movementType === 'PZ' ? 'Podgląd PZ' : movementType === 'MM' ? 'Podgląd MM' : 'Podgląd dokumentu'
@@ -318,7 +343,7 @@ export default function DocumentDetailsModal({
       >
         <div className="order-modal-header">
           <h2>{wpisane ? `Korekta ${movementType} ${referenceDoc ?? ''}` : title}</h2>
-          <button type="button" className="btn btn-icon btn-ghost" onClick={onClose} disabled={zapis} aria-label="Zamknij">
+          <button type="button" className="btn btn-icon btn-ghost" onClick={() => void zamknij()} disabled={zapis} aria-label="Zamknij">
             X
           </button>
         </div>

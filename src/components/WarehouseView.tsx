@@ -123,6 +123,8 @@ type WarehouseViewProps = {
   /** 09.12: „Przyjmij” w wierszu ZD */
   onReceivePurchaseOrder?: (po: PurchaseOrder) => void
   pushToast: (msg: string, type: ToastVariant) => void
+  /** 11.12 (U36/U102): numer zlecenia w Rezerwacjach / Ruchach → karta zlecenia na miejscu */
+  onOpenOrder?: (orderId: number) => void
 }
 
 function WarehouseView({
@@ -200,6 +202,7 @@ function WarehouseView({
   onShowPurchaseOrderDetails,
   onReceivePurchaseOrder,
   pushToast,
+  onOpenOrder,
 }: WarehouseViewProps) {
   // PZ / MM wg permissions.ts (warehouse.movements) — magazynier też, nie tylko kierownik
   const canMovements = isManager || can(currentUser?.role, 'warehouse.movements')
@@ -296,6 +299,7 @@ function WarehouseView({
           onRelease={onReleaseReservation}
           onReleaseOrder={onReleaseOrderReservations}
           onRefresh={onRefreshReservations}
+          onOpenOrder={onOpenOrder}
         />
       ) : activeSubTab === 'Receptury' ? (
         <RecipesView
@@ -320,6 +324,7 @@ function WarehouseView({
           components={components}
           isManager={isManager}
           pushToast={pushToast}
+          onOpenOrder={onOpenOrder}
           onChanged={() => {
             onRefreshMovements()
             onRefreshStock()

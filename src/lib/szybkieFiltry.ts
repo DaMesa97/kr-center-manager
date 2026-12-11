@@ -13,6 +13,8 @@ export const SZYBKIE_FILTRY = [
   { id: 'wstrzymane', label: 'Wstrzymane' },
   { id: 'po_terminie', label: 'Po terminie' },
   { id: 'zbliza', label: 'Zbliża się termin' },
+  // 11.12 (U38/U105): zlecenia, którym przy rezerwacji zabrakło materiału na magazynie
+  { id: 'braki', label: 'Braki materiału' },
 ] as const
 
 export type SzybkiFiltr = (typeof SZYBKIE_FILTRY)[number]['id']
@@ -22,6 +24,11 @@ export const czySzybkiFiltr = (v: unknown): v is SzybkiFiltr => SZYBKIE_FILTRY.s
 export function maWstrzymanyEtap(order: Pick<Order, 'production_stages' | 'category'>): boolean {
   const parsed = parseProductionStages(order.production_stages, order.category ?? '')
   return Object.values(parsed).some((v) => isStageHold(v))
+}
+
+/** Rezerwacja materiału nie domknęła się (stock_status = 'insufficient'). */
+export function maBrakiMaterialu(order: Pick<Order, 'stock_status'>): boolean {
+  return order.stock_status === 'insufficient'
 }
 
 /** Czy zlecenie pasuje do JEDNEGO szybkiego filtra. */
@@ -37,6 +44,8 @@ export function pasujeDoFiltra(order: Order, filtr: SzybkiFiltr, reguly: LeadTim
       return getOrderAgeStatus(order, reguly) === 'overdue'
     case 'zbliza':
       return getOrderAgeStatus(order, reguly) === 'warning'
+    case 'braki':
+      return maBrakiMaterialu(order)
   }
 }
 
@@ -47,11 +56,12 @@ export function filtrujSzybkie(orders: Order[], wybrane: SzybkiFiltr[], reguly: 
 }
 
 export function licznikiSzybkich(orders: Order[], reguly: LeadTimeRule[]): Record<SzybkiFiltr, number> {
-  const out = { pilne: 0, problem: 0, wstrzymane: 0, po_terminie: 0, zbliza: 0 } as Record<SzybkiFiltr, number>
+  const out = { pilne: 0, problem: 0, wstrzymane: 0, po_terminie: 0, zbliza: 0, braki: 0 } as Record<SzybkiFiltr, number>
   for (const o of orders) {
     if (isRushOrderSequence(o.sequence)) out.pilne++
     if (hasOrderProblem(o)) out.problem++
     if (maWstrzymanyEtap(o)) out.wstrzymane++
+    if (maBrakiMaterialu(o)) out.braki++
     const st = reguly.length ? getOrderAgeStatus(o, reguly) : null
     if (st === 'overdue') out.po_terminie++
     else if (st === 'warning') out.zbliza++

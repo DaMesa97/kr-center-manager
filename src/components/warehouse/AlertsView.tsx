@@ -1,5 +1,5 @@
 import { appAlert } from '../../lib/appDialogs'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../../supabaseClient'
 import { fetchAllPages } from '../../lib/fetchPaged'
 import type { AlertThresholds, StockAlert } from '../../types'
@@ -7,6 +7,7 @@ import Spinner from '../Spinner'
 import DataTable, { type DataTableColumn } from '../DataTable'
 import { isDoorCategory } from '../../lib/internalWarehouse'
 import { ORIENTACYJNIE_TITLE } from '../../lib/forecastQuality'
+import { oznaczPobranie, useBladPobrania } from '../../lib/bledyPobrania'
 
 type Props = {
   isManager: boolean
@@ -89,6 +90,8 @@ function AlertsView({ isManager }: Props) {
   const [tWarning, setTWarning] = useState(30)
   const [tObservation, setTObservation] = useState(60)
 
+  const ponowAlerty = useRef<() => void>(() => {})
+  const bladAlertow = useBladPobrania('magazyn.alerty')
   const fetchAlerts = useCallback(async () => {
     setLoading(true)
     // alert = półka (komponent × magazyn), ~850+ wierszy — PostgREST ucina do 1000, więc
@@ -97,6 +100,8 @@ function AlertsView({ isManager }: Props) {
       supabase.rpc('get_stock_alerts').order('r_component_id').order('r_warehouse_id').range(from, to),
     )
     setLoading(false)
+    // 11.12 (TOP 9): błąd wczytania ≠ „Brak alertów 🎉”
+    oznaczPobranie('magazyn.alerty', error, () => ponowAlerty.current())
     if (error) {
       console.error(error)
       return
@@ -115,6 +120,7 @@ function AlertsView({ isManager }: Props) {
     })
     setAlerts(mapped)
   }, [])
+  ponowAlerty.current = () => void fetchAlerts()
 
   const fetchThresholds = useCallback(async () => {
     const { data, error } = await supabase.from('alert_thresholds').select('*').eq('id', 1).single()
@@ -371,10 +377,11 @@ function AlertsView({ isManager }: Props) {
 
       {loading ? (
         <Spinner center label="Ładowanie…" />
-      ) : filtered.length === 0 ? (
+      ) : filtered.length === 0 && !bladAlertow ? (
         <p className="no-results">Brak alertów w wybranej kategorii 🎉</p>
       ) : (
         <DataTable
+          zrodlo="magazyn.alerty"
           rows={filtered}
           rowKey={(a) => `${a.component_id}-${a.warehouse_id}`}
           columns={alertColumns}

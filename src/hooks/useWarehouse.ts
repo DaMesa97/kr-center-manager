@@ -311,6 +311,7 @@ export function useWarehouse({
           .range(from, to),
       ),
     ])
+    oznaczPobranie('magazyn.poziomy', lv.error, () => ponowMagazyn.current.stany?.())
     if (lv.error) pushToast(`Błąd poziomów stanów: ${lv.error.message}`, 'error')
     else setStockLevels((lv.data ?? []).map(normalizeStockLevelRow))
     if (rp.error) {
@@ -1104,6 +1105,8 @@ export function useWarehouse({
       from += PAGE
     }
     setStockReservationsLoading(false)
+    // 11.12 (TOP 9): błąd wczytania widać w tabeli Rezerwacji (zamiast „Brak rezerwacji…”)
+    oznaczPobranie('magazyn.rezerwacje', fetchError, () => ponowMagazyn.current.rezerwacje?.())
     if (fetchError) {
       pushToast(`Błąd pobierania rezerwacji: ${fetchError.message}`, 'error')
       return
@@ -2122,6 +2125,7 @@ export function useWarehouse({
     pz: () => void fetchPzGroups(),
     mm: () => void fetchMmGroups(),
     zd: () => void fetchPurchaseOrders(),
+    rezerwacje: () => void fetchStockReservations(),
   }
 
   // ---------------------------------------------------------------------------

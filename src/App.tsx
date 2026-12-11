@@ -106,6 +106,7 @@ import { INT_DOOR_FILTER_DEFAULT, canMapOptimaCodes, isOptimaClosed, isOrderCanc
 import { isOptimaImportedComponent } from './lib/internalWarehouse'
 import AluOrdersTable from './components/AluOrdersTable'
 import AluOrderDetailsModal from './components/AluOrderDetailsModal'
+import ArchivedOrderDetailsModal from './components/ArchivedOrderDetailsModal'
 import AluImportModal, { type AluImportOpts } from './components/AluImportModal'
 import { useAluOrders } from './hooks/useAluOrders'
 import type { AluLpParseResult, AluPosition, OrderDocumentKind } from './types'
@@ -121,7 +122,7 @@ import ComponentHistoryModal from './components/warehouse/ComponentHistoryModal'
 import SessionWarningModal from './components/SessionWarningModal'
 import AuditLogView from './components/AuditLogView'
 import OrderHistoryModal from './components/OrderHistoryModal'
-import KartaZlecenia from './components/KartaZlecenia'
+import KartaZlecenia, { type ZakladkaKarty } from './components/KartaZlecenia'
 import ArchiveView from './components/ArchiveView'
 import ShippingView from './components/ShippingView'
 import LogisticsDeskView from './components/LogisticsDeskView'
@@ -190,6 +191,7 @@ import DashboardView from './components/DashboardView'
 import Spinner from './components/Spinner'
 import type {
   ArchivedOrder,
+  WarehouseMovementRow,
   Complaint,
   ConfigExclusion,
   ConfigOptionRecord,
@@ -828,6 +830,7 @@ function App() {
     openEditInternalDoorOrder,
     openInternalDoorDetails,
     closeInternalDoorDetails,
+    ensureInternalDoorItems,
     handleRushToggle,
     handleProblemToggle,
     handleBastionSalesChangesUpdate,
@@ -1227,6 +1230,43 @@ function App() {
   // Karta zlecenia (audyt UX etap 2a): klik w wiersz listy → panel z prawej, lista zostaje obok.
   // (stan przeniesiony wyżej 11.12 — szukajka i dzwonek otwierają kartę na miejscu)
   const [kartaZlecenia, setKartaZlecenia] = useState<Order | null>(null)
+  // 11.12 (U36/U102): zakładka startowa karty (z magazynu → „Magazyn”); null = Przegląd
+  const [kartaStart, setKartaStart] = useState<ZakladkaKarty | null>(null)
+  // 11.12 (U22/U89): licznik — akcja na karcie (Przyjąłem / Załatwione) odświeża ekran Hala
+  const [halaOdswiez, setHalaOdswiez] = useState(0)
+  // Zlecenie aluminium otwarte spoza zakładki Aluminium (szukanie, powiadomienie) — nie ma go w `orders`
+  const [aluSzczegolyZapas, setAluSzczegolyZapas] = useState<Order | null>(null)
+  // Archiwalne zlecenie otwarte z szukania — okno szczegółów na miejscu (rola nie musi mieć zakładki Archiwum)
+  const [archiwalneNaMiejscu, setArchiwalneNaMiejscu] = useState<ArchivedOrder | null>(null)
+  /**
+   * 11.12 (U4/U39/U75/U106): zlecenie otwiera się NA MIEJSCU, bez zmiany zakładki i filtrów:
+   * kategorie z kartą → karta zlecenia, drzwi wewnętrzne → okno szczegółów DW, aluminium → okno szczegółów Alu.
+   * Zwraca false, gdy kategoria nie ma okna (wtedy wołający idzie starą drogą — „Pokaż na liście”).
+   */
+  const otworzZlecenieNaMiejscu = useCallback(
+    (order: Order): boolean => {
+      const cat = String(order.category ?? '')
+      if (order.id == null) return false
+      if (KATEGORIE_Z_KARTA.includes(cat)) {
+        setKartaStart(null)
+        setKartaZlecenia(order)
+        return true
+      }
+      if (cat === 'DrzwiWewnetrzne') {
+        openInternalDoorDetails(order)
+        void ensureInternalDoorItems(order.id)
+        return true
+      }
+      if (cat === 'Aluminium') {
+        setAluSzczegolyZapas(order)
+        setAluDetailsOrderId(order.id)
+        void fetchAluData([order.id])
+        return true
+      }
+      return false
+    },
+    [openInternalDoorDetails, ensureInternalDoorItems, fetchAluData],
+  )
   // 11.12 (etap 4): Hala otwiera kartę zlecenia NA MIEJSCU (bez przeskoku do zakładki kategorii)
   const otworzKarteNaMiejscu = useCallback(
     async (id: number) => {
@@ -1235,7 +1275,21 @@ function App() {
         pushToast(error ? `Nie udało się otworzyć zlecenia: ${error.message}` : 'Nie znaleziono zlecenia', 'error')
         return
       }
+      if (otworzZlecenieNaMiejscu(data as Order)) return
+      setKartaStart(null)
       setKartaZlecenia(data as Order)
+    },
+    [pushToast, otworzZlecenieNaMiejscu],
+  )
+  // TOP 2 (archiwum): wynik z orders_archive → okno szczegółów archiwalnego zlecenia na miejscu
+  const otworzArchiwalneNaMiejscu = useCallback(
+    async (id: number) => {
+      const { data, error } = await supabase.from('orders_archive').select('*').eq('id', id).maybeSingle()
+      if (error || !data) {
+        pushToast(error ? `Nie udało się otworzyć zlecenia z archiwum: ${error.message}` : 'Nie znaleziono zlecenia w archiwum', 'error')
+        return
+      }
+      setArchiwalneNaMiejscu(data as ArchivedOrder)
     },
     [pushToast],
   )
@@ -1269,17 +1323,30 @@ function App() {
       setSelectedProductionDay('Wszystkie dni')
       setSourceFilter('all')
       setWykonawcaFilter([])
+      // 11.12 (U15/U20/U49/U72/U81/T7): szybkie filtry, data zamówienia i „Tylko TITAN” też chowały wynik
+      setSzybkie([])
+      setDateFilter(DATE_FILTER_ALL)
+      setBastionTitanOnly(false)
     }
-  }, [setActiveTab, setActiveSubTab, setSearchTerm, setShowCancelledOrders, setHideCompletedOrders, setSelectedProductionDay, setSourceFilter, setWykonawcaFilter])
+  }, [setActiveTab, setActiveSubTab, setSearchTerm, setShowCancelledOrders, setHideCompletedOrders, setSelectedProductionDay, setSourceFilter, setWykonawcaFilter, setDateFilter])
   // 11.12 (U93/U29): wynik szukania dla kategorii z kartą otwiera kartę NA MIEJSCU — bez zmiany zakładki
   // i filtrów (pracownik na stanowisku nie traci ekranu ani „Cofnij”). W karcie „Pokaż na liście” = stara droga.
+  // 11.12 (U4/U39/U75/U106, TOP 2): drzwi wewnętrzne, aluminium i archiwum też na miejscu (okna szczegółów).
   const handleGlobalSearchNavigate = useCallback((order: SearchResult) => {
-    if (!order.archived && Number.isFinite(order.id) && KATEGORIE_Z_KARTA.includes(order.category)) {
+    if (!Number.isFinite(order.id)) {
+      pokazNaLiscie(order)
+      return
+    }
+    if (order.archived) {
+      void otworzArchiwalneNaMiejscu(order.id)
+      return
+    }
+    if (KATEGORIE_Z_KARTA.includes(order.category) || order.category === 'DrzwiWewnetrzne' || order.category === 'Aluminium') {
       void otworzKarteNaMiejscu(order.id)
       return
     }
     pokazNaLiscie(order)
-  }, [otworzKarteNaMiejscu, pokazNaLiscie])
+  }, [otworzKarteNaMiejscu, otworzArchiwalneNaMiejscu, pokazNaLiscie])
 
   // Powiadomienie → sprawa (audyt UX 2c): Weryfikacja podświetla i przewija do zlecenia; inne (wzmianka w
   // komentarzu) otwierają kartę zlecenia w jego kategorii. Bez zlecenia — sama zakładka jak dotąd.
@@ -1302,17 +1369,14 @@ function App() {
           pushToast(error ? `Nie udało się otworzyć zlecenia: ${error.message}` : 'Tego zlecenia nie ma już na liście (archiwum albo usunięte) — znajdziesz je przez Ctrl+K.', 'info')
           return
         }
-        // 11.12 (U93): kategoria z kartą → karta na miejscu, bez zmiany zakładki i filtrów
-        if (KATEGORIE_Z_KARTA.includes(String((data as Order).category ?? ''))) {
-          setKartaZlecenia(data as Order)
-          return
-        }
+        // 11.12 (U93): kategoria z kartą (oraz DW i Alu — okno szczegółów) → na miejscu, bez zmiany zakładki i filtrów
+        if (otworzZlecenieNaMiejscu(data as Order)) return
         pokazNaLiscie(data as SearchResult)
       })()
       return
     }
     if (tab) setActiveTab(tab as (typeof TABS)[number])
-  }, [setActiveTab, pokazNaLiscie, pushToast])
+  }, [setActiveTab, pokazNaLiscie, pushToast, otworzZlecenieNaMiejscu])
   useEffect(() => {
     if (activeTab !== 'Weryfikacja') setReviewFocusOrderId(null)
   }, [activeTab])
@@ -2110,18 +2174,13 @@ function App() {
   // pojedynczego zlecenia był możliwy tylko dla kierownika przez edycję)
   const [printComboOrder, setPrintComboOrder] = useState<Order | null>(null)
   // Karta zlecenia (audyt UX etap 2a): klik w wiersz listy → panel z prawej, lista zostaje obok.
-  // Drugi klik w ten sam wiersz (dwuklik) → formularz zlecenia jak dotąd (kierownik edytuje, reszta podgląd).
-  const kartaKlik = useRef<{ id: number | undefined; t: number }>({ id: undefined, t: 0 })
+  // Dwuklik w wiersz → formularz zlecenia (kierownik edytuje, reszta podgląd) — 11.12 (U5): prawdziwy
+  // onDoubleClick w DataTable (onRowDoubleClick → openEditOrderModal) zamiast licznika 450 ms, który nie działał,
+  // bo DataTable pomija drugi klik dwukliku (e.detail > 1).
   const otworzKarteZlecenia = useCallback((order: Order) => {
-    const teraz = Date.now()
-    const dwuklik = kartaKlik.current.id === order.id && teraz - kartaKlik.current.t < 450
-    kartaKlik.current = { id: order.id, t: teraz }
-    if (dwuklik) {
-      openEditOrderModal(order)
-      return
-    }
+    setKartaStart(null)
     setKartaZlecenia(order)
-  }, [openEditOrderModal])
+  }, [])
   const zamknijKarteZlecenia = useCallback(() => setKartaZlecenia(null), [])
   // świeże dane z listy (realtime, zapis w formularzu) — karta nie pokazuje starego stanu
   const kartaAktualna = useMemo(
@@ -2143,6 +2202,8 @@ function App() {
       const podmien = (o: Order) => (o.id === order.id ? { ...o, extra_fields: extra ?? o.extra_fields } : o)
       setOrders((prev) => prev.map(podmien))
       setKartaZlecenia((k) => (k ? podmien(k) : k))
+      // 11.12 (U22/U89): ekran Hala pod kartą pokazuje stan po akcji, bez czekania na minutowe odświeżenie
+      setHalaOdswiez((n) => n + 1)
       pushToast(
         co === 'ack'
           ? `Przyjęto problem ze zlecenia ${order.order_number ?? ''} — zgłaszający to zobaczy`
@@ -2152,10 +2213,45 @@ function App() {
     },
     [pushToast, setOrders],
   )
+  // 11.12 (U22/U89): akcja na ekranie Hala (odhacz za…, wstrzymaj, problem) → karta tego zlecenia pobiera świeży wiersz
+  const kartaIdRef = useRef<number | null>(null)
+  kartaIdRef.current = kartaZlecenia?.id ?? null
+  const odswiezKarteZHali = useCallback(
+    async (orderId: number) => {
+      if (kartaIdRef.current !== orderId) return
+      const { data, error } = await supabase.from('orders').select('*').eq('id', orderId).maybeSingle()
+      if (error || !data) return
+      const swiezy = data as Order
+      setKartaZlecenia((k) => (k && k.id === orderId ? swiezy : k))
+      setOrders((prev) => (prev.some((o) => o.id === orderId) ? prev.map((o) => (o.id === orderId ? swiezy : o)) : prev))
+    },
+    [setOrders],
+  )
+  // 11.12 (U36/U102): numer zlecenia w magazynie (historia komponentu, rezerwacje, ruchy) → karta na miejscu,
+  // od zakładki Magazyn. Drzwi wewnętrzne i aluminium po staremu (zakładka kategorii + okno szczegółów).
+  const otworzZlecenieZMagazynu = useCallback(
+    async (orderId: number) => {
+      const { data, error } = await supabase.from('orders').select('*').eq('id', orderId).maybeSingle()
+      if (error || !data) {
+        pushToast(error ? `Nie udało się otworzyć zlecenia: ${error.message}` : 'Nie znaleziono zlecenia (archiwum albo usunięte)', 'error')
+        return
+      }
+      const o = data as Order
+      if (KATEGORIE_Z_KARTA.includes(String(o.category ?? ''))) {
+        closeComponentHistory()
+        setKartaZlecenia(o)
+        setKartaStart('magazyn')
+        return
+      }
+      void openOrderFromWarehouseMovement({ order_id: orderId } as WarehouseMovementRow)
+    },
+    [pushToast, closeComponentHistory, openOrderFromWarehouseMovement],
+  )
   useEffect(() => {
     if (kartaCzeka == null) return
     const o = orders.find((x) => x.id === kartaCzeka)
     if (o) {
+      setKartaStart(null)
       setKartaZlecenia(o)
       setKartaCzeka(null)
       return
@@ -3374,6 +3470,7 @@ function App() {
           onPrint={can(currentUser?.role, 'labels.print') ? setPrintComboOrder : undefined}
           onProblemAck={isManager ? (o) => problemKierownika(o, 'ack') : undefined}
           onProblemClear={isManager ? (o) => problemKierownika(o, 'clear') : undefined}
+          zakladkaStartowa={kartaStart ?? undefined}
         />
       )}
       <OrderHistoryModal
@@ -3420,7 +3517,8 @@ function App() {
         pushToast={pushToast}
       />
       {aluDetailsOrderId != null && (() => {
-        const o = orders.find((x) => x.id === aluDetailsOrderId)
+        // poza zakładką Aluminium (szukanie, powiadomienie) zlecenia nie ma w `orders` — zapas z otwarcia
+        const o = orders.find((x) => x.id === aluDetailsOrderId) ?? (aluSzczegolyZapas?.id === aluDetailsOrderId ? aluSzczegolyZapas : undefined)
         if (!o) return null
         return (
           <AluOrderDetailsModal
@@ -3455,6 +3553,20 @@ function App() {
           />
         )
       })()}
+      {/* TOP 2 (archiwum): wynik szukania z archiwum — szczegóły na miejscu, bez zakładki Archiwum */}
+      <ArchivedOrderDetailsModal
+        open={archiwalneNaMiejscu !== null}
+        order={archiwalneNaMiejscu}
+        onClose={() => setArchiwalneNaMiejscu(null)}
+        onCreateComplaint={
+          isManager
+            ? (a) => {
+                setArchiwalneNaMiejscu(null)
+                handleCreateComplaintFromArchive(a)
+              }
+            : undefined
+        }
+      />
       {/* key = zlecenie: szkic/edycja komentarza nie przechodzą na następne zlecenie */}
       <OrderCommentsPanel
         key={commentsPanelState.orderId ?? 'none'}
@@ -3934,7 +4046,9 @@ function App() {
             stockRows={warehouseStock.filter((s) => s.component_id === componentHistoryModal.component!.id)}
             movements={warehouseMovements.filter((m) => m.component_id === componentHistoryModal.component!.id)}
             onClose={closeComponentHistory}
-            onOpenOrder={openOrderFromWarehouseMovement}
+            onOpenOrder={(m) => {
+              if (m.order_id != null) void otworzZlecenieZMagazynu(m.order_id)
+            }}
           />
         )}
 
@@ -3988,6 +4102,9 @@ function App() {
               void fetchPzGroups()
               void fetchMmGroups()
               void fetchPurchaseOrders()
+              // 3.24: korekta zmienia stan i „w drodze” — Zamawianie (SmartRop) i dostawy w drodze też od nowa
+              void fetchSmartRop()
+              void fetchIncomingStock()
             }}
           />
         )}
@@ -4350,6 +4467,8 @@ function App() {
             canAssign={canManageUsers(currentUser?.role) || can(currentUser?.role, 'users.assignStages') || can(currentUser?.role, 'users.manageProduction')}
             onStageComplete={handleStageComplete}
             onOpenOrder={otworzKarteNaMiejscu}
+            odswiez={halaOdswiez}
+            onPoZmianie={(id) => void odswiezKarteZHali(id)}
             pushToast={pushToast}
           />
         ) : isZkpTab ? (
@@ -4359,6 +4478,7 @@ function App() {
         ) : isWarehouseTab ? (
           <WarehouseView
             isManager={isManager}
+            onOpenOrder={(id) => void otworzZlecenieZMagazynu(id)}
             onComponentsChanged={() => fetchWarehouseComponents()}
             activeSubTab={activeWarehouseSubTab}
             onSubTabChange={setActiveWarehouseSubTab}
@@ -4496,15 +4616,15 @@ function App() {
                           (activeTab === 'STA' || activeTab === 'Disting') && wykonawcaFilter.length ? 'wykonawca' : '',
                           activeTab === 'Bastion' && bastionTitanOnly ? 'tylko TITAN' : '',
                           ...szybkie.map((f) => SZYBKIE_FILTRY.find((x) => x.id === f)?.label.toLowerCase() ?? f),
+                          // 11.12 (U9): te dwa też zmieniają listę — wcześniej „Wyczyść filtry” ich nie ruszał
+                          showCancelledOrders ? 'z anulowanymi' : '',
+                          !hideCompletedOrders ? 'z wydanymi' : '',
                         ].filter(Boolean)
                         if (!aktywne.length) return null
                         return (
                           <>
                             {' · filtry: '}{aktywne.join(', ')}{' '}
-                            <button type="button" className="btn btn-sm btn-secondary" onClick={() => startFilterTransition(() => {
-                              setSearchInput(''); setSearchTerm(''); setSelectedProductionDay('Wszystkie dni'); setDateFilter(DATE_FILTER_ALL)
-                              setSourceFilter('all'); setWykonawcaFilter([]); setBastionTitanOnly(false); setSzybkie([])
-                            })}>Wyczyść filtry</button>
+                            <button type="button" className="btn btn-sm btn-secondary" onClick={wyczyscWszystkieFiltry}>Wyczyść filtry</button>
                           </>
                         )
                       })()}</span>
@@ -4620,6 +4740,7 @@ function App() {
                     orderCommentsCounts={orderCommentsCounts}
                     onOpenCommentsPanel={handleOpenCommentsPanel}
                     onOpenEditOrderModal={otworzKarteZlecenia}
+                    onOpenOrderForm={openEditOrderModal}
                     onHandleRushToggle={handleRushToggle}
                     onHandleProblemToggle={handleProblemToggle}
                     onMarkProductionStageWithProfileInitials={guardedMarkProductionStage}
@@ -4655,6 +4776,7 @@ function App() {
                     onOpenCommentsPanel={handleOpenCommentsPanel}
                     tableWrapperRef={ordersTableWrapperRef}
                     onOpenEditOrderModal={otworzKarteZlecenia}
+                    onOpenOrderForm={openEditOrderModal}
                     onHandleRushToggle={handleRushToggle}
                     onHandleProblemToggle={handleProblemToggle}
                     onMarkProductionStageWithProfileInitials={guardedMarkProductionStage}
@@ -4692,6 +4814,7 @@ function App() {
                     orderCommentsCounts={orderCommentsCounts}
                     onOpenCommentsPanel={handleOpenCommentsPanel}
                     onOpenEditOrderModal={otworzKarteZlecenia}
+                    onOpenOrderForm={openEditOrderModal}
                     onHandleRushToggle={handleRushToggle}
                     onHandleProblemToggle={handleProblemToggle}
                     onMarkProductionStageWithProfileInitials={guardedMarkProductionStage}
@@ -4721,6 +4844,7 @@ function App() {
                     orderCommentsCounts={orderCommentsCounts}
                     onOpenCommentsPanel={handleOpenCommentsPanel}
                     onOpenEditOrderModal={otworzKarteZlecenia}
+                    onOpenOrderForm={openEditOrderModal}
                     onHandleRushToggle={handleRushToggle}
                     onHandleProblemToggle={handleProblemToggle}
                     onApplyReleaseDateUpdate={applyReleaseDateUpdate}
@@ -4802,6 +4926,12 @@ function App() {
                       onStampGlassOrdered={stampGlassOrdered}
                       onGlassReceived={(orderId) => void handleGlassReceived(orderId)}
                       tableWrapperRef={glassTableWrapperRef}
+                      kategorieSzkla={visibleTabs.filter((t) => t === 'STA' || t === 'Disting')}
+                      onZmienKategorie={(k) => {
+                        if (k === activeTab) return
+                        pendingSubTabRef.current = 'Naświetla'
+                        setActiveTab(k)
+                      }}
                     />
                   )}
                 {activeSubTab === 'Reszta' && activeTab === 'Bastion' && (
@@ -4870,6 +5000,7 @@ function App() {
                       onOpenCommentsPanel={handleOpenCommentsPanel}
                       tableWrapperRef={ordersTableWrapperRef}
                       onOpenEditOrderModal={otworzKarteZlecenia}
+                      onOpenOrderForm={openEditOrderModal}
                       onHandleRushToggle={handleRushToggle}
                     onHandleProblemToggle={handleProblemToggle}
                       onMarkProductionStageWithProfileInitials={guardedMarkProductionStage}

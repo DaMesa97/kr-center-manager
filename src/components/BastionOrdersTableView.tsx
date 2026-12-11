@@ -43,6 +43,8 @@ type BastionOrdersTableViewProps = OrderTableCtx & {
   productionStageUpdating: string | null
   tableWrapperRef: MutableRefObject<HTMLDivElement | null>
   onOpenEditOrderModal: (order: Order) => void
+  /** Dwuklik w wiersz — formularz zlecenia (kierownik edytuje, reszta podgląd) */
+  onOpenOrderForm?: (order: Order) => void
   onMarkProductionStageWithProfileInitials: (orderId: number, stageKey: string) => void | boolean | Promise<void | boolean>
   onSetStageRevertTarget: (target: { orderId: number; stageKey: string }) => void
   bastionFrameOptions: ConfigOptionRecord[]
@@ -82,6 +84,7 @@ function BastionOrdersTableView({
   productionStageUpdating,
   tableWrapperRef,
   onOpenEditOrderModal,
+  onOpenOrderForm,
   onMarkProductionStageWithProfileInitials,
   onSetStageRevertTarget,
   bastionFrameOptions,
@@ -364,6 +367,7 @@ function BastionOrdersTableView({
         })
       }
       onRowClick={(order) => onOpenEditOrderModal(order)}
+      onRowDoubleClick={onOpenOrderForm ? (order) => onOpenOrderForm(order) : undefined}
     />
   )
 }

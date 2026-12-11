@@ -60,6 +60,9 @@ type GlassViewProps = {
   onStampGlassOrdered: (orders: Order[]) => Promise<number[]>
   onGlassReceived: (orderId: number) => void | Promise<void>
   tableWrapperRef: RefObject<HTMLDivElement>
+  /** 3.8: kategorie szkła, które rola widzi (STA / Disting) — przełącznik w nagłówku przy dwóch */
+  kategorieSzkla?: string[]
+  onZmienKategorie?: (kat: 'STA' | 'Disting') => void
 }
 
 export default function GlassView({
@@ -70,6 +73,8 @@ export default function GlassView({
   onStampGlassOrdered,
   onGlassReceived,
   tableWrapperRef,
+  kategorieSzkla = [],
+  onZmienKategorie,
 }: GlassViewProps) {
   // Guard przeciw podwójnej wysyłce zamówienia szyby (double-click)
   const [sendingIds, setSendingIds] = useState<Set<number>>(new Set())
@@ -283,6 +288,27 @@ export default function GlassView({
 
   return (
     <div className="glass-view">
+      {/* 3.8: z menu „Szkło” nie było widać, czyje to szkło — tytuł i przełącznik STA | Disting */}
+      <div className="glass-view-naglowek">
+        <h2 className="glass-view-tytul">Szkło — {activeTab === 'Disting' ? 'Disting' : 'STA'}</h2>
+        {onZmienKategorie && kategorieSzkla.length > 1 && (
+          <div className="glass-view-przelacznik" role="group" aria-label="Szkło dla kategorii">
+            {(['STA', 'Disting'] as const)
+              .filter((k) => kategorieSzkla.includes(k))
+              .map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={activeTab === k}
+                  className={`btn btn-sm ${activeTab === k ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => onZmienKategorie(k)}
+                >
+                  {k}
+                </button>
+              ))}
+          </div>
+        )}
+      </div>
       <div style={{ margin: '0 0 10px', display: 'flex', gap: 10, alignItems: 'center' }}>
         <button
           type="button"

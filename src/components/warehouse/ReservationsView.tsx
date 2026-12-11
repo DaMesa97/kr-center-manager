@@ -50,10 +50,12 @@ type Props = {
   onRelease: (reservationId: number) => Promise<void>
   onReleaseOrder?: (orderId: number) => Promise<void>
   onRefresh: () => void
+  /** 11.12 (U36/U102): klik w numer zlecenia — karta zlecenia na miejscu */
+  onOpenOrder?: (orderId: number) => void
 }
 
 /** Podzakładka Magazyn → Rezerwacje: zgrupowane po zleceniach, klik rozwija komponenty. */
-function ReservationsView({ reservations, loading, isManager, onRelease, onReleaseOrder, onRefresh }: Props) {
+function ReservationsView({ reservations, loading, isManager, onRelease, onReleaseOrder, onRefresh, onOpenOrder }: Props) {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'active' | 'all' | StockReservationRow['status']>('active')
   const [expandedOrderId, setExpandedOrderId] = useState<number | null>(null)
@@ -122,7 +124,22 @@ function ReservationsView({ reservations, loading, isManager, onRelease, onRelea
         render: (g) => (
           <>
             <span style={{ marginRight: 6 }}>{expandedOrderId === g.order_id ? '▾' : '▸'}</span>
-            <strong>{g.order_number}</strong>
+            {onOpenOrder ? (
+              <button
+                type="button"
+                className="btn-link"
+                style={{ fontWeight: 700 }}
+                title="Otwórz kartę zlecenia"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onOpenOrder(g.order_id)
+                }}
+              >
+                {g.order_number}
+              </button>
+            ) : (
+              <strong>{g.order_number}</strong>
+            )}
           </>
         ),
       },
@@ -178,7 +195,7 @@ function ReservationsView({ reservations, loading, isManager, onRelease, onRelea
       })
     }
     return cols
-  }, [expandedOrderId, isManager, onReleaseOrder])
+  }, [expandedOrderId, isManager, onReleaseOrder, onOpenOrder])
 
   return (
     <>
@@ -222,6 +239,7 @@ function ReservationsView({ reservations, loading, isManager, onRelease, onRelea
           rowKey={(g) => g.order_id}
           columns={groupColumns}
           emptyText="Brak rezerwacji spełniających kryteria."
+          zrodlo="magazyn.rezerwacje"
           onRowClick={(g) => setExpandedOrderId(expandedOrderId === g.order_id ? null : g.order_id)}
           rowTitle={() => 'Kliknij, aby rozwinąć komponenty'}
           renderAfterRow={(g) =>
