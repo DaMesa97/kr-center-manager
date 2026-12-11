@@ -129,6 +129,7 @@ import { workersForStage } from './lib/stationLogic'
 import OrderCommentsPanel from './components/OrderCommentsPanel'
 import AppHeader from './components/AppHeader'
 import Sidebar from './components/Sidebar'
+import { czytajZapisanyStart, domyslnyStart, startZalezyOdStanowiska, wybierzStart, zapiszStart } from './lib/ekranStartowy'
 import LabelsView from './components/LabelsView'
 import HelpView from './components/HelpView'
 import FeedbackView from './components/FeedbackView'
@@ -2483,37 +2484,54 @@ function App() {
     }
   }, [currentUser, visibleTabs, activeTab])
 
+  // Audyt UX, etap 3 (11.12): ekran startowy według roli + własny wybór (pinezka na dole menu)
+  const [startRoli, setStartRoli] = useState<string | null>(null)
+  const [zapisanyStart, setZapisanyStart] = useState<string | null>(null)
   useEffect(() => {
     if (!currentUser) {
       didSetDefaultTabRef.current = false
       return
     }
     if (didSetDefaultTabRef.current) return
-    if (isManagerRole(currentUser.role)) {
-      setActiveTab('Pulpit')
+    const zapisany = czytajZapisanyStart(currentUser.id)
+    setZapisanyStart(zapisany)
+    const widoczne = visibleTabs as readonly string[]
+    const ustaw = (domyslny: string | null) => {
+      setStartRoli(domyslny)
+      const cel = wybierzStart(zapisany, domyslny, widoczne)
+      if (cel) setActiveTab(cel as (typeof TABS)[number])
       didSetDefaultTabRef.current = true
+    }
+    if (!startZalezyOdStanowiska(currentUser.role)) {
+      ustaw(domyslnyStart(currentUser.role, false))
       return
     }
-    if (!['worker', 'pracownik_produkcji', 'magazynier'].includes(currentUser.role)) {
-      didSetDefaultTabRef.current = true
-      return
-    }
-
+    didSetDefaultTabRef.current = true
     void (async () => {
       const { data, error } = await supabase
         .from('worker_stages')
         .select('id')
         .eq('worker_id', currentUser.id)
         .limit(1)
-
-      if (error) {
-        console.error('Failed to check worker_stages:', error)
-      } else if ((data?.length ?? 0) > 0) {
-        setActiveTab('Moje stanowisko')
-      }
-      didSetDefaultTabRef.current = true
+      if (error) console.error('Failed to check worker_stages:', error)
+      ustaw(domyslnyStart(currentUser.role, !error && (data?.length ?? 0) > 0))
     })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- tylko przy zalogowaniu; visibleTabs z tego samego renderu
   }, [currentUser])
+
+  const startTab = useMemo(
+    () => wybierzStart(zapisanyStart, startRoli, visibleTabs as readonly string[]),
+    [zapisanyStart, startRoli, visibleTabs],
+  )
+  const ustawEkranStartowy = useCallback(
+    (tab: string | null) => {
+      if (!currentUser) return
+      zapiszStart(currentUser.id, tab)
+      setZapisanyStart(tab)
+      pushToast(tab ? 'Gotowe — po zalogowaniu program otworzy się na tym ekranie' : 'Przywrócono ekran startowy dla Twojej roli', 'success')
+    },
+    [currentUser, pushToast],
+  )
 
   useEffect(() => {
     if (activeTab === 'Moje stanowisko') {
@@ -3286,6 +3304,10 @@ function App() {
         reviewCount={ordersNeedingReview.length + erpErrors.length + excelSync.openCount}
         warehouseAlertsCount={alertsBadgeCount}
         overdueCount={overdueCount + warningCount}
+        role={currentUser?.role}
+        startTab={startTab}
+        startWlasny={zapisanyStart != null && zapisanyStart === startTab}
+        onSetStart={currentUser ? ustawEkranStartowy : undefined}
       />
       <div className="app-content">
         <AppHeader
@@ -3733,6 +3755,7 @@ function App() {
             excelSync={{ openCount: excelSync.openCount, lastSyncAt: excelSync.lastSyncAt, stale: excelSync.stale }}
             alertsBadgeCount={alertsBadgeCount}
             leadTimeRules={leadTimeRules}
+            onOpenOrder={(id) => void handleNotificationNavigate('', id)}
             onNavigate={(tab, focus) => {
               setReviewFocus(focus ?? null)
               setActiveTab(tab as (typeof TABS)[number])
@@ -4143,7 +4166,7 @@ function App() {
               </div>
             )}
             {loading ? (
-              <Spinner center label="Ładowanie zamówień…" />
+              <Spinner center label="Ładowanie zleceń…" />
             ) : (
               <div style={{ position: 'relative' }}>
                 {isFilterPending && (
@@ -4160,7 +4183,7 @@ function App() {
                       className={`btn btn-sm ${activeSubTab === 'Zamówienia' ? 'btn-primary' : 'btn-secondary'}`}
                       onClick={() => setActiveSubTab('Zamówienia')}
                     >
-                      Zamówienia
+                      Zlecenia
                     </button>
                     {activeTab !== 'DrzwiWewnetrzne' && activeTab !== 'Aluminium' && (
                       <button

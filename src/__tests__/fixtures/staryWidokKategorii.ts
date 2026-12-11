@@ -73,7 +73,7 @@ export function staryWidokKategorii(category: string, orders: Order[], rangeMont
       }
     }
     return [
-      { name: 'Zrealizowane', value: done, color: '#10b981' },
+      { name: 'Wydane', value: done, color: '#10b981' },
       { name: 'W produkcji', value: inProgress, color: '#3b82f6' },
       { name: 'Anulowane', value: cancelled, color: '#ef4444' },
     ]

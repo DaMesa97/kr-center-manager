@@ -232,7 +232,8 @@ function WarehouseView({
             className={`btn btn-sm ${activeSubTab === tab ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => onSubTabChange(tab)}
           >
-            {tab}
+            {/* 11.12 (słownik): „Zamówienia” w magazynie to zamówienia do dostawców — nie mylić ze zleceniami */}
+            {tab === 'Zamówienia' ? 'Do dostawców' : tab}
             {tab === 'Alerty' && (alertsBadgeCount ?? 0) > 0 && (
               <span className="subtab-badge subtab-badge--alert">{alertsBadgeCount}</span>
             )}

@@ -195,7 +195,7 @@ type OrderNumberOpts = {
   tdClassName?: string
   /** Badge anulowania po stronie partnera (np. „ANULOWANO W STA”). */
   partnerBadge?: (o: Order) => string | null
-  /** Napis badge’a po wydaniu (domyślnie ZREALIZOWANE). */
+  /** Napis badge’a po wydaniu (domyślnie WYDANE). */
   releasedLabel?: (o: Order) => string
   /** Treść tuż za numerem (np. chipy dojazdu Titana). */
   afterNumber?: (o: Order) => ReactNode
@@ -239,8 +239,8 @@ export function orderNumberCol(ctx: OrderTableCtx, opts: OrderNumberOpts = {}): 
             </span>
           ) : null}
           {!isReleaseDateEmpty(o.release_date) ? (
-            <span className="released-badge order-badge" title="Zrealizowane (wydanie)">
-              {opts.releasedLabel?.(o) ?? 'ZREALIZOWANE'}
+            <span className="released-badge order-badge" title="Wydane">
+              {opts.releasedLabel?.(o) ?? 'WYDANE'}
             </span>
           ) : null}
           <span className="order-number-wrapper">
@@ -288,7 +288,7 @@ export function orderNumberCol(ctx: OrderTableCtx, opts: OrderNumberOpts = {}): 
             {/* #119: numer tego zlecenia w arkuszu Excel, gdy inny niż w aplikacji — na końcu, bo tylko w części wierszy */}
             <SheetNumberBadge order={o} />
           </span>
-          {/* RO zawsze osobną linijką pod numerem (jak ZREALIZOWANE) — .orders-table .col-order-number > .erp-badge */}
+          {/* RO zawsze osobną linijką pod numerem (jak WYDANE) — .orders-table .col-order-number > .erp-badge */}
           <ErpStatusBadge order={o} />
         </>
       )

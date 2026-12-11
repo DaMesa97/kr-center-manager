@@ -9,7 +9,7 @@ type Props = {
 }
 
 /**
- * Globalny pasek ostrzeżenia o przeterminowanych / opóźnionych zamówieniach.
+ * Globalny pasek ostrzeżenia o zleceniach po terminie i blisko terminu.
  * Renderowany między AppHeader a głównym contentem — widoczny dla managera.
  * Odpada po kliknięciu X, wraca po odświeżeniu lub gdy zmieni się count.
  */
@@ -23,14 +23,12 @@ export default function OverdueBanner({ overdueCount, warningCount = 0, onNaviga
     const parts: string[] = []
     if (overdueCount > 0) {
       // noc 28.11: dawne „22 zamówień” / reguła < 5 — wspólna odmiana
-      const label = `${ileOdm(overdueCount, 'zamówienie', 'zamówienia', 'zamówień')} ${odmiana(overdueCount, 'przeterminowane', 'przeterminowane', 'przeterminowanych')}`
+      // 11.12 (audyt UX, słownik): „zlecenia po terminie” — tak samo jak na Pulpicie
+      const label = `${ileOdm(overdueCount, 'zlecenie', 'zlecenia', 'zleceń')} po terminie`
       parts.push(label)
     }
     if (warningCount > 0) {
-      const label =
-        warningCount === 1
-          ? '1 zbliża się do terminu'
-          : `${warningCount} zbliża się do terminu`
+      const label = `${warningCount} ${odmiana(warningCount, 'zbliża się', 'zbliżają się', 'zbliża się')} do terminu`
       parts.push(label)
     }
     return parts.join(' · ')

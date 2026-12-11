@@ -136,7 +136,7 @@ export default function OrdersFilters({
             checked={hideCompletedOrders}
             onChange={(event) => onHideCompletedChange(event.target.checked)}
           />
-          <span>Ukryj zrealizowane</span>
+          <span>Ukryj wydane</span>
         </label>
         <label className="orders-filter-checkbox">
           <input

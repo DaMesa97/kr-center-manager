@@ -296,17 +296,17 @@ export default function AppHeader({
 
   const sectionTitle: Record<string, string> = {
     'Moje stanowisko': 'Moje stanowisko',
-    STA: 'Zamówienia STA',
-    Disting: 'Zamówienia Disting',
-    ST: 'Zamówienia ST',
-    Techniczne: 'Zamówienia Techniczne',
-    Bastion: 'Zamówienia Bastion',
+    STA: 'Zlecenia STA',
+    Disting: 'Zlecenia Disting',
+    ST: 'Zlecenia ST',
+    Techniczne: 'Zlecenia Techniczne',
+    Bastion: 'Zlecenia Bastion',
     DrzwiWewnetrzne: 'Drzwi Wewnętrzne',
     Aluminium: 'Stolarka aluminiowa',
     Statystyki: 'Statystyki',
     Weryfikacja: 'Weryfikacja — duble, braki numerów, błędy ERP',
     Audyt: 'Audyt',
-    Archiwum: 'Zakończone — zrealizowane zamówienia (archiwum)',
+    Archiwum: 'Zakończone — wydane zlecenia (archiwum)',
     Wysyłka: 'Wysyłka',
     Etykiety: 'Etykiety i druk',
     Stany: 'Magazyn — stany, rezerwacje, ruchy',
@@ -351,7 +351,7 @@ export default function AppHeader({
             </button>
           ) : canCreateOrder ? (
             <button className="btn btn-success btn-sm" onClick={onNewOrder}>
-              {newOrderLabel ?? '+ Nowe zamówienie'}
+              {newOrderLabel ?? '+ Nowe zlecenie'}
             </button>
           ) : null}
 

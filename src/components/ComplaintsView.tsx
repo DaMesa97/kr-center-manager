@@ -172,8 +172,8 @@ export default function ComplaintsView({
       render: (c) => (
         <>
           {!isReleaseDateEmpty(c.release_date) ? (
-            <span className="released-badge order-badge" title="Zrealizowane (wydanie)">
-              ZREALIZOWANE
+            <span className="released-badge order-badge" title="Wydane">
+              WYDANE
             </span>
           ) : null}
           <span className="order-num-value">{c.order_number}</span>
@@ -230,8 +230,8 @@ export default function ComplaintsView({
             onClick={() => {
               void (async () => {
                 const ok = await appConfirm(
-                  `Oznaczyć reklamację ${c.complaint_number ?? ''} jako zrealizowaną (naprawa zakończona)?`,
-                  { title: 'Realizacja reklamacji', confirmLabel: 'Tak, zrealizowana' },
+                  `Oznaczyć reklamację ${c.complaint_number ?? ''} jako wydaną (naprawa zakończona)?`,
+                  { title: 'Wydanie reklamacji', confirmLabel: 'Tak, wydana' },
                 )
                 if (ok) void onCompleteComplaint(c, true)
               })()

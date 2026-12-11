@@ -10933,3 +10933,44 @@ body.karta-zl-otwarta .main-content, body.karta-zl-otwarta .app-main { padding-r
 .app-toolbar-szukaj kbd { font: inherit; font-size: 11px; padding: 1px 6px; border: 1px solid #d1d5db; border-radius: 4px; background: #fff; color: #4b5563; }
 @media (max-width: 900px) { .app-toolbar-szukaj-tekst, .app-toolbar-szukaj kbd { display: none; } .app-toolbar-szukaj { flex: 0 0 auto; } }
 .orders-review-row--focus td { background: #fef9c3 !important; box-shadow: inset 0 2px 0 #facc15, inset 0 -2px 0 #facc15; }
+
+/* Audyt UX, etap 3 (11.12): stopka menu — pomoc, zgłoszenia, ekran startowy */
+.sidebar-stopka {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0.35rem 0.5rem 0.45rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.sidebar-item--stopka { font-size: 0.8rem; padding: 5px 10px; color: rgba(255, 255, 255, 0.72); }
+.sidebar-start {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.5);
+  background: none;
+  border: 0;
+  font-family: inherit;
+  text-align: left;
+  flex-wrap: wrap;
+}
+.sidebar-start--ustaw { cursor: pointer; border-radius: 6px; }
+.sidebar-start--ustaw:hover { color: #ffffff; background: rgba(255, 255, 255, 0.08); }
+.sidebar-start-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: rgba(255, 255, 255, 0.72);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.sidebar-start-link:hover { color: #ffffff; }
+.app-sidebar--collapsed .sidebar-stopka { padding: 0.35rem 0.35rem; }
+
+/* Pulpit: problemy z hali — numery zleceń otwierają kartę */
+.pulpit-zlecenia { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; align-items: center; }
+.pulpit-zlecenie { font: inherit; font-size: 13px; font-weight: 600; padding: 3px 10px; min-height: 28px; border-radius: 999px; border: 1px solid #f3c9a8; background: #fff7ed; color: #9a3412; cursor: pointer; }
+.pulpit-zlecenie:hover { background: #ffedd5; }

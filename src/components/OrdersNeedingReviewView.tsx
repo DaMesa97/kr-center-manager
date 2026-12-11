@@ -311,7 +311,7 @@ export default function OrdersNeedingReviewView({
   return (
     <div className="orders-review-view">
       <div className="orders-review-header">
-        <h2>⚠️ Zamówienia wymagające weryfikacji</h2>
+        <h2>⚠️ Zlecenia wymagające weryfikacji</h2>
         <p>
           Zamówienia z konfiguratora (BOT) i z arkuszy Excel, które wymagają ręcznej weryfikacji przed wysłaniem do produkcji.
           Najpierw pilne (możliwe duble), potem zwykłe, na końcu informacyjne; w każdej grupie najstarsze na górze.

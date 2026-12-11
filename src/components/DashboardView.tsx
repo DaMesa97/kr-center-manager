@@ -21,6 +21,8 @@ type Props = {
   onNavigate: (tab: string, focus?: 'review' | 'excel' | 'erp' | 'duplicates') => void
   /** reguły terminów (order_lead_time_rules) — „Po terminie” dla całej firmy */
   leadTimeRules?: LeadTimeRule[]
+  /** otwiera kartę zlecenia (problemy z hali) */
+  onOpenOrder?: (orderId: number) => void
 }
 
 const KATEGORIE = [
@@ -51,6 +53,8 @@ type Kolejka = {
   akcja: string
   waga: 'pilne' | 'uwaga'
   idz: () => void
+  /** zlecenia do kliknięcia pod opisem (problemy z hali) */
+  zlecenia?: { id: number; nr: string; powod: string }[]
 }
 
 const fmt = (n: number) => n.toLocaleString('pl-PL')
@@ -63,6 +67,7 @@ export default function DashboardView({
   alertsBadgeCount,
   onNavigate,
   leadTimeRules = [],
+  onOpenOrder,
 }: Props) {
   const [loading, setLoading] = useState(true)
   const [wiersze, setWiersze] = useState<Record<string, number>>({})
@@ -72,6 +77,8 @@ export default function DashboardView({
   const [wczytano, setWczytano] = useState<Date | null>(null)
   /** undefined = jeszcze nie wczytane (nie pokazujemy wiersza), null = brak danych / błąd odczytu */
   const [stanRo, setStanRo] = useState<StanRo | undefined>(undefined)
+  /** audyt UX, etap 3: Pulpit widzi problemy zgłoszone z hali (extra_fields.problem) */
+  const [problemy, setProblemy] = useState<{ id: number; nr: string; powod: string }[]>([])
 
   // 29.11: reguły terminów dochodzą po pierwszym ładowaniu — starsze ładowanie (bez reguł) kończyło się czasem
   // później i nadpisywało „Po terminie” zerami. Wynik zapisuje tylko najnowsze ładowanie.
@@ -85,7 +92,7 @@ export default function DashboardView({
         fetchAllPages<DashboardRow>((from, to) =>
           supabase
             .from('orders')
-            .select('id, category, linked_order_id, titan_group:extra_fields->>titan_group, order_date, system, production_stages, alu_progress:extra_fields->alu->progress, top_light, side_panel, side_panel_a, side_panel_b, bastion_frame_type')
+            .select('id, order_number, problem:extra_fields->problem, category, linked_order_id, titan_group:extra_fields->>titan_group, order_date, system, production_stages, alu_progress:extra_fields->alu->progress, top_light, side_panel, side_panel_a, side_panel_b, bastion_frame_type')
             .is('release_date', null)
             .or('extra_fields->>cancelled.is.null,extra_fields->>cancelled.eq.false')
             .order('id', { ascending: true })
@@ -100,6 +107,11 @@ export default function DashboardView({
       const naKategorie: Record<string, number> = {}
       for (const o of active) naKategorie[o.category] = (naKategorie[o.category] ?? 0) + 1
       setWiersze(naKategorie)
+      setProblemy(
+        (active as unknown as { id: number; order_number: string | null; problem: { reason?: unknown } | null }[])
+          .filter((o) => String(o.problem?.reason ?? '').trim() !== '')
+          .map((o) => ({ id: o.id, nr: String(o.order_number ?? o.id), powod: String(o.problem?.reason ?? '').trim() })),
+      )
       setSummary(summarizeDashboard(active, leadTimeRules))
       setStanRo(ro.error ? null : ((ro.data as StanRo) ?? null))
       setWczytano(new Date())
@@ -118,6 +130,12 @@ export default function DashboardView({
   const maRegulyTerminow = leadTimeRules.length > 0
 
   const kolejki: Kolejka[] = [
+    {
+      id: 'hala', liczba: problemy.length, waga: 'pilne', nazwa: 'Problemy z hali',
+      opis: problemy.length ? 'Pracownik zgłosił problem przy zleceniu — kliknij numer, aby otworzyć kartę' : 'Nikt z hali nie zgłosił problemu',
+      akcja: '', idz: () => {},
+      zlecenia: problemy,
+    },
     {
       id: 'weryfikacja', liczba: reviewCount, waga: 'uwaga', nazwa: 'Weryfikacja zleceń',
       opis: 'Zlecenia z bota i Excela czekające na sprawdzenie przez kierownika',
@@ -217,9 +235,21 @@ export default function DashboardView({
               <div className="pulpit-kolejka-tekst">
                 <div className="pulpit-kolejka-nazwa">{k.nazwa}</div>
                 <div className="pulpit-opis">{k.opis}</div>
+                {k.zlecenia && k.zlecenia.length > 0 && (
+                  <div className="pulpit-zlecenia">
+                    {k.zlecenia.slice(0, 8).map((z) => (
+                      <button key={z.id} type="button" className="pulpit-zlecenie" onClick={() => onOpenOrder?.(z.id)} disabled={!onOpenOrder} title={z.powod}>
+                        {z.nr}
+                      </button>
+                    ))}
+                    {k.zlecenia.length > 8 && <span className="pulpit-opis">i {k.zlecenia.length - 8} więcej</span>}
+                  </div>
+                )}
               </div>
               {k.akcja && k.liczba > 0 ? (
                 <button type="button" className="pulpit-link" onClick={k.idz}>{k.akcja}</button>
+              ) : k.zlecenia && k.liczba > 0 ? (
+                <span />
               ) : (
                 <span className="pulpit-opis">brak</span>
               )}

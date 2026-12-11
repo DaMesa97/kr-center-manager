@@ -254,7 +254,7 @@ export function widokKategorii(
     productionData,
     systemData: s.systemy,
     statusData: [
-      { name: 'Zrealizowane', value: s.status.zrealizowane, color: '#10b981' },
+      { name: 'Wydane', value: s.status.zrealizowane, color: '#10b981' },
       { name: 'W produkcji', value: s.status.w_produkcji, color: '#3b82f6' },
       { name: 'Anulowane', value: s.status.anulowane, color: '#ef4444' },
     ],

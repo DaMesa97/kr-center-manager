@@ -513,7 +513,7 @@ export function orderNumberCellTooltip(
 ): string | undefined {
   const parts: string[] = []
   if (partnerCancelBadgeLabel) parts.push(partnerCancelBadgeLabel)
-  if (rowReleased) parts.push('ZREALIZOWANE')
+  if (rowReleased) parts.push('WYDANE')
   parts.push(`Nr zlecenia: ${order.order_number}`)
   return parts.join(' · ')
 }

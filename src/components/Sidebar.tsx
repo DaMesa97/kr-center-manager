@@ -12,9 +12,12 @@ import {
   MessageSquare,
   BarChart3,
   Contact,
+  Truck,
+  Pin,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { CATEGORY_LABELS } from '../constants'
+import { moznaUstawicNaStart } from '../lib/ekranStartowy'
 
 type TabGroupDef =
   | { type: 'standalone'; tab: string; Icon: LucideIcon; label: string }
@@ -22,7 +25,7 @@ type TabGroupDef =
 
 /**
  * Menu boczne (porządki, beta.86). Zasady:
- *  - grupa = jedno pytanie użytkownika: „co mam zrobić" (Zamówienia, Produkcja, Magazyn),
+ *  - grupa = jedno pytanie użytkownika: „co mam zrobić" (Zlecenia, Produkcja, Logistyka, Magazyn),
  *    „co chcę wiedzieć" (Analizy), „jak to ustawić" (Ustawienia);
  *  - każda rzecz w dokładnie jednym miejscu;
  *  - plakietka tylko tam, gdzie ktoś ma zadziałać, i liczy wyłącznie to, co wymaga decyzji.
@@ -37,7 +40,8 @@ export const TAB_GROUPS: TabGroupDef[] = [
   {
     type: 'group',
     id: 'orders',
-    label: 'Zamówienia',
+    // 11.12 (audyt UX, słownik): „Zlecenia”, nie „Zamówienia” — zamówienia to towar od dostawców (Zamawianie)
+    label: 'Zlecenia',
     Icon: DoorOpen,
     tabs: ['STA', 'Disting', 'ST', 'Techniczne', 'Bastion', 'DrzwiWewnetrzne', 'Aluminium', 'Weryfikacja', 'Archiwum'],
   },
@@ -46,15 +50,23 @@ export const TAB_GROUPS: TabGroupDef[] = [
     id: 'production',
     label: 'Produkcja',
     Icon: Factory,
-    // 09.12 (sesje ról, magazyn): „Szkło” — skrót do listy szyb (STA/Disting → Naświetla), wcześniej tylko jako podzakładka
-    tabs: ['Wysyłka', 'Wysyłki', 'Etykiety', 'Szkło', 'ZKP'],
+    tabs: ['Etykiety', 'ZKP'],
+  },
+  {
+    // 11.12 (audyt UX, etap 3): wysyłka i kurier to nie produkcja — osobna grupa jak w makiecie
+    type: 'group',
+    id: 'logistics',
+    label: 'Logistyka',
+    Icon: Truck,
+    tabs: ['Wysyłka', 'Wysyłki'],
   },
   {
     type: 'group',
     id: 'warehouse',
     label: 'Magazyn',
     Icon: Package,
-    tabs: ['Stany', 'Komponenty', 'Dokumenty', 'Zamawianie', 'Inwentaryzacja'],
+    // „Szkło” — skrót do listy szyb (STA/Disting → Naświetla); 11.12 z Produkcji do Magazynu (sesja magazynu)
+    tabs: ['Stany', 'Szkło', 'Komponenty', 'Dokumenty', 'Zamawianie', 'Inwentaryzacja'],
   },
   {
     type: 'group',
@@ -73,9 +85,31 @@ export const TAB_GROUPS: TabGroupDef[] = [
   // CRM Po Drzwi: pozycja istnieje tylko dla osób z rpc current_user_has_crm() = true
   // (visibleTabs); dla reszty nie ma jej w ogóle — nie „szara”, nie „brak uprawnień”
   { type: 'standalone', tab: 'CRM', Icon: Contact, label: 'CRM Po Drzwi' },
-  { type: 'standalone', tab: 'Zgłoszenia', Icon: MessageSquare, label: 'Zgłoszenia' },
-  { type: 'standalone', tab: 'Pomoc', Icon: HelpCircle, label: 'Pomoc' },
 ]
+
+/** Pozycje na dole menu (pomoc i uwagi o programie) — nie są pracą, więc nie mieszają się z grupami */
+export const STOPKA: { tab: string; label: string; Icon: LucideIcon }[] = [
+  { tab: 'Pomoc', label: 'Pomoc', Icon: HelpCircle },
+  { tab: 'Zgłoszenia', label: 'Zgłoszenia', Icon: MessageSquare },
+]
+
+/** Kolejność grup zależy od roli: najpierw to, od czego dana osoba zaczyna pracę (audyt UX, etap 3). */
+const KOLEJNOSC_MAGAZYN = ['Pulpit', 'Moje stanowisko', 'warehouse', 'logistics', 'orders', 'production', 'analytics', 'settings', 'CRM']
+
+const kluczGrupy = (g: TabGroupDef) => (g.type === 'group' ? g.id : g.tab)
+
+export function grupyDlaRoli(role: string | null | undefined): TabGroupDef[] {
+  const r = String(role ?? '')
+  if (r !== 'magazynier' && r !== 'kierownik_magazynu') return TAB_GROUPS
+  const poz = (g: TabGroupDef) => {
+    const i = KOLEJNOSC_MAGAZYN.indexOf(kluczGrupy(g))
+    return i < 0 ? KOLEJNOSC_MAGAZYN.length : i
+  }
+  return [...TAB_GROUPS].sort((a, b) => poz(a) - poz(b))
+}
+
+/** Powyżej tylu pozycji menu działa jak akordeon: otwarta tylko grupa z bieżącym ekranem */
+const PROG_AKORDEONU = 22
 
 /** Etykiety pozycji, gdy nazwa zakładki (klucz) różni się od tego, co ma widzieć człowiek */
 const TAB_LABELS: Record<string, string> = {
@@ -102,12 +136,28 @@ type Props = {
   warehouseAlertsCount?: number
   /** Wysyłka: zlecenia po terminie */
   overdueCount?: number
+  /** rola — kolejność grup (magazyn zaczyna od Magazynu) */
+  role?: string | null
+  /** ekran, od którego program startuje (własny albo domyślny dla roli) */
+  startTab?: string | null
+  /** czy startTab to własny wybór (a nie domyślny dla roli) */
+  startWlasny?: boolean
+  /** ustaw bieżący ekran jako startowy; null = wróć do domyślnego */
+  onSetStart?: (tab: string | null) => void
 }
 
 const SIDEBAR_COLLAPSED_KEY = 'sidebar-collapsed'
 
-export default function Sidebar({ visibleTabs, activeTab, onChange, reviewCount = 0, warehouseAlertsCount = 0, overdueCount = 0 }: Props) {
+export default function Sidebar({
+  visibleTabs, activeTab, onChange, reviewCount = 0, warehouseAlertsCount = 0, overdueCount = 0,
+  role, startTab, startWlasny = false, onSetStart,
+}: Props) {
   const visible = useMemo(() => new Set(visibleTabs), [visibleTabs])
+  const grupy = useMemo(() => grupyDlaRoli(role), [role])
+  const akordeon = useMemo(
+    () => grupy.reduce((n, g) => n + (g.type === 'group' ? g.tabs.filter((t) => visible.has(t)).length : 0), 0) > PROG_AKORDEONU,
+    [grupy, visible],
+  )
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try { return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1' } catch { return false }
@@ -133,6 +183,7 @@ export default function Sidebar({ visibleTabs, activeTab, onChange, reviewCount 
 
   const toggleGroup = (id: string) => {
     setExpandedGroups((prev) => {
+      if (akordeon) return prev.has(id) ? new Set<string>() : new Set([id])
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
       else next.add(id)
@@ -140,15 +191,15 @@ export default function Sidebar({ visibleTabs, activeTab, onChange, reviewCount 
     })
   }
 
-  // Auto-expand group when active tab changes
-  useMemo(() => {
-    if (activeGroupId) {
-      setExpandedGroups((prev) => {
-        if (prev.has(activeGroupId)) return prev
-        return new Set([...prev, activeGroupId])
-      })
-    }
-  }, [activeGroupId])
+  // Grupa z bieżącym ekranem rozwija się sama; przy długim menu (właściciel, admin) pozostałe się zwijają
+  useEffect(() => {
+    if (!activeGroupId) return
+    setExpandedGroups((prev) => {
+      if (akordeon) return prev.size === 1 && prev.has(activeGroupId) ? prev : new Set([activeGroupId])
+      if (prev.has(activeGroupId)) return prev
+      return new Set([...prev, activeGroupId])
+    })
+  }, [activeGroupId, akordeon])
 
   const badgeFor = (tab: string): { value: number; alert: boolean } | null => {
     if (tab === 'Weryfikacja' && reviewCount > 0) return { value: reviewCount, alert: false }
@@ -180,7 +231,7 @@ export default function Sidebar({ visibleTabs, activeTab, onChange, reviewCount 
 
       {/* Nav */}
       <nav className="sidebar-nav" style={{ flex: 1 }}>
-        {TAB_GROUPS.map((entry) => {
+        {grupy.map((entry) => {
           if (entry.type === 'standalone') {
             if (!visible.has(entry.tab)) return null
             const Icon = entry.Icon
@@ -261,6 +312,40 @@ export default function Sidebar({ visibleTabs, activeTab, onChange, reviewCount 
           )
         })}
       </nav>
+
+      {/* Stopka: pomoc, zgłoszenia, ekran startowy */}
+      <div className="sidebar-stopka">
+        {STOPKA.filter((s) => visible.has(s.tab)).map(({ tab, label, Icon }) => (
+          <button
+            key={tab}
+            type="button"
+            className={`sidebar-item sidebar-item--stopka ${activeTab === tab ? 'sidebar-item--active' : ''}`}
+            onClick={() => onChange(tab)}
+            title={collapsed ? label : undefined}
+          >
+            <Icon size={14} className="sidebar-item-icon" />
+            <span className="sidebar-item-text">{label}</span>
+          </button>
+        ))}
+        {onSetStart && !collapsed && (
+          activeTab === startTab ? (
+            <div className="sidebar-start" title="Ten ekran otwiera się po zalogowaniu">
+              <Pin size={12} aria-hidden="true" />
+              <span>Ekran startowy</span>
+              {startWlasny && (
+                <button type="button" className="sidebar-start-link" onClick={() => onSetStart(null)} title="Wróć do ekranu startowego ustawionego dla Twojej roli">
+                  przywróć domyślny
+                </button>
+              )}
+            </div>
+          ) : moznaUstawicNaStart(activeTab) && visible.has(activeTab) ? (
+            <button type="button" className="sidebar-start sidebar-start--ustaw" onClick={() => onSetStart(activeTab)} title="Po zalogowaniu program otworzy się na tym ekranie (na tym komputerze)">
+              <Pin size={12} aria-hidden="true" />
+              <span>Zaczynaj od tego ekranu</span>
+            </button>
+          ) : null
+        )}
+      </div>
 
       {/* Wersja */}
       <div className="sidebar-version">v{__APP_VERSION__}</div>

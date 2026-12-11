@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MENU_SHORTCUTS, TAB_GROUPS } from '../components/Sidebar'
+import { MENU_SHORTCUTS, STOPKA, TAB_GROUPS, grupyDlaRoli } from '../components/Sidebar'
 import { TABS, WAREHOUSE_SUB_TABS, WAREHOUSE_TABS, WAREHOUSE_TAB_SUBTABS } from '../constants'
 import { tabsForUserDepartment } from '../utils'
 
@@ -11,6 +11,7 @@ function menuTabs(): string[] {
     if (g.type === 'standalone') out.push(g.tab)
     else out.push(...g.tabs)
   }
+  out.push(...STOPKA.map((s) => s.tab))
   return out
 }
 
@@ -34,10 +35,28 @@ describe('menu boczne — układ', () => {
       TAB_GROUPS.filter((g) => g.type === 'group').map((g) => [g.type === 'group' ? g.id : '', g.type === 'group' ? [...g.tabs] : []]),
     )
     expect(byId.orders).toEqual(['STA', 'Disting', 'ST', 'Techniczne', 'Bastion', 'DrzwiWewnetrzne', 'Aluminium', 'Weryfikacja', 'Archiwum'])
-    expect(byId.production).toEqual(['Wysyłka', 'Wysyłki', 'Etykiety', 'Szkło', 'ZKP'])
-    expect(byId.warehouse).toEqual([...WAREHOUSE_TABS])
+    // 11.12 (audyt UX, etap 3): Wysyłka i kurier w Logistyce, Szkło w Magazynie
+    expect(byId.production).toEqual(['Etykiety', 'ZKP'])
+    expect(byId.logistics).toEqual(['Wysyłka', 'Wysyłki'])
+    expect(byId.warehouse).toEqual(['Stany', 'Szkło', ...WAREHOUSE_TABS.filter((t) => t !== 'Stany')])
     expect(byId.analytics).toEqual(['Statystyki', 'Audyt'])
     expect(byId.settings).toEqual(['Konfiguracja', 'Kontrahenci', 'Użytkownicy', 'Integracje'])
+  })
+})
+
+describe('menu boczne — kolejność według roli', () => {
+  const klucze = (role: string) => grupyDlaRoli(role).map((g) => (g.type === 'group' ? g.id : g.tab))
+
+  it('magazyn zaczyna od Magazynu i Logistyki', () => {
+    for (const r of ['magazynier', 'kierownik_magazynu']) {
+      expect(klucze(r).slice(0, 4)).toEqual(['Pulpit', 'Moje stanowisko', 'warehouse', 'logistics'])
+    }
+  })
+
+  it('pozostałe role mają układ podstawowy, bez gubienia grup', () => {
+    expect(grupyDlaRoli('admin')).toBe(TAB_GROUPS)
+    expect(grupyDlaRoli('obsluga_klienta')).toBe(TAB_GROUPS)
+    expect([...klucze('magazynier')].sort()).toEqual([...klucze('admin')].sort())
   })
 })
 

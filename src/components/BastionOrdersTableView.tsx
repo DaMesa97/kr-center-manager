@@ -335,7 +335,7 @@ function BastionOrdersTableView({
         },
       },
       textCol('notes_2', 'UWAGI 2', f('bastion_notes_2')),
-      releaseCol(ctx, { label: 'ZREALIZOWANE', noun: 'realizację', thClassName: 'release-date-th' }),
+      releaseCol(ctx, { thClassName: 'release-date-th' }),
       textCol('client_order_number', 'NUMER ZAMÓWIENIA KLIENTA', (o) => o.client_order_number),
     ]
     // WARTOŚĆ KONFIGURATOR usunięta z tabel (decyzja Tymka 2026-10-22)

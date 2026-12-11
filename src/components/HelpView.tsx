@@ -22,9 +22,18 @@ const SECTIONS: Section[] = [
   {
     id: 'co-nowego',
     title: '✨ Co nowego',
-    keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie',
+    keywords: 'nowości zmiany changelog wersja beta reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane',
     body: (
       <>
+        <h4>Wersja 1.1.38: menu według pracy, własny ekran startowy, jedno słowo na jedną rzecz</h4>
+        <ul>
+          <li><b>Menu</b>: nowa grupa <b>Logistyka</b> (Wysyłka, Wysyłki kurierem) — wcześniej siedziały w Produkcji. <b>Szkło</b> przeszło do grupy Magazyn. Pomoc i Zgłoszenia są na dole menu. Magazynierzy mają grupę Magazyn na samej górze.</li>
+          <li>Przy długim menu (kierownicy, administratorzy) otwarta jest tylko grupa, w której pracujesz — reszta zwija się sama, liczniki widać przy nazwach grup.</li>
+          <li><b>Ekran startowy</b>: na dole menu jest „Zaczynaj od tego ekranu” — program po zalogowaniu otworzy się tam, gdzie chcesz (zapamiętane na tym komputerze). „Przywróć domyślny” wraca do ustawienia dla roli: kierownicy — Pulpit, magazyn — Stany, pracownicy z przypisanymi etapami — Moje stanowisko, pozostali — lista zleceń.</li>
+          <li><b>Słownik</b>: „Zlecenia”, nie „Zamówienia” — grupa w menu, tytuły list (Zlecenia STA, Zlecenia Bastion…), przycisk „+ Nowe zlecenie”. Zamówienia to teraz tylko towar od dostawców (Magazyn → Zamawianie → „Do dostawców”). Zlecenie z datą wydania to <b>WYDANE</b> we wszystkich kategoriach (także Bastion i reklamacje), filtr „Ukryj wydane”. „Zrealizowane w Optimie” zostaje — to stan RO w Optimie.</li>
+          <li><b>Pulpit</b>: nowa kolejka <b>„Problemy z hali”</b> — numery zleceń, przy których pracownik zgłosił problem; klik otwiera kartę zlecenia.</li>
+          <li>Pasek u góry: „17 zleceń po terminie · 16 zbliża się do terminu” (zamiast „zamówień przeterminowanych”).</li>
+        </ul>
         <h4>Wersja 1.1.37: karta zlecenia z boku, szukanie w nagłówku, powiadomienia prowadzą do zlecenia</h4>
         <ul>
           <li><b>Karta zlecenia</b>: klik w wiersz listy (STA, Disting, ST, Bastion, Techniczne) otwiera kartę z prawej strony — lista zostaje obok, klik w inny wiersz pokazuje kolejne zlecenie, <b>Esc</b> albo ✕ zamyka. Na karcie: gdzie jest zlecenie (Produkcja → Wydane → W trasie), termin, Optima (RO), problem z hali, etapy z inicjałami i godziną odhaczenia, specyfikacja, magazyn (braki i rezerwacje) i historia etapów. Przyciski: Edytuj (kierownik) / Pełne dane zlecenia, Komentarze, Drukuj etykietę, Historia zmian.</li>
@@ -395,9 +404,10 @@ const SECTIONS: Section[] = [
         </ul>
         <h4>Menu po porządkach (beta.86)</h4>
         <ul>
-          <li><b>Zamówienia</b> — kategorie, a pod nimi <b>Weryfikacja</b> (duble, braki numerów, błędy ERP) i <b>Zakończone</b> (archiwum zrealizowanych zamówień).</li>
-          <li><b>Produkcja</b> — Wysyłka, Etykiety i druk, ZKP AS 75EI.</li>
-          <li><b>Magazyn</b> — pięć pozycji zamiast jednej z trzynastoma przyciskami: <b>Stany</b> (stany, rezerwacje, ruchy), <b>Komponenty</b> (kartoteka, receptury), <b>Dokumenty PZ / MM</b>, <b>Zamawianie</b> (sugestie, alerty, prognozy, zamówienia do dostawców), <b>Inwentaryzacja</b>.</li>
+          <li><b>Zlecenia</b> — kategorie, a pod nimi <b>Weryfikacja</b> (duble, braki numerów, błędy ERP) i <b>Zakończone</b> (archiwum wydanych zleceń).</li>
+          <li><b>Produkcja</b> — Etykiety i druk, ZKP AS 75EI.</li>
+          <li><b>Logistyka</b> (od 1.1.38) — Wysyłka, Wysyłki kurierem.</li>
+          <li><b>Magazyn</b> — <b>Stany</b> (stany, rezerwacje, ruchy), <b>Szkło</b> (lista szyb do naświetlenia), <b>Komponenty</b> (kartoteka, receptury), <b>Dokumenty PZ / MM</b>, <b>Zamawianie</b> (sugestie, alerty, prognozy, zamówienia do dostawców), <b>Inwentaryzacja</b>.</li>
           <li><b>Analizy</b> — Statystyki (także „Zużycie magazynu") i Audyt.</li>
           <li><b>Ustawienia</b> — Konfiguracja (ze szablonami etykiet), Kontrahenci (klienci <i>i</i> dostawcy), Użytkownicy, Integracje (klucze API, Make / Optima).</li>
           <li>Plakietki liczą tylko to, co wymaga decyzji: Weryfikacja — rzeczy do sprawdzenia, Wysyłka — po terminie, Zamawianie — alerty braków.</li>
@@ -452,7 +462,7 @@ const SECTIONS: Section[] = [
         </ul>
         <h4>Interfejs</h4>
         <ul>
-          <li><b>Panel boczny (lewa strona)</b> — nawigacja po zakładkach. Zakładki pogrupowane: Zamówienia, Produkcja, Magazyn, Administracja. Widzisz tylko to, do czego masz uprawnienia.</li>
+          <li><b>Panel boczny (lewa strona)</b> — nawigacja po zakładkach. Zakładki pogrupowane: Zlecenia, Produkcja, Logistyka, Magazyn, Analizy, Ustawienia; na dole Pomoc, Zgłoszenia i ustawienie ekranu startowego. Widzisz tylko to, do czego masz uprawnienia.</li>
           <li><b>Zwijanie panelu</b> — strzałka ‹ › u góry panelu zwija go do paska ikon (ustawienie się zapamiętuje).</li>
           <li><b>Dzwonek 🔔</b> — powiadomienia (np. nowe zamówienia z konfiguratora do weryfikacji).</li>
           <li><b>Zgłoś uwagę</b> — pływający przycisk w prawym dolnym rogu; każdy może zgłosić błąd lub pomysł.</li>
@@ -758,7 +768,7 @@ const SECTIONS: Section[] = [
           <li><b>Użytkownicy</b> — konta, role, przypisane kategorie, przypisane etapy pracowników („Etapy produkcji"). Hasła nadaje się przy tworzeniu konta. Kierownik działu widzi tu tylko pracowników produkcji ze swoich kategorii: zakłada konta, resetuje hasła, przypisuje etapy, dezaktywuje; ról nie zmienia i kont nie usuwa.</li>
           <li><b>Integracje</b> — <i>Klucze API</i> dla konfiguratora i arkusza Excel (generowanie, dezaktywacja, statystyki użycia i limity) oraz <i>Make / Optima</i>: adres webhooka do „Ponów wysyłkę do Optimy" (RO).</li>
         </ul>
-        <p className="help-note">Zakończone (archiwum zrealizowanych zleceń) są w grupie Zamówienia, Audyt w Analizach.</p>
+        <p className="help-note">Zakończone (archiwum wydanych zleceń) są w grupie Zlecenia, Audyt w Analizach.</p>
       </>
     ),
   },
