@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useZkp } from '../../hooks/useZkp'
 import { ZKP_ROLE_LABELS } from '../../constants'
 import { zkpCanDecide, zkpCanReceive } from '../../lib/zkp'
+import { isAdminRole } from '../../lib/permissions'
 import ZkpReceiptsPanel from './ZkpReceiptsPanel'
 import ZkpSuppliersPanel from './ZkpSuppliersPanel'
 import ZkpCriticalPanel from './ZkpCriticalPanel'
@@ -67,7 +68,7 @@ export default function ZkpView({ currentUser, isManager, pushToast }: Props) {
 
       {sub === 'tabliczka' && <ZkpTracePanel zkp={zkp} roles={roles} isManager={isManager} pushToast={pushToast} />}
       {sub === 'wyroby' && <ZkpProductsPanel zkp={zkp} roles={roles} isManager={isManager} pushToast={pushToast} />}
-      {sub === 'deklaracje' && <ZkpDeclarationsPanel roles={roles} isAdmin={currentUser?.role === 'admin'} pushToast={pushToast} />}
+      {sub === 'deklaracje' && <ZkpDeclarationsPanel roles={roles} isAdmin={isAdminRole(currentUser?.role)} pushToast={pushToast} />}
       {sub === 'przyjecia' && <ZkpReceiptsPanel zkp={zkp} canReceive={canReceive} canDecide={canDecide} onGoTo={setSub} />}
       {sub === 'dostawcy' && <ZkpSuppliersPanel zkp={zkp} canEdit={canDecide} />}
       {sub === 'komponenty' && <ZkpCriticalPanel zkp={zkp} canEdit={canDecide} />}

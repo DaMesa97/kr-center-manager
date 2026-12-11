@@ -93,7 +93,7 @@ export default function StockShortageDialog({
             </div>
             <p className="shortage-dialog-hint stage-confirm-details">
               Program pokazuje, że tych części nie ma na stanie. Jeśli etap jest zrobiony, kliknij
-              <strong> „Zrobione mimo braku"</strong> — magazyn dostanie o tym informację. Nic nie psujesz.
+              <strong> „Zrobione mimo braku"</strong> — brak zapisze się w historii i kierownik go zobaczy. Jeśli części naprawdę brakuje na półce, powiedz o tym magazynowi. Nic nie psujesz.
             </p>
           </>
         )}

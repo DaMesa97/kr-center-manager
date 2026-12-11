@@ -593,7 +593,7 @@ function InternalDoorOrderDetailsModal({
             <WzrWewSekcja
               order={order}
               items={items}
-              canEdit={isManager || String(currentUser.role) === 'magazynier' || String(currentUser.role) === 'obsluga_klienta' || (currentUser.role === 'worker' && currentUser.department === 'magazyn')}
+              canEdit={isManager || String(currentUser.role) === 'magazynier' || String(currentUser.role) === 'obsluga_klienta' || currentUser.role === 'sprzedawca' || (currentUser.role === 'worker' && currentUser.department === 'magazyn')}
               pushToast={pushToast}
             />
           )}
