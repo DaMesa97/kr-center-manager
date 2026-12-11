@@ -236,15 +236,15 @@ export default function DocumentDetailsModal({
     if (powod.trim().length < 3) { pushToast?.('Wpisz powód korekty (co najmniej 3 znaki)', 'error'); return }
     const ok = await appConfirm(
       `Korekta ${movementType} ${referenceDoc}:\n${w.opis.join('\n')}\n\nPowód: ${powod.trim()}\n\n${
-        movementType === 'PZ' ? 'Różnica zejdzie ze stanu magazynu' : 'Różnica wróci na magazyn, z którego przesunięto'
-      }${movementType === 'PZ' ? ', a przyjęta ilość na zamówieniu ZD (jeśli PZ było z ZD) się zmniejszy' : ''}. W historii zostanie ruch KOR z powodem. Brakujący towar przyjmuje się nowym PZ.`,
+        movementType === 'PZ' ? 'Różnica zejdzie ze stanu magazynu' : 'Różnica wróci na magazyn, z którego przesunięto, razem z rezerwacjami zleceń, które się już nie zmieszczą'
+      }${movementType === 'PZ' ? ', a przyjęta ilość na zamówieniu ZD (jeśli PZ było z ZD) się zmniejszy — zrealizowane ZD wróci do „częściowo przyjęte” i brakująca ilość znów będzie „w drodze”' : ''}. Zlecenia, którym zabraknie materiału, dostaną znacznik braku. W historii zostanie ruch KOR z powodem. Brakujący towar przyjmuje się nowym PZ.`,
       { title: `Korekta ${movementType} ${referenceDoc}`, confirmLabel: `Tak, koryguj ${referenceDoc}`, cancelLabel: 'Nie, wróć' },
     )
     if (!ok) return
     setZapis(true)
     const wyslij = (force: boolean) =>
       supabase.rpc('correct_warehouse_document', { p_kind: movementType, p_ref: referenceDoc, p_items: w.pozycje, p_powod: powod.trim(), p_force: force })
-    let { error } = await wyslij(false)
+    let { data, error } = await wyslij(false)
     if (error?.code === 'P0402') {
       const mimo = await appConfirm(`${error.message}\n\nSkorygować mimo to? Stan na magazynie będzie ujemny, aż ktoś go wyrówna spisem z natury.`, {
         title: 'Stan zejdzie poniżej zera',
@@ -252,14 +252,23 @@ export default function DocumentDetailsModal({
         cancelLabel: 'Nie, wróć',
       })
       if (!mimo) { setZapis(false); return }
-      ({ error } = await wyslij(true))
+      ({ data, error } = await wyslij(true))
     }
     setZapis(false)
     if (error) {
       pushToast?.(error.code === 'PGRST202' ? 'Korekta niedostępna — brak funkcji w bazie (migracja korekta_pz_mm)' : `Korekta nie zapisana: ${error.message}`, 'error')
       return
     }
-    pushToast?.(`Skorygowano ${referenceDoc} (${w.pozycje.length} poz.) — ruch KOR w historii`, 'success')
+    const wynik = (data ?? {}) as { rezerwacje_przeniesione?: number; rezerwacje_zlecen?: number; zd_otwarte?: string[] }
+    const dopiski: string[] = []
+    if (Number(wynik.rezerwacje_przeniesione) > 0) {
+      dopiski.push(`rezerwacje ${wynik.rezerwacje_zlecen ?? ''} zleceń (${Number(wynik.rezerwacje_przeniesione)}) wróciły na magazyn źródłowy`)
+    }
+    if (wynik.zd_otwarte?.length) dopiski.push(`${wynik.zd_otwarte.join(', ')} wróciło do „częściowo przyjęte” — reszta znów w drodze`)
+    pushToast?.(
+      `Skorygowano ${referenceDoc} (${w.pozycje.length} poz.) — ruch KOR w historii${dopiski.length ? `. ${dopiski.join('; ')}` : ''}`,
+      'success',
+    )
     setWpisane(null)
     setPowod('')
     setOdswiez((n) => n + 1)
