@@ -68,6 +68,21 @@ export function stockLevelHint(level: StockLevel): string {
   }
 }
 
+/** 12.12: fizyczny stan poniżej zera — wydano więcej, niż przyjęto (brak PZ / towar na innym magazynie) */
+export const UJEMNY_STAN_HINT =
+  'Fizyczny stan poniżej zera: wydano więcej, niż przyjęto. Najczęściej dostawa nie została przyjęta na PZ ' +
+  'albo towar leży na innym magazynie (wtedy przesunięcie MM). Wyrównuje to PZ, MM albo spis z natury.'
+
+/** Półka z ujemnym stanem fizycznym */
+export function isUjemnaPolka(r: { quantity: number }): boolean {
+  return Number(r.quantity) < 0
+}
+
+/** Komponent (widok „Wszystkie”) z co najmniej jedną półką na minusie */
+export function maUjemnaPolke(r: { shelves: Array<{ quantity: number }> }): boolean {
+  return r.shelves.some(isUjemnaPolka)
+}
+
 /** Czy poziom to realny problem (liczniki, eksport braków) */
 export function isStockProblem(level: StockLevel): boolean {
   return level === 'critical' || level === 'covered' || level === 'low'

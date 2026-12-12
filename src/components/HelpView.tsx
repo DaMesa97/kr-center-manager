@@ -25,6 +25,11 @@ const SECTIONS: Section[] = [
     keywords: 'nowości zmiany changelog wersja beta podpowiedź pilne na zapas szybciej para disting plus titan dzień wolny święto przerwa zaległe strzałki kolejność wstrzymana reklamacja stare zlecenia ukryto stare pokaż hala karta zlecenia kliknięcie plan produkcji kategoria zatwierdź tydzień kierownik działu podgląd plan dnia titan disting plus gotowe już odhaczony reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone zmień dzień produkcji hurtem kolumny biuro produkcja dane z na żywo wspólny okres audyt historia zmian kto zmienił szczegóły otwórz zlecenie statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
     body: (
       <>
+        <h4>Wersja 1.1.62: ujemne stany w Magazynie, Techniczne zamykane z Optimy</h4>
+        <ul>
+          <li>Magazyn → Stany: nowy filtr <b>Ujemny stan</b> (widoczny, gdy coś jest na minusie). Ujemny stan fizyczny jest na czerwono — po najechaniu podpowiedź: wydano więcej, niż przyjęto, czyli zwykle dostawa nie została przyjęta na PZ albo towar leży na innym magazynie (wtedy MM). Wyrównuje to PZ, MM albo spis z natury.</li>
+          <li>Techniczne (TECHNIC 01 i UNI-45) zamykają się same, gdy RO w Optimie jest zrealizowane — zlecenie z arkusza łączy się z RO po numerze RO w numerze zamówienia klienta albo po numerze obcym i firmie. Zlecenia bez numeru klienta trzeba nadal zamknąć w arkuszu.</li>
+        </ul>
         <h4>Wersja 1.1.61: Statystyki kategorii za wybrany okres</h4>
         <ul>
           <li>Statystyki STA, Disting, ST, Techniczne, Bastion i Drzwi wewnętrzne mają u góry wybór okresu jak „Cała firma”: Cała historia, Ten rok, Dziś, Wczoraj, Ten tydzień, Ten miesiąc, Poprzedni miesiąc, Zakres… Okres zostaje zapamiętany i jest wspólny dla wszystkich kategorii.</li>

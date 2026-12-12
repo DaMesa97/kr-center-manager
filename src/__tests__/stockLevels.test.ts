@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   aggregateStockLevels, buildStockShortageCsv, compareByStockLevel, countStockLevels, parseMinInput, stockLevelRank,
+  isUjemnaPolka, maUjemnaPolke,
 } from '../lib/stockLevels'
 import type { StockLevelRow } from '../types'
 
@@ -61,5 +62,26 @@ describe('stockLevels — agregacja i kolejność', () => {
     const lines = csv.split('\r\n')
     expect(lines[0].startsWith('﻿Komponent;Kod;Magazyn;Poziom')).toBe(true)
     expect(lines[1]).toBe('"Skrzydło; test";K1;MARKLOWICKA;Krytyczny;0;18;-18;0;20.11.2026;;18;szt')
+  })
+})
+
+describe('ujemny stan fizyczny (12.12 — brak PZ)', () => {
+  it('półka na minusie, zero i plus nie', () => {
+    expect(isUjemnaPolka(row({ quantity: -0.25 }))).toBe(true)
+    expect(isUjemnaPolka(row({ quantity: 0 }))).toBe(false)
+    expect(isUjemnaPolka(row({ quantity: 5 }))).toBe(false)
+  })
+  it('komponent: wystarczy jedna półka na minusie, nawet gdy suma dodatnia', () => {
+    const [agg] = aggregateStockLevels([
+      row({ stock_id: 1, warehouse_id: 1, quantity: 100 }),
+      row({ stock_id: 2, warehouse_id: 2, quantity: -6 }),
+    ])
+    expect(agg.total).toBe(94)
+    expect(maUjemnaPolke(agg)).toBe(true)
+    const [ok] = aggregateStockLevels([row({ quantity: 3 })])
+    expect(maUjemnaPolke(ok)).toBe(false)
+  })
+  it('rezerwacje ponad stan (dostępne < 0) to nie ujemny stan fizyczny', () => {
+    expect(isUjemnaPolka(row({ quantity: 2, reserved_quantity: 10, available_quantity: -8 }))).toBe(false)
   })
 })

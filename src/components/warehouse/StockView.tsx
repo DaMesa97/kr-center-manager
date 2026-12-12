@@ -22,10 +22,11 @@ import { appConfirm } from '../../lib/appDialogs'
 import {
   aggregateStockLevels, buildStockRowsCsv, buildStockShortageCsv, compareByStockLevel, countStockLevels, isStockProblem, minSourceLabel,
   parseMinInput, stockLevelHint, stockLevelLabel, type AggregatedStockLevelRow,
+  isUjemnaPolka, maUjemnaPolke, UJEMNY_STAN_HINT,
 } from '../../lib/stockLevels'
 import { formatIlosc } from '../../lib/magazynFormat'
 
-type LevelFilter = StockLevel | 'problems' | null
+type LevelFilter = StockLevel | 'problems' | 'ujemne' | null
 type SortMode = 'worst' | 'alpha'
 
 const PREFS_KEY = 'kr-stock-view'
@@ -56,6 +57,14 @@ function formatDatePl(d: string | null | undefined): string {
 
 const orDash = (v: string | null | undefined) => (v?.trim() ? v : '—')
 const fmtQty = formatIlosc
+
+// 12.12: ujemny stan fizyczny na czerwono, z podpowiedzią (brak PZ / MM)
+const renderFizyczne = (qty: number) =>
+  qty < 0 ? (
+    <strong style={{ color: '#c62828' }} title={UJEMNY_STAN_HINT}>{fmtQty(qty)}</strong>
+  ) : (
+    fmtQty(qty)
+  )
 
 const renderAvailableCell = (available: number) => (
   <strong style={available < 0 ? { color: '#c62828' } : undefined}>{fmtQty(available)}</strong>
@@ -218,10 +227,18 @@ function StockView({
     [sortMode],
   )
 
-  const shelfRows = useMemo(() => sortRows(shelfRowsBase.filter((r) => matchesLevel(r.level))), [shelfRowsBase, matchesLevel, sortRows])
+  const shelfRows = useMemo(
+    () => sortRows(shelfRowsBase.filter((r) => (levelFilter === 'ujemne' ? isUjemnaPolka(r) : matchesLevel(r.level)))),
+    [shelfRowsBase, matchesLevel, sortRows, levelFilter],
+  )
   const aggregatedRows = useMemo(
-    () => sortRows(aggregatedBase.filter((r) => matchesLevel(r.level))),
-    [aggregatedBase, matchesLevel, sortRows],
+    () => sortRows(aggregatedBase.filter((r) => (levelFilter === 'ujemne' ? maUjemnaPolke(r) : matchesLevel(r.level)))),
+    [aggregatedBase, matchesLevel, sortRows, levelFilter],
+  )
+  // 12.12: ujemny stan fizyczny = zwykle dostawa nieprzyjęta na PZ
+  const ujemneCount = useMemo(
+    () => (isAllWarehouses ? aggregatedBase.filter(maUjemnaPolke).length : shelfRowsBase.filter(isUjemnaPolka).length),
+    [isAllWarehouses, aggregatedBase, shelfRowsBase],
   )
 
   // zaznaczenie żyje tylko wśród widocznych półek
@@ -499,7 +516,7 @@ function StockView({
       { key: 'name', label: 'NAZWA', sortValue: (r) => r.component_name, render: (r) => orDash(r.component_name) },
       { key: 'category', label: 'KATEGORIA', stackUnder: 'name', sortValue: (r) => r.component_category, render: (r) => orDash(r.component_category) },
       { key: 'unit', label: 'JEDN.', stackUnder: 'qty', sortValue: (r) => r.component_unit, render: (r) => orDash(r.component_unit) },
-      { key: 'qty', label: 'FIZYCZNE', sortValue: (r) => r.quantity, render: (r) => fmtQty(r.quantity) },
+      { key: 'qty', label: 'FIZYCZNE', sortValue: (r) => r.quantity, render: (r) => renderFizyczne(r.quantity) },
       { key: 'reserved', label: 'ZAREZERW.', stackUnder: 'qty', sortValue: (r) => r.reserved_quantity, render: (r) => (r.reserved_quantity ? fmtQty(r.reserved_quantity) : '—') },
       { key: 'available', label: 'DOSTĘPNE', sortValue: (r) => r.available_quantity, render: (r) => renderAvailableCell(r.available_quantity) },
       { key: 'incoming', label: 'W DRODZE', sortValue: (r) => r.incoming_qty, render: (r) => renderIncomingCell(r.incoming_qty, r.earliest_eta, r.open_pos) },
@@ -531,7 +548,7 @@ function StockView({
             ? `${w.code}: ${stockLevelLabel(shelf.level)} · dostępne ${fmtQty(shelf.available_quantity)}${shelf.shortage > 0 ? ` · do zamówienia ${fmtQty(shelf.shortage)}` : ''}`
             : undefined
         },
-        render: (r) => (w.id in r.quantities ? fmtQty(r.quantities[w.id]) : '—'),
+        render: (r) => (w.id in r.quantities ? renderFizyczne(r.quantities[w.id]) : '—'),
       }),
     ),
     { key: 'total', label: 'FIZYCZNE', sortValue: (r) => r.total, render: (r) => fmtQty(r.total) },
@@ -618,7 +635,7 @@ function StockView({
       type="button"
       className={`stock-level-chip${cls ? ` stock-level-chip--${cls}` : ''}${levelFilter === key ? ' stock-level-chip--active' : ''}`}
       aria-pressed={levelFilter === key}
-      title={key === 'problems' ? 'Krytyczne + pokryte dostawą + niskie' : stockLevelHint(key)}
+      title={key === 'problems' ? 'Krytyczne + pokryte dostawą + niskie' : key === 'ujemne' ? UJEMNY_STAN_HINT : stockLevelHint(key)}
       onClick={() => setLevelFilter(key)}
     >
       {label} <span className="stock-level-chip__count">{count}</span>
@@ -714,11 +731,20 @@ function StockView({
         <span className="stock-level-bar__sep" aria-hidden />
         {levelChip('ok', 'OK', counts.ok)}
         {levelChip('inactive', 'Nieaktywne', counts.inactive)}
+        {ujemneCount > 0 || levelFilter === 'ujemne' ? (
+          <>
+            <span className="stock-level-bar__sep" aria-hidden />
+            {levelChip('ujemne', 'Ujemny stan', ujemneCount, 'critical')}
+          </>
+        ) : null}
         <span className="stock-level-bar__sep" aria-hidden />
         <span className="stock-min-src">Sortuj:</span>
         <button type="button" className={`btn btn-sm ${sortMode === 'worst' && !sort ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setSortMode('worst')}>Najpierw braki</button>
         <button type="button" className={`btn btn-sm ${sortMode === 'alpha' && !sort ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setSortMode('alpha')}>Alfabetycznie</button>
       </div>
+      {levelFilter === 'ujemne' ? (
+        <p className="stock-min-src" style={{ margin: '0 0 10px' }}>{UJEMNY_STAN_HINT}</p>
+      ) : null}
 
       {canEdit && !isAllWarehouses && selected.size > 0 ? (
         <div className="stock-bulk-bar">
