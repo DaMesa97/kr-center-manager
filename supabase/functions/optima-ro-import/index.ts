@@ -367,7 +367,8 @@ async function technicWstecz(body: any, startMs: number) {
 }
 
 async function przetworzDokument(baza: string, tok: string, doc: any, stat: Record<string, number>) {
-  await technic(baza, doc, stat);
+  // błąd zamykania Techniczne nie może blokować importu RO drzwi wewnętrznych
+  try { await technic(baza, doc, stat); } catch (_) { stat.technic_bledy = (stat.technic_bledy ?? 0) + 1; }
   const pozycje: any[] = [];
   for (const el of doc.elements ?? []) {
     if (!el.code) continue;
