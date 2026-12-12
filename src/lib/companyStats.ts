@@ -14,6 +14,7 @@ import type { Complaint, Order } from '../types'
 import { isReleaseDateEmpty } from '../utils'
 import { isExtraCancelled } from './orderCancelled'
 import { titanGroupValue } from './titanGroup'
+import { TITAN, statKategoria } from './statKategoria'
 import { mediana } from './mediana'
 
 /** Kategorie, których konfigurator nie wysyła (Tymek 26.11) — poza udziałem „z konfiguratora” */
@@ -80,12 +81,13 @@ export function isCancelledComplaint(c: Complaint): boolean {
 
 /**
  * Rekord łączony liczony przez partnera, nie sam: nogi STA i ST trójki Titan (liczy się
- * rekord Bastion) oraz skrzydło STA pary Disting Plus (liczy się rekord Disting).
+ * rekord Bastion — w Statystykach w kategorii „Titan”, 12.12) oraz skrzydło STA pary Disting Plus (liczy się rekord Disting).
  * Bez tego firma, która zamówiła 1 Titan, miała w statystykach 3 sztuki.
  */
 export function isLinkedSecondary(o: Order): boolean {
   const ef = o.extra_fields as Record<string, unknown> | null | undefined
-  if (titanGroupValue(ef?.titan_group) != null && o.category !== 'Bastion') return true
+  // z bazy (stat_zlecenia_v) rekord Bastion zestawu przychodzi już z kategorią „Titan”
+  if (titanGroupValue(ef?.titan_group) != null && o.category !== 'Bastion' && o.category !== TITAN) return true
   if (o.linked_order_id != null && o.category === 'STA' && /DISTING\s*PLUS/i.test(String(o.system ?? ''))) return true
   return false
 }
@@ -112,7 +114,10 @@ export const PRZENIESIENIE_Z_EXCELA = '2026-11-06'
 
 /** Data wydania nieprawdziwa: z masowego przeniesienia z Excela (do 06.11 włącznie) — nie do liczenia czasu realizacji. */
 export function dataWydaniaSzacunkowa(o: Pick<Order, 'extra_fields'> & { release_date?: string | null }): boolean {
-  if ((o.extra_fields as Record<string, unknown> | null | undefined)?.release_date_szacunkowa !== true) return false
+  const ef = o.extra_fields as Record<string, unknown> | null | undefined
+  // 12.12: zestawy Titan wydane hurtową datą 21.11 (dopisanie wydań ST po poprawce synchronizacji) — znacznik z widoku stat_zlecenia_v
+  if (ef?.wydanie_hurtowe === true) return true
+  if (ef?.release_date_szacunkowa !== true) return false
   return String(o.release_date ?? '').slice(0, 10) <= PRZENIESIENIE_Z_EXCELA
 }
 
@@ -338,7 +343,7 @@ export function computeCompanyStats(
     if (!(KONFIGURATOR_POZA as readonly string[]).includes(String(o.category ?? ''))) configuratorEligible += 1
     const d = String(o.order_date || (o as { created_at?: string }).created_at || '').slice(0, 10)
     if (d && (!lastOrderDate || d > lastOrderDate)) lastOrderDate = d
-    const cat = String(o.category || '(brak)')
+    const cat = statKategoria(o) || '(brak)'
     byCategory.set(cat, (byCategory.get(cat) ?? 0) + q)
     const model = (o.model || '').trim() || '(brak)'
     byModel.set(model, (byModel.get(model) ?? 0) + q)

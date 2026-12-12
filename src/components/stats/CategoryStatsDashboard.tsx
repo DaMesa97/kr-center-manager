@@ -184,8 +184,8 @@ export default function CategoryStatsDashboard({ category, podsumowanie, loading
   }
 
   const opisOkresu = zOkresu ? 'wybrany okres' : 'cała historia'
-  // jak „Cała firma”: zlecenie logiczne liczy się raz — skrzydło STA pary Disting Plus w Disting, zestaw Titan w Bastionie
-  const PARY = 'Jak w „Cała firma”: skrzydło STA pary Disting Plus liczy się w Disting, zestaw Titan w Bastionie (wykresy niżej pokazują wszystkie wiersze tej kategorii).'
+  // jak „Cała firma”: zlecenie logiczne liczy się raz — skrzydło STA pary Disting Plus w Disting; zestaw Titan (12.12) w osobnej kategorii Titan
+  const PARY = 'Jak w „Cała firma”: skrzydło STA pary Disting Plus liczy się w Disting, a zestaw Titan (STA+ST+Bastion) raz, w osobnej kategorii Titan — nie ma go w STA, ST ani Bastionie.'
   const notka = { fontWeight: 400, fontSize: '0.8em', color: '#6b7280' } as const
 
   return (

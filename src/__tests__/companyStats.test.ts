@@ -187,7 +187,8 @@ describe('companyStats — porządek nazw firm (Tymek 20.11)', () => {
       { name: 'TORINO 13B', value: 1 },
       { name: 'ASTRE 35B', value: 1 },
     ])
-    expect(s.byCategory.map((c) => c.name).sort()).toEqual(['Bastion', 'Disting', 'STA'])
+    // 12.12: zestaw Titan w osobnej kategorii „Titan”
+    expect(s.byCategory.map((c) => c.name).sort()).toEqual(['Disting', 'STA', 'Titan'])
     expect(companyNames(orders)[0].count).toBe(3)
   })
 })

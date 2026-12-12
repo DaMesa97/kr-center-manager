@@ -36,7 +36,8 @@ type StatsViewProps = {
   monthlyConsumption: ComponentProps<typeof MonthlyConsumptionView>
 }
 
-const PRODUCTION_SUB_TABS = ['STA', 'Disting', 'ST', 'Techniczne', 'Bastion']
+// 12.12: Titan osobno — zestaw STA+ST+Bastion liczony raz, nie pokazuje się w STA, ST ani Bastionie
+const PRODUCTION_SUB_TABS = ['STA', 'Disting', 'ST', 'Techniczne', 'Bastion', 'Titan']
 
 function StatsView({
   summary,

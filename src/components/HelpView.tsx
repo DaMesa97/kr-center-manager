@@ -22,9 +22,15 @@ const SECTIONS: Section[] = [
   {
     id: 'co-nowego',
     title: '✨ Co nowego',
-    keywords: 'nowości zmiany changelog wersja beta podpowiedź pilne na zapas szybciej para disting plus titan dzień wolny święto przerwa zaległe strzałki kolejność wstrzymana reklamacja stare zlecenia ukryto stare pokaż hala karta zlecenia kliknięcie plan produkcji kategoria zatwierdź tydzień kierownik działu podgląd plan dnia titan disting plus gotowe już odhaczony reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone zmień dzień produkcji hurtem kolumny biuro produkcja dane z na żywo wspólny okres audyt historia zmian kto zmienił szczegóły otwórz zlecenie statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
+    keywords: 'titan osobno statystyki zestaw nowości zmiany changelog wersja beta podpowiedź pilne na zapas szybciej para disting plus titan dzień wolny święto przerwa zaległe strzałki kolejność wstrzymana reklamacja stare zlecenia ukryto stare pokaż hala karta zlecenia kliknięcie plan produkcji kategoria zatwierdź tydzień kierownik działu podgląd plan dnia titan disting plus gotowe już odhaczony reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone zmień dzień produkcji hurtem kolumny biuro produkcja dane z na żywo wspólny okres audyt historia zmian kto zmienił szczegóły otwórz zlecenie statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
     body: (
       <>
+        <h4>Wersja 1.1.63: Titan osobno w Statystykach</h4>
+        <ul>
+          <li>Statystyki mają nową zakładkę <b>Titan</b>. Zestaw Titan (skrzydło STA + ST + Bastion) liczy się w niej raz — nie ma go już w statystykach STA, ST ani Bastionu, także w „Cała firma”, Firmach, Reklamacjach, Czasie realizacji i Konfiguratorze.</li>
+          <li>Zestaw jest wydany, gdy wydane są wszystkie trzy zlecenia — data wydania to najpóźniejsza z nich. Zestawy, którym 21.11 dopisano wydanie hurtem przy poprawce synchronizacji z Excelem, liczą się jako wydane, ale nie do czasu realizacji.</li>
+          <li>Na hali, w Pulpicie i w Planie produkcji bez zmian — tam Titan dalej jest w swoich działach.</li>
+        </ul>
         <h4>Wersja 1.1.62: ujemne stany w Magazynie, Techniczne zamykane z Optimy</h4>
         <ul>
           <li>Magazyn → Stany: nowy filtr <b>Ujemny stan</b> (widoczny, gdy coś jest na minusie). Ujemny stan fizyczny jest na czerwono — po najechaniu podpowiedź: wydano więcej, niż przyjęto, czyli zwykle dostawa nie została przyjęta na PZ albo towar leży na innym magazynie (wtedy MM). Wyrównuje to PZ, MM albo spis z natury.</li>

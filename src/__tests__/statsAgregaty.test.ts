@@ -14,6 +14,8 @@ import {
   companyNamesFromCounts,
 } from '../lib/companyStats'
 import { staryWidokKategorii } from './fixtures/staryWidokKategorii'
+import { statKategoria } from '../lib/statKategoria'
+import { titanGroupValue } from '../lib/titanGroup'
 
 const NOW = new Date(2026, 10, 28, 12, 0, 0)
 
@@ -85,13 +87,17 @@ describe('D47: Statystyki zleceń z agregatów = dawne liczenie', () => {
       expect(pods.liczba).toBe(stare.length)
 
       const canonStary = companyCanonizer(stare, aliases)
+      // 12.12: Titan osobno — nogi STA / ST zestawu odpadają, rekord Bastion w kategorii „Titan” (jak widok stat_zlecenia_v)
+      const stareStat = stare
+        .filter((o) => !(titanGroupValue((o.extra_fields as Record<string, unknown> | null)?.titan_group) != null && o.category !== 'Bastion'))
+        .map((o) => (o.category == null ? o : ({ ...o, category: statKategoria(o) } as Order)))
       const canonNowy = companyCanonizerFromGroups(companyNamesFromCounts(zBazy.firmy, aliases), aliases)
-      for (const k of ['STA', 'Disting', 'ST', 'Bastion', 'Techniczne', 'DrzwiWewnetrzne', 'Aluminium']) {
+      for (const k of ['STA', 'Disting', 'ST', 'Bastion', 'Titan', 'Techniczne', 'DrzwiWewnetrzne', 'Aluminium']) {
         for (const rm of [3, 12, 24, 40]) {
           // przez JSON: stare liczenie dawało czasem -0 dni (Math.round(-0,3)) — na ekranie to samo „0”
           const jakNaEkranie = (x: unknown) => JSON.parse(JSON.stringify(x))
-          expect(widokKategorii(zBazy.kategorie[k], rm, NOW, canonNowy)).toEqual(jakNaEkranie(staryWidokKategorii(k, stare, rm, NOW, canonStary)))
-          expect(widokKategorii(zBazy.kategorie[k], rm, NOW)).toEqual(jakNaEkranie(staryWidokKategorii(k, stare, rm, NOW)))
+          expect(widokKategorii(zBazy.kategorie[k], rm, NOW, canonNowy)).toEqual(jakNaEkranie(staryWidokKategorii(k, stareStat, rm, NOW, canonStary)))
+          expect(widokKategorii(zBazy.kategorie[k], rm, NOW)).toEqual(jakNaEkranie(staryWidokKategorii(k, stareStat, rm, NOW)))
         }
       }
       expect(companyNamesFromCounts(zBazy.firmy, aliases)).toEqual(companyNames(stare, aliases))

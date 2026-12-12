@@ -813,6 +813,8 @@ export type StatsSubTab =
   | 'ST'
   | 'Techniczne'
   | 'Bastion'
+  /** 12.12: zestaw Titan (STA+ST+Bastion) jako osobna kategoria Statystyk */
+  | 'Titan'
   | 'DrzwiWewnetrzne'
   | 'Reklamacje'
   | 'Firmy'

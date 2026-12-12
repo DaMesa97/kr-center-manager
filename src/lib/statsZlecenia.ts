@@ -10,6 +10,8 @@
 import type { Order } from '../types'
 import { companyNameCounts, dataWydaniaSzacunkowa, type CompanyNameCount } from './companyStats'
 import { isMrProfilOrder, isOptimaClosed } from './optimaRo'
+import { statKategoria } from './statKategoria'
+import { titanGroupValue } from './titanGroup'
 import { isReleaseDateEmpty } from '../utils'
 
 export type NazwaWartosc = { name: string; value: number }
@@ -91,7 +93,9 @@ export function podsumujZlecenia(wszystkie: Order[]): PodsumowanieZlecen {
   const kat = new Map<string, Robocze>()
   for (const o of orders) {
     if (o.category == null) continue
-    const k = String(o.category)
+    // 12.12: zestaw Titan liczony raz (rekord Bastion) w kategorii „Titan” — jak widok stat_zlecenia_v
+    if (titanGroupValue((o.extra_fields as Record<string, unknown> | null | undefined)?.titan_group) != null && o.category !== 'Bastion') continue
+    const k = statKategoria(o)
     let r = kat.get(k)
     if (!r) {
       r = { p: pustePodsumowanie(), real: new Map(), prod: new Map(), sys: new Map(), firmy: new Map(), modele: new Map(), kolory: new Map() }

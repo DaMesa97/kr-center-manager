@@ -30,6 +30,7 @@ import type { PobierzZleceniaFirm } from '../../hooks/useStats'
 import Spinner from '../Spinner'
 import DataTable, { type DataTableColumn } from '../DataTable'
 import { useWspolnyOkres } from '../../lib/okresStatystyk'
+import { statKategoria } from '../../lib/statKategoria'
 
 // Statystyki → Firmy (#118, Tymek 6.11): jedna firma pod lupą — ile zamawia,
 // ile reklamuje, jak szybko dostaje, co zamawia. D47 (28.11): lista firm z liczników policzonych w bazie, a zlecenia
@@ -74,7 +75,7 @@ const chipStyle = { display: 'inline-block', background: '#f3f4f6', borderRadius
 
 const recentColumns: DataTableColumn<Order>[] = [
   { key: 'nr', label: 'Nr', sortValue: (o) => Number(o.order_number) || o.order_number, render: (o) => <b>{o.order_number}</b> },
-  { key: 'cat', label: 'Kategoria', sortValue: (o) => o.category, render: (o) => o.category },
+  { key: 'cat', label: 'Kategoria', sortValue: (o) => statKategoria(o), render: (o) => statKategoria(o) },
   { key: 'company', label: 'Firma (jak w zleceniu)', sortValue: (o) => o.company, render: (o) => o.company || '—' },
   { key: 'model', label: 'Model', sortValue: (o) => o.model, render: (o) => o.model || '—' },
   { key: 'color', label: 'Kolor', sortValue: (o) => o.wing_color, render: (o) => o.wing_color || '—' },
@@ -374,7 +375,7 @@ export default function CompanyStatsView({ groups, pobierzZleceniaFirm, complain
             </div>
 
             <div className="stats-card">
-              <h3 title="Titan liczony pod Bastion, Disting Plus pod Disting">Kategorie (sztuki)</h3>
+              <h3 title="Titan osobno (zestaw STA+ST+Bastion liczony raz), Disting Plus pod Disting">Kategorie (sztuki)</h3>
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={stats.byCategory}>
                   <CartesianGrid strokeDasharray="3 3" />

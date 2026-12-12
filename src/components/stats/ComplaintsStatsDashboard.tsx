@@ -17,6 +17,7 @@ import {
 } from 'recharts'
 import type { Complaint } from '../../types'
 import Spinner from '../Spinner'
+import { statKategoria } from '../../lib/statKategoria'
 
 const COMPLAINT_COLORS = [
   '#ef4444',
@@ -37,6 +38,7 @@ const CATEGORY_COLORS: Record<string, string> = {
   ST: '#10b981',
   Techniczne: '#f59e0b',
   Bastion: '#ef4444',
+  Titan: '#9a3412',
   '(brak)': '#9ca3af',
 }
 
@@ -105,7 +107,8 @@ export default function ComplaintsStatsDashboard({ complaints: complaintsAll, lo
   const byCategory = useMemo(() => {
     const map = new Map<string, number>()
     for (const c of complaints) {
-      const cat = c.category?.trim() || '(brak)'
+      // 12.12: reklamacje Titana (system CORE / GUARD) w kategorii „Titan”, nie w STA / ST / Bastion
+      const cat = statKategoria(c).trim() || '(brak)'
       map.set(cat, (map.get(cat) ?? 0) + 1)
     }
     return Array.from(map.entries())

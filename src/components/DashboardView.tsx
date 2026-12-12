@@ -55,7 +55,7 @@ const READY_HINT =
   'Zlecenia, w których wszystkie etapy produkcji są odhaczone (status „Gotowe” w zakładce Wysyłka). Para Disting Plus / zestaw Titan liczy się raz, gdy każda niewydana noga jest gotowa.'
 
 const EMPTY_SUMMARY: DashboardSummary = {
-  inProduction: 0, readyToShip: 0, technicalOpen: 0, technicalOverdue: 0, overdueTotal: 0, overdueByCategory: {},
+  inProduction: 0, readyToShip: 0, technicalOpen: 0, technicalOverdue: 0, overdueTotal: 0, overdueByCategory: {}, overdueByStatCategory: {},
 }
 
 type StanRo = { last_run_at: string | null; last_result: { bledy?: unknown[] } | null } | null

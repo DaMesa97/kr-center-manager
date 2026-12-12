@@ -11,11 +11,12 @@ import { localDateStr, minusMonths } from '../../lib/localDates'
 import { dataWydaniaSzacunkowa, daysBetween } from '../../lib/companyStats'
 import { useWspolnyOkres } from '../../lib/okresStatystyk'
 
-const PROD_CATEGORIES = ['STA', 'Disting', 'ST', 'Techniczne', 'Bastion', 'DrzwiWewnetrzne'] as const
+// 12.12: Titan osobno (widok stat_zlecenia_v: zestaw STA+ST+Bastion = jedno zlecenie, wydane gdy wydane wszystkie nogi)
+const PROD_CATEGORIES = ['STA', 'Disting', 'ST', 'Techniczne', 'Bastion', 'Titan', 'DrzwiWewnetrzne'] as const
 
 const CAT_COLORS: Record<string, string> = {
   STA: '#005faf', Disting: '#4f46e5', ST: '#1d6d45',
-  Techniczne: '#854d0e', Bastion: '#b3261e', DrzwiWewnetrzne: '#0369a1',
+  Techniczne: '#854d0e', Bastion: '#b3261e', Titan: '#7c2d12', DrzwiWewnetrzne: '#0369a1',
 }
 
 type Preset = 'month' | 'quarter' | 'halfyear' | 'year'
@@ -56,11 +57,11 @@ export default function LeadTimeStatsView() {
       const fromDate = presetFromDate(p)
       // Pobierz wydane zamówienia (release_date ustawiona) z zakresu
       // (porcjami po 1000 — .limit(10000) i tak dawało max 1000 wierszy)
-      type Row = { category: string; order_date: string | null; release_date: string | null; cancelled: unknown; szac: unknown }
+      type Row = { category: string; order_date: string | null; release_date: string | null; cancelled: unknown; szac: unknown; hurt: unknown }
       const { data, error } = await fetchAllPages<Row>((rFrom, rTo) =>
         supabase
-          .from('orders')
-          .select('id, category, order_date, release_date, cancelled:extra_fields->cancelled, szac:extra_fields->release_date_szacunkowa')
+          .from('stat_zlecenia_v')
+          .select('id, category, order_date, release_date, cancelled:extra_fields->cancelled, szac:extra_fields->release_date_szacunkowa, hurt:extra_fields->wydanie_hurtowe')
           .not('release_date', 'is', null)
           .gte('release_date', fromDate)
           .order('release_date', { ascending: false })
@@ -84,7 +85,7 @@ export default function LeadTimeStatsView() {
       for (const row of data) {
         if (row.cancelled === true) continue
         // wspólna data z masowego przeniesienia z Excela (06.11) — nie liczymy; codzienna synchronizacja tak (11.12)
-        if (dataWydaniaSzacunkowa({ extra_fields: { release_date_szacunkowa: row.szac }, release_date: row.release_date })) { szacunkowe++; continue }
+        if (dataWydaniaSzacunkowa({ extra_fields: { release_date_szacunkowa: row.szac, wydanie_hurtowe: row.hurt }, release_date: row.release_date })) { szacunkowe++; continue }
         if (!row.order_date || !row.release_date) continue
         const d = daysBetween(row.order_date, row.release_date)
         if (d == null) continue

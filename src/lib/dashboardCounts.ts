@@ -13,6 +13,7 @@
 // =====================================================================
 import { countCompletedStages, getOrderAgeStatus } from '../utils'
 import { titanGroupValue } from './titanGroup'
+import { TITAN, jestTitanem } from './statKategoria'
 import type { LeadTimeRule, Order } from '../types'
 
 export type DashboardRow = {
@@ -71,6 +72,8 @@ export type DashboardSummary = {
   /** po terminie bez Technicznych: suma (zlecenia logiczne) i wiersze per kategoria */
   overdueTotal: number
   overdueByCategory: Record<string, number>
+  /** Statystyki (12.12): po terminie per kategoria statystyk — zestaw Titan raz, w „Titan”, nie w STA / ST / Bastion */
+  overdueByStatCategory: Record<string, number>
 }
 
 export function summarizeDashboard(rows: DashboardRow[], rules: LeadTimeRule[]): DashboardSummary {
@@ -87,6 +90,16 @@ export function summarizeDashboard(rows: DashboardRow[], rules: LeadTimeRule[]):
   const prodOverdue = rules.length ? prod.filter(overdue) : []
   const overdueByCategory: Record<string, number> = {}
   for (const o of prodOverdue) overdueByCategory[o.category] = (overdueByCategory[o.category] ?? 0) + 1
+  const overdueByStatCategory: Record<string, number> = {}
+  const titanyPoTerminie = new Set<string>()
+  for (const o of prodOverdue) {
+    if (jestTitanem({ category: o.category, system: o.system, extra_fields: { titan_group: o.titan_group } })) {
+      titanyPoTerminie.add(logicalOrderKey(o))
+      continue
+    }
+    overdueByStatCategory[o.category] = (overdueByStatCategory[o.category] ?? 0) + 1
+  }
+  if (titanyPoTerminie.size) overdueByStatCategory[TITAN] = titanyPoTerminie.size
 
   return {
     inProduction: ready.size,
@@ -95,5 +108,6 @@ export function summarizeDashboard(rows: DashboardRow[], rules: LeadTimeRule[]):
     technicalOverdue: rules.length ? tech.filter(overdue).length : 0,
     overdueTotal: countLogicalOrders(prodOverdue),
     overdueByCategory,
+    overdueByStatCategory,
   }
 }

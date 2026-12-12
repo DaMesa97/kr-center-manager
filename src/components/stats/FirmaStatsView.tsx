@@ -96,7 +96,7 @@ export default function FirmaStatsView({ onKategoria }: Props) {
       return
     }
     const s = summarizeDashboard(rows.data, (reguly.data ?? []) as LeadTimeRule[])
-    setPoTerminie({ ...s.overdueByCategory, ...(s.technicalOverdue ? { Techniczne: s.technicalOverdue } : {}) })
+    setPoTerminie({ ...s.overdueByStatCategory, ...(s.technicalOverdue ? { Techniczne: s.technicalOverdue } : {}) })
   }, [])
   useEffect(() => {
     void wczytajTerminy()
