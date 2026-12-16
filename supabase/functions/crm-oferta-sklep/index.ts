@@ -5,8 +5,11 @@
 // bezczynności połączenia. Błąd = { error, zuzycie } w treści (status 200 jest wysłany od razu).
 //
 // Wejścia (POST JSON):
-//   { akcja: 'dobierz', rozpiska, dokumenty?, lead? } – rozpiska → produkty sklepu z opcjami → wiersze tabeli (ceny z kalkulatora sklepu)
-//       → { ok: true, streszczenie, dostawa, brakuje, pozycje, doplaty, uwagi, domyslne, poza_wycena, rabat_procent, zuzycie }
+//   { akcja: 'dobierz', rozpiska, zrodla?, dokumenty?, lead? } – rozpiska → produkty sklepu z opcjami → wiersze tabeli (ceny z kalkulatora sklepu)
+//       16.12: z `zrodla` (tekst, też pusty) `rozpiska` = SAMA wiadomość handlowca (polecenia, dopłaty, rabat; może być pusta), `zrodla` = maile /
+//       rozmowy / załączniki klienta (fakty). Bez `zrodla` (stare oferty) cała rozpiska jak dotąd traktowana jak wiadomość handlowca.
+//       Dopłata za dostawę / transport nie jest wierszem: dostawa = 'kurier', kwota w dostawa_brutto (usługę dodaje crm-oferta-tabela).
+//       → { ok: true, streszczenie, dostawa, dostawa_brutto, brakuje, pozycje, doplaty, uwagi, domyslne, poza_wycena, rabat_procent, zuzycie }
 //       | { ok: false, powod, pytania, streszczenie, zuzycie }
 //   { akcja: 'koszyk', pozycje, ofertaId, wersja, rabatProcent, staryKupon, bezLinku } – koszyk w sklepie + kupon PD- → WynikKoszykaOferty
 //       (wazny_do jako tekst ISO). TWORZY prawdziwy koszyk i kupon w sklepie.
@@ -17,6 +20,7 @@ import { analizaRozpiski, doborSklepu, wierszZeSklepu, wierszDoplaty, kwotaDopla
 
 const JSON_H = { 'Content-Type': 'application/json' }
 const odp = (status: number, dane: unknown) => new Response(JSON.stringify(dane), { status, headers: JSON_H })
+const zaokr = (x: number) => Math.round(x * 100) / 100
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 let kluczWewnetrzny: string | null = null
@@ -54,21 +58,32 @@ Deno.serve(async (req: Request) => {
 
   if (body.akcja === 'dobierz') {
     const rozpiska = String(body.rozpiska ?? '')
-    if (rozpiska.trim().length < 3) return odp(400, { error: 'Brak rozpiski' })
+    const nowe = typeof body.zrodla === 'string'
+    const zrodla = nowe ? String(body.zrodla) : ''
     const dokumenty = (Array.isArray(body.dokumenty) ? body.dokumenty : []) as Dokument[]
+    if (rozpiska.trim().length < 3 && zrodla.trim().length < 3 && !dokumenty.length) return odp(400, { error: 'Brak rozpiski' })
     const lead = (body.lead && typeof body.lead === 'object' ? body.lead : null) as Parameters<typeof analizaRozpiski>[2]
     return wStrumieniu(async (zuzycie) => {
-      const an = await analizaRozpiski(rozpiska, dokumenty, lead, zuzycie)
-      const d = await doborSklepu(db, an.analiza, zuzycie)
+      const an = await analizaRozpiski({ handlowiec: rozpiska, zrodla, nowe }, dokumenty, lead, zuzycie)
+      const d = await doborSklepu(db, an.analiza, zuzycie, { zrodla: an.zrodla, prefiltr: an.prefiltr, nowe })
       if (!d.ok) return { ok: false, powod: d.powod, pytania: d.pytania, streszczenie: an.streszczenie, zuzycie }
       const pozycje = d.pozycje.map((p, i) => wierszZeSklepu(p, i + 1))
       const doplaty: PozycjaT[] = []
+      // 16.12: dopłata za dostawę z doboru + automatyczna „Dostawa kurierem” w tabeli dawały dostawę dwa razy (600 zł) — dostawa to usługa, nie wiersz
+      let dostawa = an.dostawa
+      let dostawaBrutto: number | null = null
       for (const dp of d.dobor.doplaty ?? []) {
         const k = kwotaDoplaty(dp.kwota)
-        if (k > 0) doplaty.push(wierszDoplaty(k, String(dp.powod ?? '').trim(), pozycje.length + doplaty.length + 1))
+        const powod = String(dp.powod ?? '').trim()
+        if (/dostaw|kurier|transport|wysy[łl]k|przesy[łl]k/i.test(powod)) {
+          if (k > 0) dostawaBrutto = zaokr((dostawaBrutto ?? 0) + k)
+          dostawa = 'kurier'
+          continue
+        }
+        if (k > 0) doplaty.push(wierszDoplaty(k, powod, pozycje.length + doplaty.length + 1))
       }
       return {
-        ok: true, streszczenie: an.streszczenie, dostawa: an.dostawa, brakuje: an.analiza.brakuje ?? [], pozycje, doplaty, uwagi: d.uwagi,
+        ok: true, streszczenie: an.streszczenie, dostawa, dostawa_brutto: dostawaBrutto, brakuje: an.analiza.brakuje ?? [], pozycje, doplaty, uwagi: d.uwagi,
         domyslne: d.dobor.domyslne ?? [], poza_wycena: d.dobor.poza_wycena?.trim() ?? '', rabat_procent: Number(d.dobor.rabat_procent) || 0, zuzycie,
       }
     })

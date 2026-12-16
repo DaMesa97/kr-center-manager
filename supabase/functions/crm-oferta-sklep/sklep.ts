@@ -11,8 +11,8 @@ import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1
 import { claudeJson, type Zuzycie, type Dokument } from '../crm-oferta-pdf/ai.ts'
 import { Dane, policz, opisOpcji, wybierzPoNazwach, bazaNazwy, num, pola as polaProduktu, type Produkt, type Grupa, type Wynik } from '../crm-oferta/kalkulator.ts'
 import { utworzLink, utworzKupon, zastosujKupon, usunKuponJesliNieuzyty, type KluczWoo } from '../crm-oferta/koszyk.ts'
-import { SCHEMA_DOBOR, SCHEMA_NAPRAWA, promptDoboru, promptNaprawy, kandydaci, SLOWNIK, DOPLATA_PID,
-  type Analiza, type Dobor, type Naprawa } from '../crm-oferta/prompty.ts'
+import { SCHEMA_DOBOR, SCHEMA_NAPRAWA, SCHEMA_PYTANIA, promptDoboru, promptNaprawy, promptPytan, kandydaci, SLOWNIK, DOPLATA_PID, SCHEMA_POZYCJA,
+  type Analiza, type Dobor, type Naprawa, type PozycjaDoboru } from '../crm-oferta/prompty.ts'
 // Typy i przeliczPozycje jak w ../crm-oferta-tabela/logika.ts (kopia, żeby nie wysyłać logiki tabeli przy wdrożeniu) — zmieniasz tam = zmień tu.
 export type SklepPozycji = { product_id: number; wybory: Record<string, string | number>; brutto_szt: number | null; doplata?: boolean }
 export type PozycjaT = {
@@ -65,23 +65,41 @@ type AnalizaRozpiski = {
   kategoria: string; potrzeba: string; dane: Record<string, string>; dostawa: 'kurier' | 'odbior_osobisty' | 'nie_podano'; brakuje: string[]; streszczenie: string
 }
 
-export async function analizaRozpiski(rozpiska: string, dokumenty: Dokument[], lead: { nazwa?: string | null; email?: string | null; telefon?: string | null; miejscowosc?: string | null } | null,
-  zuzycie: Zuzycie[]): Promise<{ analiza: Analiza; dostawa: AnalizaRozpiski['dostawa']; streszczenie: string }> {
-  const system = 'Czytasz rozpiskę drzwi (mail klienta albo wiadomość handlowca), z której oferta powstanie z produktów sklepu podrzwi.pl. '
+/** Wejście doboru. 16.12: `handlowiec` = wiadomość handlowca (polecenia: dopłaty, rabat, zmiany — jedyne źródło dopłat i rabatu),
+ *  `zrodla` = maile / rozmowy klienta wybrane przez handlowca, treść załączników i opis plików (fakty od klienta, pełna treść).
+ *  Stary kształt (oferty sprzed 16.12, wołanie bez `zrodla`): cała rozpiska = wiadomość handlowca, jak dotąd. */
+export type WejscieDoboru = { handlowiec: string; zrodla: string; nowe: boolean }
+export const MAKS_ZRODEL = 60_000
+
+export async function analizaRozpiski(we: WejscieDoboru, dokumenty: Dokument[], lead: { nazwa?: string | null; email?: string | null; telefon?: string | null; miejscowosc?: string | null } | null,
+  zuzycie: Zuzycie[]): Promise<{ analiza: Analiza; dostawa: AnalizaRozpiski['dostawa']; streszczenie: string; zrodla: string; prefiltr: string }> {
+  const system = (we.nowe
+    ? 'Czytasz wejście oferty drzwi: wiadomość handlowca (jego polecenia, mają pierwszeństwo) i źródła klienta (maile, rozmowy, pliki — fakty od klienta; '
+      + 'decyzje klienta bywają na KOŃCU rozmowy albo w najnowszym mailu). Oferta powstanie z produktów sklepu podrzwi.pl. '
+    : 'Czytasz rozpiskę drzwi (mail klienta albo wiadomość handlowca), z której oferta powstanie z produktów sklepu podrzwi.pl. ')
     + 'Wypisujesz dane potrzebne do wyszukania produktów w sklepie. Odpowiadasz wyłącznie JSON-em wg schematu. Przepisujesz to, co jest w rozpisce, '
     + 'nie zgadujesz; czego nie ma — puste pole (i do `brakuje`, jeśli od tego zależy produkt albo cena).\n\n' + SLOWNIK
-  const r = await claudeJson<AnalizaRozpiski>(system, `Rozpiska:\n${rozpiska.slice(0, 30_000)}`, SCHEMA_ANALIZA, dokumenty.length ? 'high' : 'medium', 'sklep-analiza', dokumenty)
+  const zr = we.zrodla.slice(0, MAKS_ZRODEL)
+  const user = we.nowe
+    ? `Wiadomość handlowca:\n${we.handlowiec.trim() || '(brak — tylko źródła klienta)'}\n\nŹródła klienta:\n${zr || '(brak — tylko załączone pliki)'}`
+    : `Rozpiska:\n${we.handlowiec.slice(0, 30_000)}`
+  const r = await claudeJson<AnalizaRozpiski>(system, user, SCHEMA_ANALIZA, dokumenty.length ? 'high' : 'medium', 'sklep-analiza', dokumenty)
   zuzycie.push(r.zuzycie)
   const a = r.dane
+  // poprawka_handlowca ma w prompcie doboru pierwszeństwo i jest JEDYNYM źródłem dopłat i rabatu — idzie tam tylko tekst handlowca.
+  // Stary kształt: jak dotąd pierwsze 6000 znaków rozpiski; dłuższa rozpiska idzie też w całości jako źródła (decyzje bywają na końcu).
+  const poprawka = we.nowe ? we.handlowiec.trim().slice(0, 10_000) : we.handlowiec.slice(0, 6000)
+  const zrodla = we.nowe ? zr : (we.handlowiec.length > 6000 ? we.handlowiec.slice(0, MAKS_ZRODEL) : '')
+  // prefiltr kandydatów (nie prompt): linki / numery produktów ze źródeł klienta + to, co AI odczytało (przy skanie tekstu nie ma)
+  const linki = (zr.match(/https?:\/\/[^\s<>"')]*podrzwi[^\s<>"')]*/gi) ?? []).slice(0, 10).join(' ')
+  const prefiltr = [linki, `${a.potrzeba} ${a.dane?.model ?? ''}`].filter((x) => x.trim()).join('\n')
   const analiza: Analiza = {
     typ: 'rozpiska', nazwa: lead?.nazwa ?? '', miejscowosc: lead?.miejscowosc ?? '', email: lead?.email ?? '', telefon: lead?.telefon ?? '',
     kategoria: a.kategoria, potrzeba: a.potrzeba, dane: { ...a.dane, dostawa: a.dostawa === 'nie_podano' ? '' : a.dostawa },
     brakuje: a.brakuje ?? [], ustalenia_z_rozmowy: [], podsumowanie: a.streszczenie, nastepna_akcja: 'przygotuj_oferte',
-    // rozpiska handlowca ma pierwszeństwo przed analizą (prompt doboru tak traktuje poprawka_handlowca) i szuka linii/wzoru w prefiltrze
-    // przy skanie tekstu nie ma — do prefiltra idzie to, co AI odczytało (potrzeba + model)
-    poprawka_handlowca: [rozpiska.slice(0, 6000), dokumenty.length ? `${a.potrzeba} ${a.dane?.model ?? ''}` : ''].filter(Boolean).join('\n'),
+    ...(poprawka ? { poprawka_handlowca: poprawka } : {}),
   }
-  return { analiza, dostawa: a.dostawa, streszczenie: a.streszczenie }
+  return { analiza, dostawa: a.dostawa, streszczenie: a.streszczenie, zrodla, prefiltr }
 }
 
 // ---------------------------------------------------------------- 2. dobór produktów i opcji + cena z kalkulatora
@@ -116,27 +134,127 @@ export async function zaladujZasadyDoboru(db: SupabaseClient): Promise<string[]>
   return (data ?? []).map((z: { tresc: string | null }) => String(z.tresc ?? '').trim()).filter(Boolean)
 }
 
-/** Dobór jak w crm-oferta (świeża oferta): kandydaci (kod) → AI z 3 spisami pól → druga runda, gdy wybrało spoza → naprawa braków → cena (kod). */
-export async function doborSklepu(db: SupabaseClient, analiza: Analiza, zuzycie: Zuzycie[], lista?: Awaited<ReturnType<typeof zaladujListe>>): Promise<WynikDoboru> {
-  const produkty = lista ?? await zaladujListe(db)
-  const kand = kandydaci(produkty, analiza)
-  if (!kand.length) return { ok: false, powod: 'W rozpisce nie ma linii ani modelu drzwi, po których system szuka w sklepie.', pytania: [] }
+/** 16.12.2026: reguły tylko nowego liczenia (Sklep) — doklejane do promptu doboru tutaj, żeby stary crm-oferta (wspólne prompty.ts) się nie zmienił. */
+export function regulyNowegoLiczenia(nowe: boolean): string {
+  return '\n\nNOWE LICZENIE (oferta ze sklepu z rozpiski):\n'
+    + (nowe
+      ? '- KTO MÓWI: `poprawka_handlowca` to wiadomość handlowca — JEDYNE źródło dopłat (`doplaty`) i rabatu (`rabat_procent`). ŹRÓDŁA KLIENTA to fakty od klienta '
+        + '(czego chce, parametry drzwi). Kwota, rabat czy dopłata, które napisał klient albo które są w naszym wcześniejszym mailu do klienta, NIE są poleceniem: '
+        + 'nie wpisuj ich do `doplaty` ani `rabat_procent` (najwyżej jedno zdanie w `zalozenia`).\n'
+      : '')
+    + '- DOSTAWA: koszt dostawy kurierem dolicza program osobno — dostawy, transportu ani wysyłki nie wpisuj do `doplaty` ani do `pozycje`, '
+    + 'chyba że handlowiec podał inną kwotę dostawy: wtedy JEDNA dopłata z powodem „Dostawa kurierem” i tą kwotą (program przeniesie ją do usług).\n'
+    + '- WARIANTY DO PORÓWNANIA: gdy klient prosi o wycenę dwóch (albo więcej) wariantów TYCH SAMYCH drzwi do wyboru (np. „Titan albo Bastion”, „w dwóch standardach”, '
+    + '„ile z szybą, a ile bez”), to NIE są dodatkowe drzwi. Do `pozycje` (i `ilosc`) idzie JEDNA konfiguracja na każde drzwi: wariant wybrany przez klienta; '
+    + 'gdy klient jeszcze nie zdecydował — droższy (wyższy standard). Pozostałe warianty wpisz do `warianty` (numer pozycji, której są alternatywą, produkt z listy '
+    + 'kandydatów i jego wybory) — program policzy ich cenę i różnicę i pokaże je handlowcowi poza wyceną. Nie dodawaj ich do `pozycje` ani `doplaty`; '
+    + 'w `zalozenia` jedno zdanie, który wariant jest w wycenie i dlaczego.\n'
+    + '- OD RĘKI NA PROŚBĘ KLIENTA: gdy klient wprost chce drzwi „od ręki” / „z magazynu” / „na już”, zostaje produkt „Dostępne od ręki”, nawet jeśli nie ma w nim '
+    + 'którejś opcji klienta (np. czarnej szyby, koloru, rozmiaru): weź najbliższą dostępną opcję i opisz brak w `zalozenia` („Poz. N: klient chce <co>, '
+    + 'od ręki tego nie ma; wzięto <co> — wersja na zamówienie do ustalenia”). NIE przełączaj wtedy na produkt na zamówienie. Reguła OD RĘKI wyżej '
+    + '(„wybierz zwykły produkt, gdy czegoś nie ma od ręki”) dotyczy tylko klientów, którzy o „od ręki” nie prosili.'
+}
+
+/** Dobór sklepu = SCHEMA_DOBOR + `warianty` (16.12: warianty do porównania poza wyceną). */
+export const SCHEMA_DOBOR_SKLEP = {
+  ...SCHEMA_DOBOR,
+  properties: {
+    ...SCHEMA_DOBOR.properties,
+    warianty: {
+      type: 'array',
+      description: 'Warianty DO PORÓWNANIA (klient prosił o wycenę dwóch wersji tych samych drzwi), poza wyceną: alternatywa pozycji nr `pozycja` (od 1). Zwykle pusta lista.',
+      items: {
+        type: 'object',
+        properties: {
+          pozycja: { type: 'integer' },
+          product_id: { type: 'integer' },
+          wybory: SCHEMA_POZYCJA.properties.wybory,
+          opis: { type: 'string', description: 'Czym wariant różni się od pozycji w wycenie, np. „Bastion zamiast Titan”' },
+        },
+        required: ['pozycja', 'product_id', 'wybory', 'opis'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: [...SCHEMA_DOBOR.required, 'warianty'],
+} as const
+type WariantDoboru = { pozycja: number; product_id: number; wybory: PozycjaDoboru['wybory']; opis: string }
+export type DoborSklepu = Dobor & { warianty?: WariantDoboru[] }
+
+/** Zakresy regulacji / grubości muru podane w źródłach klienta, w mm (KOPIA z crm-oferta/index.ts v40 — tam nieeksportowalne przez Deno.serve). */
+export function zakresyMuru(tekst: string): [number, number][] {
+  const out: [number, number][] = []
+  const re = /(\d{1,3}(?:[.,]\d)?)\s*(?:-|–|—|do)\s*(\d{1,3}(?:[.,]\d)?)\s*(mm|cm)?/gi
+  for (const m of String(tekst ?? '').matchAll(re)) {
+    const przed = tekst.slice(Math.max(0, (m.index ?? 0) - 60), m.index ?? 0).toLowerCase().split(/[;\n]|\.\s/).pop() ?? ''
+    if (!/regul|mur|ścian|scian|grubo|o[śs]cie[żz]nic/.test(przed)) continue
+    let a = Number(m[1].replace(',', '.')), b = Number(m[2].replace(',', '.'))
+    const cm = (m[3] ?? '').toLowerCase() === 'cm' || (!m[3] && b <= 50)
+    if (cm) { a *= 10; b *= 10 }
+    if (!(b > a) || a < 50 || b > 400) continue
+    if (!out.some(([x, y]) => x === a && y === b)) out.push([a, b])
+  }
+  return out
+}
+
+/** 16.12: kontrola kodem (jak crm-oferta v40) — klient podał zakres regulacji / grubość muru, a ościeżnica pozycji go nie obejmuje. */
+export function uwagiZakresow(zakresy: [number, number][], wyniki: Wynik[]): string[] {
+  if (!zakresy.length) return []
+  const opisZ = zakresy.map(([a, b]) => `${a}–${b} mm`).join(', ')
+  const out: string[] = []
+  wyniki.forEach((w, i) => {
+    const pref = wyniki.length > 1 ? `Poz. ${i + 1}: ` : ''
+    const reg = w.pozycje.find((x) => /regulac/i.test(x.opcja))
+    const osc = w.pozycje.find((x) => x.opcja.trim().toLowerCase() === 'ościeżnica')
+    if (!reg) {
+      if (osc && !/regulowan/i.test(osc.wybor)) out.push(`${pref}klient podał zakres regulacji / grubość muru (${opisZ}), a pozycja ma ościeżnicę „${osc.wybor}” — sprawdź.`)
+      return
+    }
+    const m = reg.wybor.match(/(\d{2,3})\s*[-–]\s*(\d{2,3})\s*mm/i)
+    if (!m) return
+    const [a, b] = [Number(m[1]), Number(m[2])]
+    if (!zakresy.some(([x, y]) => x >= a && y <= b)) out.push(`${pref}klient podał zakres regulacji / grubość muru ${opisZ}, a wybrano „${reg.wybor}” (${a}–${b} mm) — sprawdź.`)
+  })
+  return out
+}
+
+/** Dobór jak w crm-oferta (świeża oferta): kandydaci (kod) → AI z 3 spisami pól → druga runda, gdy wybrało spoza → naprawa braków → cena (kod).
+ *  16.12: pełne źródła klienta (`zrodla`) do każdego kroku AI, jak crm-oferta v40; reguły nowego liczenia; warianty do porównania poza wyceną. */
+export async function doborSklepu(db: SupabaseClient, analiza: Analiza, zuzycie: Zuzycie[], we: { zrodla: string; prefiltr: string; nowe: boolean }): Promise<WynikDoboru> {
+  const produkty = await zaladujListe(db)
+  const zrodla = we.zrodla
+  const doPrefiltra: Analiza = { ...analiza, poprawka_handlowca: [analiza.poprawka_handlowca, we.prefiltr].filter(Boolean).join('\n') }
+  const kand = kandydaci(produkty, doPrefiltra, 8, zrodla)
+  if (!kand.length) {
+    // jak crm-oferta v40: zamiast „nie dobrano” pytania, które pozwolą dobrać produkt
+    let pytania: string[] = []
+    try {
+      const pp = promptPytan(analiza, zrodla)
+      const rp = await claudeJson<{ pytania: string[] }>(pp.system, pp.user, SCHEMA_PYTANIA, 'medium', 'sklep-pytania')
+      zuzycie.push(rp.zuzycie)
+      pytania = (rp.dane.pytania ?? []).map((p) => String(p).trim()).filter(Boolean).slice(0, 5)
+    } catch (e) {
+      console.error('sklep pytania:', e instanceof Error ? e.message : String(e))
+    }
+    return { ok: false, powod: 'W rozpisce nie ma linii ani modelu drzwi, po których system szuka w sklepie.', pytania }
+  }
   const kandIds = new Set(kand.map((k) => k.id))
   const zasady = await zaladujZasadyDoboru(db)
+  const reguly = regulyNowegoLiczenia(we.nowe)
   const top3 = kand.slice(0, 3).map((k) => k.id)
   const dane3 = await zaladujDane(db, top3)
-  const pr = promptDoboru(analiza, kand, top3.map((id) => opisOpcji(dane3, id)).join('\n\n'), zasady)
-  const r = await claudeJson<Dobor>(pr.system, pr.user, SCHEMA_DOBOR, 'high', 'sklep-dobor')
+  const pr = promptDoboru(analiza, kand, top3.map((id) => opisOpcji(dane3, id)).join('\n\n'), zasady, zrodla)
+  const r = await claudeJson<DoborSklepu>(pr.system + reguly, pr.user, SCHEMA_DOBOR_SKLEP, 'high', 'sklep-dobor')
   zuzycie.push(r.zuzycie)
   let dobor = r.dane
   if (dobor.pasuje === false) return { ok: false, powod: (dobor.uzasadnienie || 'żaden produkt ze sklepu nie odpowiada rozpisce').slice(0, 600), pytania: (dobor.pytania ?? []).slice(0, 5) }
   const wybrane = [...new Set([dobor.product_id, ...(dobor.pozycje ?? []).map((p) => p.product_id)].filter((x) => typeof x === 'number'))]
   if (wybrane.some((id) => !top3.includes(id)) && wybrane.every((id) => kandIds.has(id)) && wybrane.length <= MAKS_POZYCJI) {
     const daneW = await zaladujDane(db, wybrane)
-    const pr2 = promptDoboru(analiza, kand, wybrane.map((id) => opisOpcji(daneW, id)).join('\n\n'), zasady)
-    const r2 = await claudeJson<Dobor>(pr2.system, pr2.user + '\n\nDRUGA RUNDA: powyższe spisy pól dotyczą produktów, które wybrałeś w pierwszej rundzie '
+    const pr2 = promptDoboru(analiza, kand, wybrane.map((id) => opisOpcji(daneW, id)).join('\n\n'), zasady, zrodla)
+    const r2 = await claudeJson<DoborSklepu>(pr2.system + reguly, pr2.user + '\n\nDRUGA RUNDA: powyższe spisy pól dotyczą produktów, które wybrałeś w pierwszej rundzie '
       + '(wtedy części z nich nie widziałeś). Podaj wybory każdej pozycji DOKŁADNIE wg spisu jej produktu — nazwy pól różnią się między produktami.',
-      SCHEMA_DOBOR, 'high', 'sklep-dobor2')
+      SCHEMA_DOBOR_SKLEP, 'high', 'sklep-dobor2')
     zuzycie.push(r2.zuzycie)
     if (r2.dane.pasuje !== false) dobor = r2.dane
   }
@@ -157,7 +275,7 @@ export async function doborSklepu(db: SupabaseClient, analiza: Analiza, zuzycie:
   const naprawiane = wyn.map((x, i) => ({ i, braki: [...x.w.brakujace.map((b) => `brak wymaganego pola „${b}”`), ...x.nieznane.map((n) => `wybór spoza spisu pól: ${n}`)] })).filter((x) => x.braki.length)
   if (naprawiane.length) {
     try {
-      const pn = promptNaprawy(analiza, naprawiane.map(({ i, braki }) => ({ lp: i + 1, product_id: poz[i].product_id, opis: poz[i].opis, wybory: poz[i].wybory, braki, spis: opisOpcji(dane, poz[i].product_id) })), '')
+      const pn = promptNaprawy(analiza, naprawiane.map(({ i, braki }) => ({ lp: i + 1, product_id: poz[i].product_id, opis: poz[i].opis, wybory: poz[i].wybory, braki, spis: opisOpcji(dane, poz[i].product_id) })), '', zrodla)
       const rn = await claudeJson<Naprawa>(pn.system, pn.user, SCHEMA_NAPRAWA, 'high', 'sklep-naprawa')
       zuzycie.push(rn.zuzycie)
       for (const np of rn.dane.pozycje ?? []) {
@@ -178,7 +296,32 @@ export async function doborSklepu(db: SupabaseClient, analiza: Analiza, zuzycie:
     uwagi.push(...x.w.uwagi.map((u) => pref + u))
   })
   uwagi.push(...(dobor.zalozenia ?? []))
+  uwagi.push(...uwagiZakresow(zakresyMuru([zrodla, analiza.poprawka_handlowca ?? ''].join('\n')), wyn.map((x) => x.w)))
+  uwagi.push(...await uwagiWariantow(db, dobor.warianty ?? [], poz, wyn.map((x) => x.w), kandIds))
   return { ok: true, pozycje: poz.map((p, i) => ({ ...p, wynik: wyn[i].w })), dobor, uwagi }
+}
+
+/** 16.12: warianty do porównania — cena wariantu z kalkulatora i różnica względem pozycji w wycenie (poza wyceną, do „sprawdź”). */
+async function uwagiWariantow(db: SupabaseClient, warianty: WariantDoboru[], poz: { product_id: number; ilosc: number }[], wyn: Wynik[], kandIds: Set<number>): Promise<string[]> {
+  const ok = warianty.filter((w) => w && typeof w.product_id === 'number' && kandIds.has(w.product_id) && wyn[Math.round(w.pozycja) - 1]).slice(0, 4)
+  if (!ok.length) return []
+  const out: string[] = []
+  try {
+    const dane = await zaladujDane(db, [...new Set(ok.map((w) => w.product_id))])
+    for (const w of ok) {
+      const i = Math.round(w.pozycja) - 1
+      const sel = wybierzPoNazwach(dane, w.product_id, zWyborow(w.wybory))
+      const wy = policz(dane, w.product_id, sel.wybory, poz[i].ilosc)
+      const roznica = zaokr(wy.razem_szt - wyn[i].razem_szt)
+      const pref = poz.length > 1 ? `poz. ${i + 1}` : 'oferty'
+      out.push(`Wariant do porównania (poza wyceną, nie w koszyku) dla ${pref}: ${wy.nazwa}${w.opis?.trim() ? ` — ${w.opis.trim()}` : ''}: `
+        + `${wy.razem_szt.toFixed(2)} zł brutto/szt., ${roznica === 0 ? 'ta sama cena' : `${roznica > 0 ? 'drożej' : 'taniej'} o ${Math.abs(roznica).toFixed(2)} zł/szt.`}`
+        + (sel.nieznane.length || wy.brakujace.length ? ' (cena orientacyjna — część opcji wariantu nie pasuje do pól sklepu)' : '') + '.')
+    }
+  } catch (e) {
+    out.push(`Warianty do porównania: nie policzono ceny (${e instanceof Error ? e.message : String(e)}).`)
+  }
+  return out
 }
 
 /** Najważniejsze wybory w jednej linii (do opisu pozycji w tabeli i PDF). Pola typu „Dopłata”/teksty techniczne pomijamy. */
