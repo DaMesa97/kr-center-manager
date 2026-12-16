@@ -107,7 +107,6 @@ function dozwoloneStatusyDokumentu(d: { status: string; rodzaj: string }): strin
   return wszystkie.filter((k) => k !== d.status)
 }
 import { openExternalUrl } from '../../hooks/useAluOrders'
-import { isSuperadminRole } from '../../lib/permissions'
 import CrmTelefon from './CrmTelefon'
 import DataTable, { type DataTableColumn } from '../DataTable'
 import Spinner from '../Spinner'
@@ -2371,7 +2370,8 @@ function LeadScreen({
   const [oficForm, setOficForm] = useState(false)
   // 08.12: „Z cennika producenta…” z notatki — nowe liczenie (rodzaj Cennik) z treścią notatki jako rozpiską
   const [oficStart, setOficStart] = useState<{ rodzaj: 'cennik'; tekst: string } | null>(null)
-  const nowyFlow = isSuperadminRole(currentUser?.role)
+  // 16.12: nowe liczenie ofert (sklep / cennik / PDF) dla wszystkich z dostępem do CRM — stary formularz pod linkiem w kroku 1
+  const nowyFlow = true
 
   const handleOpenDokument = async (sciezka: string) => {
     const r = await signedUrlDokument(sciezka)
