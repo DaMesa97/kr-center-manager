@@ -163,8 +163,8 @@ export async function wycenaZCennika(
   let wycenione = 0
   // 16.12 (Tymek): komplet okuć z dopiskiem „za 1 zł w zestawie” przy drzwiach z ulotki (PROMO / „okucia … za 1 zl”) idzie za 1 zł netto
   const ZA_1_ZL = /za 1 z[lł]/i
-  const wybrane = r.dane.pozycje.flatMap((d) => (d.wiersze ?? []).map((x) => poId.get(Number(x.id)))).filter(Boolean) as WierszCennika[]
-  const drzwiZUlotki = wybrane.some((w) => /^drzwi/.test(w.kategoria ?? '') && (ZA_1_ZL.test(w.uwaga ?? '') || /PROMO/.test(w.symbol ?? '')))
+  const wybraneWiersze = r.dane.pozycje.flatMap((d) => (d.wiersze ?? []).map((x) => poId.get(Number(x.id)))).filter(Boolean) as WierszCennika[]
+  const drzwiZUlotki = wybraneWiersze.some((w) => /^drzwi/.test(w.kategoria ?? '') && (ZA_1_ZL.test(w.uwaga ?? '') || /PROMO/.test(w.symbol ?? '')))
     || pozycje.some((p) => /PROMO/.test(p.opis ?? '')) || /PROMO/.test(kontekst)
   for (const p of pozycje) {
     const d = czyBezCeny(p) ? decyzje.get(p.lp) : undefined
