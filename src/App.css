@@ -11177,6 +11177,15 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
 .plan-panel-prawo { display: inline-flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .plan-filtry { padding: 12px 24px 4px; }
 .plan-kandydaci { flex: 1 1 420px; }
+/* 11.12: „Do zaplanowania” na równi z dniem, a nie z boku */
+.plan-kolumny { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 1200px) { .plan-kolumny { grid-template-columns: minmax(0, 1fr); } }
+.plan-kandydaci { border-color: #c7d2fe; box-shadow: inset 4px 0 0 #4f46e5; position: sticky; top: 12px; }
+.plan-kandydaci-naglowek { background: #eef2ff; border-top-right-radius: 8px; }
+.plan-kandydaci-naglowek h2 { font-size: 18px; font-weight: 700; color: #1e1b4b; display: inline-flex; align-items: center; gap: 10px; }
+.plan-kandydaci-n { display: inline-flex; min-width: 30px; height: 26px; padding: 0 9px; border-radius: 999px; background: #4f46e5; color: #fff; font-size: 14px; font-weight: 700; align-items: center; justify-content: center; }
+.plan-kandydaci .pulpit-tabela-ramka { max-height: calc(100vh - 300px); overflow-y: auto; }
+.plan-kandydaci .plan-tabela td { font-size: 14px; }
 .plan-tabela { width: 100%; min-width: 0; border-collapse: separate; border-spacing: 0; overflow: clip; }
 .plan-tabela tbody tr:last-child td { border-bottom: 0; }
 .plan-tabela td.plan-produkt { white-space: normal; }

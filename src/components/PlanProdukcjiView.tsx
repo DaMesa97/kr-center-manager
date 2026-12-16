@@ -370,7 +370,7 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
       )}
 
       {dni.length > 0 && (
-        <div className="pulpit-kolumny">
+        <div className="pulpit-kolumny plan-kolumny">
           <section className="pulpit-panel pulpit-panel--szeroki" aria-labelledby="plan-dzien-h">
             <div className="pulpit-panel-naglowek">
               <h2 id="plan-dzien-h">
@@ -461,8 +461,10 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
           </section>
 
           <section className="pulpit-panel pulpit-panel--waski plan-kandydaci" aria-labelledby="plan-kand-h">
-            <div className="pulpit-panel-naglowek">
-              <h2 id="plan-kand-h">Do zaplanowania · {wolne.length}</h2>
+            <div className="pulpit-panel-naglowek plan-kandydaci-naglowek">
+              <h2 id="plan-kand-h">
+                Do zaplanowania <span className="plan-kandydaci-n">{wolne.length}</span>
+              </h2>
               <span className="pulpit-opis">
                 wg terminu
                 {stare > 0 && (
@@ -494,15 +496,16 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
               <table className="orders-table dt-table plan-tabela">
                 <thead>
                   <tr>
-                    <th scope="col" style={{ width: canEdit ? '52%' : '70%' }}>ZLECENIE</th>
-                    <th scope="col" style={{ width: canEdit ? '22%' : '30%' }}>TERMIN</th>
-                    {canEdit && <th scope="col" style={{ width: '26%' }} aria-label="Dodaj" />}
+                    <th scope="col" style={{ width: canEdit ? '34%' : '40%' }}>ZLECENIE</th>
+                    <th scope="col" style={{ width: canEdit ? '30%' : '40%' }}>PRODUKT</th>
+                    <th scope="col" style={{ width: canEdit ? '16%' : '20%' }}>TERMIN</th>
+                    {canEdit && <th scope="col" style={{ width: '20%' }} aria-label="Dodaj" />}
                   </tr>
                 </thead>
                 <tbody>
                   {kandydaci.length === 0 ? (
                     <tr>
-                      <td colSpan={canEdit ? 3 : 2} className="data-table-empty">
+                      <td colSpan={canEdit ? 4 : 3} className="data-table-empty">
                         {ladujeOtwarte && otwarte.length === 0 ? <Spinner center label="Ładowanie zleceń…" /> : 'Nic do zaplanowania.'}
                       </td>
                     </tr>
@@ -521,6 +524,7 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
                           <div className="my-station-cell-sub">{k.order.company}</div>
                           {para(k.order) && <div className="my-station-cell-sub plan-para">para: {para(k.order)}</div>}
                         </td>
+                        <td className="plan-produkt">{produktKrotko(k.order) || '—'}</td>
                         <td>
                           <div className={k.poTerminie ? 'ldesk-age--late' : ''}>{ddmm(k.termin)}</div>
                           <div className="my-station-cell-sub">trasa {k.trasa ? TRASA_KROTKO[k.trasa] : '—'}</div>
@@ -545,6 +549,11 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
   )
 }
 
+function produktKrotko(order: Order): string {
+  const spec = deskSpec(order)
+  return [order.model, spec?.color, spec?.size].filter((x) => String(x ?? '').trim()).join(' · ')
+}
+
 function WierszDnia({
   w, order, info, para, dni, canEdit, busy, pierwszy, ostatni, onOpen, onUp, onDown, onMove, onRemove,
 }: {
@@ -565,8 +574,7 @@ function WierszDnia({
   onRemove: () => void
 }) {
   const p = order ? postepZlecenia(order) : null
-  const spec = order ? deskSpec(order) : null
-  const produkt = order ? [order.model, spec?.color, spec?.size].filter((x) => String(x ?? '').trim()).join(' · ') : ''
+  const produkt = order ? produktKrotko(order) : ''
   const braki = order ? deskWarnings(order, []).filter((x) => x.kind === 'glass' || x.kind === 'stock' || x.kind === 'problem') : []
   const styl = katStyl(order?.category)
   const etap = !p
