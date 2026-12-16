@@ -142,7 +142,7 @@ export async function wycenaZCennika(
     + 'wariant zamka (na klucz / WC) wynika z opisu (WC, łazienka = WC); '
     + `(2) ościeżnica: wariant po okleinie${prod === 'KR Center' ? ' (TOP Decor / PRO Line; kolor czarny = TOP Decor, kaszmir/dąb PRO = PRO Line)' : ' (ta sama okleina/kolor co skrzydło, gdy rozpiska nie mówi inaczej)'} i opasce/kącie; zakres regulacji: gdy pozycja podaje zakres ościeżnicy wprost (np. „OR 10–14 cm” = 100–140 mm), weź ten symbol; gdy podaje grubość MURU — weź przedział, w którym mur się mieści z zapasem, a na granicy dwóch przedziałów ZAWSZE wyższy; `
     + '(3) klamka i każdy szyld (klucz / WC / WB) to osobne wiersze; marka + element + kolor; '
-    + (prod === 'KR Center' ? '(4) osłonki na zawiasy KR Center liczone w sztukach: 1 komplet = 6 szt. (5 kpl = 30 szt.); ' : '(4) osłonki na zawiasy: ilość w jednostce wiersza (uwaga wiersza mówi, czy cena jest za sztukę, czy za komplet; bez takiej informacji — za komplet drzwi); ')
+    + '(4) osłonki na zawiasy: gdy uwaga wiersza mówi „za komplet” — 1 komplet na drzwi; osłonki z ulotki drzwi wewnętrznych KR Center (cena za sztukę) — 1 komplet = 6 szt. (5 kpl = 30 szt.); w pozostałych przypadkach ilość w jednostce wiersza; '
     + '(5) pozycja może składać się z kilku wierszy (np. „zamek WC z podcięciem wentylacyjnym” przy skrzydle = dopłata za podcięcie z opcji, jeśli skrzydło jest osobną pozycją; albo 7 kompletów, z czego 5 z ościeżnicą regulowaną i 2 ze stałą = dwa wiersze kompletu z ilościami 5 i 2), ilość w jednostce wiersza; '
     + '(6) wiersz z „netto BRAK” (dopłata procentowa) — nie wybieraj, opisz w `brakuje`; '
     + '(7) nie wymyślaj wierszy, których nie ma na liście; lp musi być z listy pozycji do wyceny; '
@@ -193,7 +193,8 @@ export async function wycenaZCennika(
       const dopisek = `wg cennika ${prod}: ${etykieta(w)}${w.strona ? `, str. ${w.strona}` : ''}${naZam ? ' · na zamówienie 4–6 tygodni' : ''}${za1 ? ' · w zestawie z drzwiami z ulotki za 1 zł' : ''}`
       const nazwa = ok.length === 1 || i === 0 ? p.nazwa : etykieta(w)
       const opis = ok.length === 1 || i === 0 ? [p.opis, dopisek].filter(Boolean).join('; ') : dopisek
-      const jm = prod === 'KR Center' && w.kategoria === 'opcja' && /oslonk/i.test(w.symbol) ? 'szt.' : (ok.length === 1 ? p.jm : 'szt.')
+      const jm = prod === 'KR Center' && w.kategoria === 'opcja' && /oslonk/i.test(w.symbol) && !/za komplet/i.test(w.uwaga ?? '') ? 'szt.'
+        : /oslonk/i.test(w.symbol) && /za komplet/i.test(w.uwaga ?? '') ? 'kpl.' : (ok.length === 1 || i === 0 ? p.jm : 'szt.')
       out.push({ lp: 0, nazwa, opis, ilosc, jm, netto_szt: w.netto as number, netto: zaokr((w.netto as number) * ilosc), brutto_szt_z_pliku: null })
       skad.push(p.lp)
     })

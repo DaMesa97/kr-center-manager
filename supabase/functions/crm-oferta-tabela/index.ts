@@ -244,7 +244,7 @@ async function odczytaj(db: SupabaseClient, o: Oferta, l0: Liczenie, userId: str
   const zuzycie: Zuzycie[] = []
   try {
     const { data: lead } = o.lead_id ? await db.from('leady').select('id, nazwa, podsumowanie, email, telefon, miejscowosc').eq('id', o.lead_id).maybeSingle() : { data: null }
-    const l: Liczenie = { ...l0, uwagi: [], stan: 'tabela', blad: null }
+    const l: Liczenie = { ...l0, uwagi: [], stan: 'tabela', blad: null, zmiana: null } // 16.12: stara zmiana odwołuje się do starych lp
     let producent = o.producent
     let streszczenie = ''
     let pozycje: PozycjaT[] = []
