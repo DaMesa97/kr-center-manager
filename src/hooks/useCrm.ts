@@ -696,7 +696,9 @@ export const CRM_EDGE_TABELA = 'crm-oferta-tabela'
 
 /** Upload plików + rpc zlec_oferte_tabela (status robocza, liczenie.stan = czyta) + start odczytu w tle.
  *  tryb 'cennik': pliki = skan/zdjęcie rozpiski, tekst = rozpiska (mail klienta / wiadomość handlowca), ceny z cennika producenta. */
-export async function zlecOferteTabela(leadId: string, f: OfertaOficjalnaForm, tryb: 'pdf' | 'cennik' | 'sklep' = 'pdf', zrodla?: number[] | null): Promise<Result<string | null>> {
+export async function zlecOferteTabela(leadId: string, f: OfertaOficjalnaForm, tryb: 'pdf' | 'cennik' | 'sklep' = 'pdf', zrodla?: number[] | null,
+  /** 16.12: tekst handlowca osobno od maili / rozmów klienta (konfiguracja_tekst = handlowiec + źródła) i opisy plików (kolejność konfiguracja_pliki) */
+  wejscie?: { handlowiec: string; pliki?: (string | null)[] }): Promise<Result<string | null>> {
   const pliki = f.konfiguracja_pliki.slice(0, KONFIGURACJA_MAX_PLIKOW)
   const sciezki: string[] = []
   const stamp = Date.now()
@@ -736,14 +738,14 @@ export async function zlecOferteTabela(leadId: string, f: OfertaOficjalnaForm, t
   const id = (data as string | null) ?? null
   // odczyt rusza w tle; błąd startu nie kasuje oferty — ekran pokaże „Czytaj ponownie”
   // 06.12: rodzaj „Cennik” — wybrane cenniki (crm.cennik_zrodla.id) idą z odczytem i zostają w liczeniu oferty
-  if (id) await ofertaTabelaAkcja(id, 'odczytaj', undefined, zrodla?.length ? { zrodla } : undefined)
+  if (id) await ofertaTabelaAkcja(id, 'odczytaj', undefined, { ...(zrodla?.length ? { zrodla } : {}), ...(wejscie ? { wejscie } : {}) })
   return { data: id, error: null }
 }
 
 /** crm-oferta-tabela: 'odczytaj' (AI → tabela), 'generuj' (tabela → PDF + mail) albo 'zmiana' (wiadomość → propozycje do zatwierdzenia).
  *  Odpowiedź od razu, praca w tle (ekran słucha realtime). */
 export async function ofertaTabelaAkcja(
-  ofertaId: string, akcja: 'odczytaj' | 'generuj' | 'zmiana', tekst?: string, extra?: { zrodla?: number[] },
+  ofertaId: string, akcja: 'odczytaj' | 'generuj' | 'zmiana', tekst?: string, extra?: { zrodla?: number[]; wejscie?: { handlowiec: string; pliki?: (string | null)[] } },
 ): Promise<CrmError | null> {
   try {
     const { data, error } = await supabase.functions.invoke<{ ok?: boolean; error?: string }>(CRM_EDGE_TABELA, { body: { akcja, oferta_id: ofertaId, ...(tekst ? { tekst } : {}), ...(extra ?? {}) } })
@@ -1195,6 +1197,19 @@ export async function linkZalacznika(mailId: string, nr: number): Promise<{ url:
     const r = await invokeMailSent<{ ok?: boolean; url?: string; blad?: string; error?: string }>({ akcja: 'zalacznik', mail_id: mailId, nr })
     if (r.ok && r.url) return { url: r.url }
     return { blad: r.blad || r.error || 'Nie udało się pobrać załącznika' }
+  } catch (e) {
+    return { blad: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/** 16.12: treść załącznika maila (do liczenia oferty) — link jak przy otwieraniu, potem pobranie pliku. */
+export async function pobierzZalacznik(mailId: string, nr: number): Promise<{ dane: ArrayBuffer } | { blad: string }> {
+  const l = await linkZalacznika(mailId, nr)
+  if ('blad' in l) return l
+  try {
+    const r = await fetch(l.url)
+    if (!r.ok) return { blad: `pobieranie ${r.status}` }
+    return { dane: await r.arrayBuffer() }
   } catch (e) {
     return { blad: e instanceof Error ? e.message : String(e) }
   }

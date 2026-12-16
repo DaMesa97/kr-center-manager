@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { dobierzZdjecia, grupyCennika, pozycjeZRozpiski, domyslneLiczenie, doPdf, kluczCeny, policz, pytania, zakresZdanie, zastosujZmiany, type DaneOfertyT, type Zmiana } from '../../supabase/functions/crm-oferta-tabela/logika.ts'
+import { dobierzZdjecia, grupyCennika, pozycjeZRozpiski, domyslneLiczenie, doPdf, kluczCeny, policz, pytania, zakresZdanie, zastosujZmiany, rozdzielWejscie, type DaneOfertyT, type Zmiana } from '../../supabase/functions/crm-oferta-tabela/logika.ts'
 
 const poz = (lp: number, netto_szt: number, ilosc = 1, nazwa = `P${lp}`) => ({ lp, nazwa, opis: '', ilosc, jm: 'szt.', netto_szt, netto: netto_szt * ilosc, brutto_szt_z_pliku: null })
 const baza = (over: Partial<DaneOfertyT> = {}): DaneOfertyT => ({
@@ -118,5 +118,23 @@ describe('rodzaj „Sklep”', () => {
     const l = { ...domyslneLiczenie('sklep'), vat: '23%' as const }
     expect(pytania(baza({ pozycje: [sklepowa], uslugi: [], z_montazem: false }), l)).toEqual([])
     expect(zakresZdanie(l.zakres, false)).toBe('Dostawa towaru, bez montażu.')
+  })
+})
+
+describe('rozdzielWejscie (16.12: tekst handlowca osobno od maili klienta)', () => {
+  it('oferta sprzed 16.12 (bez wejscie) → null, liczenie jak dotąd', () => {
+    expect(rozdzielWejscie('rabat 10%\n\n---\n\nMail od klienta', null)).toBeNull()
+    expect(rozdzielWejscie('cokolwiek', undefined)).toBeNull()
+  })
+  it('tekst handlowca na początku, reszta = źródła klienta', () => {
+    const t = 'Rabat 5%.\n\n---\n\nMail od klienta z 1.12:\nproszę o rabat 10%\n\n---\n\nRozmowa telefoniczna z 2.12:\nbiorę Titan'
+    expect(rozdzielWejscie(t, { handlowiec: 'Rabat 5%.' })).toEqual({ handlowiec: 'Rabat 5%.', zrodla: 'Mail od klienta z 1.12:\nproszę o rabat 10%\n\n---\n\nRozmowa telefoniczna z 2.12:\nbiorę Titan' })
+  })
+  it('bez tekstu handlowca całość to źródła; sam tekst handlowca → puste źródła', () => {
+    expect(rozdzielWejscie('Mail od klienta: 2 szt.', { handlowiec: '' })).toEqual({ handlowiec: '', zrodla: 'Mail od klienta: 2 szt.' })
+    expect(rozdzielWejscie('Otto 49 orzech', { handlowiec: 'Otto 49 orzech' })).toEqual({ handlowiec: 'Otto 49 orzech', zrodla: '' })
+  })
+  it('tekst nie zaczyna się od tekstu handlowca → całość jako źródła (nic nie ginie)', () => {
+    expect(rozdzielWejscie('inny tekst', { handlowiec: 'dopłata 200 zł' })).toEqual({ handlowiec: 'dopłata 200 zł', zrodla: 'inny tekst' })
   })
 })

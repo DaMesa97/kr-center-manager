@@ -41,6 +41,21 @@ export type Liczenie = {
   zdjecia?: string[] | null
   /** 06.12: rodzaj „Cennik” — cenniki wybrane przez handlowca (crm.cennik_zrodla.id); brak/null = program dobiera sam */
   zrodla?: number[] | null
+  /** 16.12: rozdział wejścia nowej oferty (krok 1). `handlowiec` = tekst wpisany przez handlowca (jego polecenia: dopłaty, rabat) — początek
+   *  konfiguracja_tekst; reszta konfiguracja_tekst = maile / rozmowy klienta wybrane z historii (fakty od klienta). `pliki` = opis plików
+   *  w kolejności konfiguracja_pliki (null = plik od handlowca, tekst = np. „załącznik maila klienta z 12.12 …”). Brak = oferta sprzed 16.12. */
+  wejscie?: Wejscie | null
+}
+export type Wejscie = { handlowiec: string; pliki?: (string | null)[] }
+
+/** 16.12: konfiguracja_tekst → { tekst handlowca, źródła klienta } (ekran skleja: handlowiec, potem źródła, separator „---”). Bez `wejscie` = null. */
+export function rozdzielWejscie(konfiguracjaTekst: string | null | undefined, w: Wejscie | null | undefined): { handlowiec: string; zrodla: string } | null {
+  if (!w || typeof w !== 'object') return null
+  const caly = String(konfiguracjaTekst ?? '').trim()
+  const h = String(w.handlowiec ?? '').trim()
+  if (!h) return { handlowiec: '', zrodla: caly }
+  if (!caly.startsWith(h)) return { handlowiec: h, zrodla: caly }
+  return { handlowiec: h, zrodla: caly.slice(h.length).replace(/^\s*---\s*/, '').trim() }
 }
 
 /** Jak ustalono cenę w propozycji zmiany: z wiadomości, z cennika, jak inna pozycja oferty, bez zmian, brak (= pytanie). */

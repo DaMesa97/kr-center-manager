@@ -4,6 +4,8 @@
 // i może dobrać maile i rozmowy z historii klienta. Montaż, VAT i zakres pyta krok 2 (CrmOfertaTabela).
 // Konfiguracja PDF: tekst „co zmienić” NIE idzie do odczytu — zapisujemy go w localStorage i krok 2 po odczycie
 // sam wysyła go jako „zmianę wiadomością” (lista różnic do zatwierdzenia).
+// 16.12: Sklep / Cennik — tekst handlowca idzie osobno od wybranych maili i rozmów (liczenie.wejscie): dopłaty i rabat tylko z tekstu
+// handlowca, maile / rozmowy to fakty klienta. Maile i rozmowy w całości (decyzje bywają na końcu), z załącznikami zaznaczonych maili.
 // =====================================================================
 import { useEffect, useRef, useState, type ClipboardEvent } from 'react'
 import type { ToastVariant } from '../../types'
@@ -12,6 +14,7 @@ import { CRM_ZAKRES_PODPOWIEDZI } from '../../types/crm'
 import {
   fetchMaileLeada,
   fetchRozmowy,
+  pobierzZalacznik,
   zlecOferteTabela,
   useCennikiDoOfert,
   useProducenciCennikow,
@@ -20,6 +23,8 @@ import {
   type OfertaOficjalnaForm,
 } from '../../hooks/useCrm'
 import Spinner from '../Spinner'
+import { arkuszNaTekst, rodzajZalacznika, typPlikuOferty } from '../../lib/crmZalacznikiOferty'
+import { czyObrazekStopki } from '../../lib/crmZalaczniki'
 
 type Rodzaj = 'sklep' | 'cennik' | 'pdf'
 
@@ -76,7 +81,8 @@ const WEJSCIE: Record<Rodzaj, { tytul: string; pliki: string; etykieta: string; 
   },
 }
 
-type Zrodlo = { id: string; etykieta: string; tekst: string }
+type ZalacznikZrodla = { nr: number; nazwa: string; typ?: string; rozmiar?: number }
+type Zrodlo = { id: string; etykieta: string; tekst: string; mailId?: string; opisMaila?: string; zalaczniki?: ZalacznikZrodla[] }
 
 const dataKr = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('pl-PL', { day: 'numeric', month: 'numeric' }) : '')
 
@@ -87,7 +93,13 @@ function zrodlaHistorii(maile: CrmMail[], rozmowy: CrmRozmowa[]): Zrodlo[] {
     .map((x) => ({
       id: `m-${x.id}`,
       etykieta: `${x.kierunek === 'wychodzacy' ? 'Mail do klienta' : 'Mail'} ${dataKr(x.data)} „${(x.temat || 'bez tematu').slice(0, 50)}”`,
-      tekst: `Mail ${x.kierunek === 'wychodzacy' ? 'do klienta' : 'od klienta'} z ${dataKr(x.data)}, temat „${x.temat ?? ''}”:\n${(x.tresc ?? '').slice(0, 8000)}`,
+      // 16.12: pełna treść (było .slice(0, 8000) — decyzje na końcu wątku przepadały); limit tnie funkcja (60 tys. znaków)
+      tekst: `Mail ${x.kierunek === 'wychodzacy' ? 'do klienta' : 'od klienta'} z ${dataKr(x.data)}, temat „${x.temat ?? ''}”:\n${x.tresc ?? ''}`,
+      mailId: x.id,
+      opisMaila: `załącznik ${x.kierunek === 'wychodzacy' ? 'naszego maila do klienta' : 'maila klienta'} z ${dataKr(x.data)} „${(x.temat || 'bez tematu').slice(0, 60)}”`,
+      // obrazki ze stopki (image001.png…) pomijamy po cichu; numer `nr` = pozycja w crm.maile.zalaczniki (tak pobiera crm-mail-sent)
+      zalaczniki: (x.zalaczniki ?? []).map((z, nr) => ({ z, nr })).filter(({ z }) => !czyObrazekStopki(z))
+        .map(({ z, nr }) => ({ nr, nazwa: z.nazwa || `zalacznik-${nr + 1}`, typ: z.typ, rozmiar: z.rozmiar })),
     }))
   const r: Zrodlo[] = rozmowy
     .filter((x) => (x.transkrypcja || x.podsumowanie)?.trim())
@@ -95,7 +107,7 @@ function zrodlaHistorii(maile: CrmMail[], rozmowy: CrmRozmowa[]): Zrodlo[] {
     .map((x) => ({
       id: `r-${x.id}`,
       etykieta: `Rozmowa ${dataKr(x.data_rozmowy)}${x.czas_s ? ` (${Math.max(1, Math.round(x.czas_s / 60))} min)` : ''}`,
-      tekst: `Rozmowa telefoniczna z ${dataKr(x.data_rozmowy)}:\n${(x.transkrypcja || x.podsumowanie || '').slice(0, 8000)}`,
+      tekst: `Rozmowa telefoniczna z ${dataKr(x.data_rozmowy)}:\n${x.transkrypcja || x.podsumowanie || ''}`,
     }))
   return [...m, ...r]
 }
@@ -187,9 +199,38 @@ export default function CrmNowaOferta({ leadId, klient, pushToast, onCreated, on
 
   const przelacz = (id: string) => setWybrane((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
 
+  /** 16.12: załączniki zaznaczonych maili → pliki oferty (PDF / obraz, z opisem skąd) albo tekst (arkusze) doklejony do treści maila. */
+  const zZalacznikami = async (zrodla: Zrodlo[]) => {
+    const teksty: string[] = []
+    const dodatkowe: File[] = []
+    const opisy: string[] = []
+    const pominiete: string[] = []
+    let rozmiar = pliki.reduce((a, x) => a + x.size, 0)
+    for (const z of zrodla) {
+      let t = z.tekst
+      for (const zal of z.mailId ? z.zalaczniki ?? [] : []) {
+        const rodz = rodzajZalacznika(zal)
+        if (rodz === 'pomin') { pominiete.push(`${zal.nazwa} (nieobsługiwany typ)`); continue }
+        if (rodz === 'plik' && pliki.length + dodatkowe.length >= KONFIGURACJA_MAX_PLIKOW) { pominiete.push(`${zal.nazwa} (limit ${KONFIGURACJA_MAX_PLIKOW} plików)`); continue }
+        const r = await pobierzZalacznik(z.mailId!, zal.nr)
+        if ('blad' in r) { pominiete.push(`${zal.nazwa} (${r.blad})`); continue }
+        if (rodz === 'arkusz') {
+          try { t += `\n\nZałącznik „${zal.nazwa}” (arkusz):\n${arkuszNaTekst(r.dane)}` } catch { pominiete.push(`${zal.nazwa} (nie da się odczytać arkusza)`) }
+          continue
+        }
+        if (rozmiar + r.dane.byteLength > KONFIGURACJA_MAX_MB_RAZEM * 1024 * 1024) { pominiete.push(`${zal.nazwa} (limit ${KONFIGURACJA_MAX_MB_RAZEM} MB)`); continue }
+        rozmiar += r.dane.byteLength
+        dodatkowe.push(new File([r.dane], zal.nazwa, { type: typPlikuOferty(zal) ?? 'application/pdf' }))
+        opisy.push(z.opisMaila ?? 'załącznik maila')
+      }
+      teksty.push(t)
+    }
+    return { teksty, dodatkowe, opisy, pominiete }
+  }
+
   const onSave = async () => {
-    const zHistorii = (historia ?? []).filter((z) => wybrane.has(z.id)).map((z) => z.tekst)
-    const tekstRazem = [tekst.trim(), ...zHistorii].filter(Boolean).join('\n\n---\n\n')
+    const wybraneZrodla = (historia ?? []).filter((z) => wybrane.has(z.id))
+    const tekstRazem = [tekst.trim(), ...wybraneZrodla.map((z) => z.tekst)].filter(Boolean).join('\n\n---\n\n')
     if (rozpiska && !pliki.length && tekstRazem.length < 10) {
       pushToast('Wklej rozpiskę, dodaj jej skan albo zaznacz mail z historii klienta', 'error')
       return
@@ -199,9 +240,15 @@ export default function CrmNowaOferta({ leadId, klient, pushToast, onCreated, on
       pushToast('Dodaj plik lub zrzut z konfiguratora producenta (albo wklej jego treść)', 'error')
       return
     }
+    setBusy(true)
+    // Sklep / Cennik: załączniki zaznaczonych maili dochodzą do wejścia; tekst handlowca osobno (liczenie.wejscie)
+    const zal = rozpiska && wybraneZrodla.some((z) => z.zalaczniki?.length) ? await zZalacznikami(wybraneZrodla) : null
+    if (zal?.pominiete.length) pushToast(`Pominięte załączniki: ${zal.pominiete.join(', ')}`, 'error')
+    const tekstWejscia = zal ? [tekst.trim(), ...zal.teksty].filter(Boolean).join('\n\n---\n\n') : tekstRazem
+    const plikiWejscia = zal ? [...pliki, ...zal.dodatkowe] : pliki
     const f: OfertaOficjalnaForm = {
-      konfiguracja_pliki: pliki,
-      konfiguracja_tekst: rozpiska ? tekstRazem : konfTekst.trim(),
+      konfiguracja_pliki: plikiWejscia,
+      konfiguracja_tekst: rozpiska ? tekstWejscia : konfTekst.trim(),
       sklep_tekst: '',
       producent: rodzaj === 'cennik' ? producent : '',
       uslugi: rodzaj === 'sklep' || !zMontazem ? [] : [{ nazwa: 'Montaż', netto: 0 }],
@@ -211,8 +258,10 @@ export default function CrmNowaOferta({ leadId, klient, pushToast, onCreated, on
       rodzaj_lokalu: 'dom',
       powierzchnia_m2: '',
     }
-    setBusy(true)
-    const r = await zlecOferteTabela(leadId, f, rodzaj, rodzaj === 'cennik' && zrodloId ? [zrodloId] : null)
+    const wejscie = rozpiska
+      ? { handlowiec: tekst.trim(), ...(zal?.opisy.length ? { pliki: [...pliki.map(() => null), ...zal.opisy] } : {}) }
+      : undefined
+    const r = await zlecOferteTabela(leadId, f, rodzaj, rodzaj === 'cennik' && zrodloId ? [zrodloId] : null, wejscie)
     setBusy(false)
     if (r.error) { pushToast(`Nie udało się zlecić oferty: ${r.error.message}`, 'error'); return }
     // Konfiguracja PDF: „co zmienić” + zaznaczona historia → krok 2 wyśle to jako zmianę po odczycie
@@ -341,6 +390,7 @@ export default function CrmNowaOferta({ leadId, klient, pushToast, onCreated, on
                 {historia.map((z) => (
                   <label key={z.id} className={`crm-nowa-chip${wybrane.has(z.id) ? ' crm-nowa-chip--on' : ''}`}>
                     <input type="checkbox" checked={wybrane.has(z.id)} onChange={() => przelacz(z.id)} disabled={busy} /> {z.etykieta}
+                    {rozpiska && z.zalaczniki?.length ? <span className="crm-muted" title={z.zalaczniki.map((x) => x.nazwa).join(', ')}> · zał. {z.zalaczniki.length}</span> : null}
                   </label>
                 ))}
               </div>
