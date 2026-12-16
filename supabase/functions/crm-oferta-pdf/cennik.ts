@@ -161,6 +161,11 @@ export async function wycenaZCennika(
   /** 04.12: dla każdego wiersza wyniku lp pozycji wejściowej, z której powstał (nowe liczenie: zmiana wiadomością) */
   const skad: number[] = []
   let wycenione = 0
+  // 16.12 (Tymek): komplet okuć z dopiskiem „za 1 zł w zestawie” przy drzwiach z ulotki (PROMO / „okucia … za 1 zl”) idzie za 1 zł netto
+  const ZA_1_ZL = /za 1 z[lł]/i
+  const wybrane = r.dane.pozycje.flatMap((d) => (d.wiersze ?? []).map((x) => poId.get(Number(x.id)))).filter(Boolean) as WierszCennika[]
+  const drzwiZUlotki = wybrane.some((w) => /^drzwi/.test(w.kategoria ?? '') && (ZA_1_ZL.test(w.uwaga ?? '') || /PROMO/.test(w.symbol ?? '')))
+    || pozycje.some((p) => /PROMO/.test(p.opis ?? '')) || /PROMO/.test(kontekst)
   for (const p of pozycje) {
     const d = czyBezCeny(p) ? decyzje.get(p.lp) : undefined
     // 08.12: pozycja wliczona w komplet innej (ościeżnica Bastion) — zostaje za 0 zł z dopiskiem „w cenie”, nie blokuje PDF
@@ -180,10 +185,12 @@ export async function wycenaZCennika(
       continue
     }
     wycenione++
-    ok.forEach(({ w, ilosc }, i) => {
+    ok.forEach(({ w: w0, ilosc }, i) => {
+      const za1 = drzwiZUlotki && w0.kategoria === 'okucie' && ZA_1_ZL.test(w0.uwaga ?? '') && (w0.netto as number) > 1
+      const w: WierszCennika = za1 ? { ...w0, netto: 1 } : w0
       if (w.strona) strony.add(w.strona)
       const naZam = /zamow/i.test(w.dostepnosc ?? '') && w.kategoria === 'skrzydlo'
-      const dopisek = `wg cennika ${prod}: ${etykieta(w)}${w.strona ? `, str. ${w.strona}` : ''}${naZam ? ' · na zamówienie 4–6 tygodni' : ''}`
+      const dopisek = `wg cennika ${prod}: ${etykieta(w)}${w.strona ? `, str. ${w.strona}` : ''}${naZam ? ' · na zamówienie 4–6 tygodni' : ''}${za1 ? ' · w zestawie z drzwiami z ulotki za 1 zł' : ''}`
       const nazwa = ok.length === 1 || i === 0 ? p.nazwa : etykieta(w)
       const opis = ok.length === 1 || i === 0 ? [p.opis, dopisek].filter(Boolean).join('; ') : dopisek
       const jm = prod === 'KR Center' && w.kategoria === 'opcja' && /oslonk/i.test(w.symbol) ? 'szt.' : (ok.length === 1 ? p.jm : 'szt.')
