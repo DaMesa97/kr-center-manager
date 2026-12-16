@@ -33,6 +33,58 @@ import { SCHEMA_DOBOR, SCHEMA_MAIL, SCHEMA_POPRAWKA, promptDoboru, promptMaila, 
   type Analiza, type Dobor, type Mail, type Poprawka, type Dostawa, type Kanal, promptPytan, SCHEMA_PYTANIA, SCHEMA_NAPRAWA, promptNaprawy, type Naprawa,
   celeWgWzoru, wzorProduktu, SCHEMA_ZASADA, promptZasady, type ZasadaZPoprawki, DOPLATA_PID, type DoplataReczna } from './prompty.ts'
 
+/** 11.12.2026: maks. długość dodatkowych źródeł klienta (inne maile i rozmowy tego leada) dokładanych do każdego kroku AI. */
+const MAKS_ZRODEL_DODATKOWYCH = 24_000
+
+/**
+ * 11.12.2026 (Pelińska: zamówienie mailem, potem telefon „czy mail doszedł” → oferta z rozmowy bez treści maila, kierunki „lewe”, ościeżnica „Brak”,
+ * „zakresów regulacji nie ma w danych”): oferta liczona z JEDNEGO źródła gubiła resztę. Teraz każdy krok AI dostaje także wcześniejsze maile
+ * przychodzące tego klienta (pełna treść), skróty innych rozmów i notatkę handlowca — najnowsze pierwsze.
+ */
+async function zrodlaDodatkowe(db: SupabaseClient, o: Oferta, glowne: { mailId: string | null; rozmowaId: string | null; notatkaGlowna: boolean }): Promise<string> {
+  if (!o.lead_id) return ''
+  const [{ data: maile }, { data: rozmowy }] = await Promise.all([
+    db.from('maile').select('id, od_nazwa, od_adres, temat, tresc, data').eq('lead_id', o.lead_id).eq('kierunek', 'przychodzacy').order('data', { ascending: false }).limit(6),
+    db.from('rozmowy').select('id, created_at, analiza').eq('lead_id', o.lead_id).not('analiza', 'is', null).order('created_at', { ascending: false }).limit(6),
+  ])
+  const kawalki: string[] = []
+  const dzien = (d: string | null | undefined) => (d ? new Date(d).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
+  for (const m of (maile ?? []) as { id: string; od_nazwa: string | null; od_adres: string | null; temat: string | null; tresc: string | null; data: string | null }[]) {
+    if (m.id === glowne.mailId || !String(m.tresc ?? '').trim()) continue
+    kawalki.push(`--- MAIL KLIENTA ${dzien(m.data)} od ${m.od_nazwa ?? ''} <${m.od_adres ?? ''}>, temat: ${m.temat ?? ''}\n${String(m.tresc).slice(0, 12_000)}`)
+  }
+  for (const r of (rozmowy ?? []) as { id: string; created_at: string; analiza: Analiza | null }[]) {
+    if (r.id === glowne.rozmowaId || !r.analiza) continue
+    const dane = Object.fromEntries(Object.entries(r.analiza.dane ?? {}).filter(([, v]) => String(v ?? '').trim()))
+    kawalki.push(`--- WCZEŚNIEJSZA ROZMOWA TELEFONICZNA ${dzien(r.created_at)} (skrót z analizy)\n${r.analiza.podsumowanie ?? ''}\nDane: ${JSON.stringify(dane)}`
+      + ((r.analiza.ustalenia_z_rozmowy ?? []).length ? `\nUstalenia: ${r.analiza.ustalenia_z_rozmowy.join('; ')}` : ''))
+  }
+  const notatka = (o.notatka ?? '').trim()
+  if (notatka && !glowne.notatkaGlowna) kawalki.push(`--- NOTATKA HANDLOWCA\n${notatka.slice(0, 6000)}`)
+  let out = ''
+  for (const k of kawalki) {
+    if (out.length + k.length > MAKS_ZRODEL_DODATKOWYCH) { out += `\n\n(… pominięto starsze wiadomości: limit ${MAKS_ZRODEL_DODATKOWYCH} znaków)`; break }
+    out += (out ? '\n\n' : '') + k
+  }
+  return out
+}
+
+/** Zakresy regulacji / grubości muru podane w źródłach klienta, w mm (np. „zakres regulacji 140-180”, „grubość muru 14–16 cm”). */
+export function zakresyMuru(tekst: string): [number, number][] {
+  const out: [number, number][] = []
+  const re = /(\d{1,3}(?:[.,]\d)?)\s*(?:-|–|—|do)\s*(\d{1,3}(?:[.,]\d)?)\s*(mm|cm)?/gi
+  for (const m of String(tekst ?? '').matchAll(re)) {
+    const przed = tekst.slice(Math.max(0, (m.index ?? 0) - 60), m.index ?? 0).toLowerCase().split(/[;\n]|\.\s/).pop() ?? ''
+    if (!/regul|mur|ścian|scian|grubo|o[śs]cie[żz]nic/.test(przed)) continue
+    let a = Number(m[1].replace(',', '.')), b = Number(m[2].replace(',', '.'))
+    const cm = (m[3] ?? '').toLowerCase() === 'cm' || (!m[3] && b <= 50)
+    if (cm) { a *= 10; b *= 10 }
+    if (!(b > a) || a < 50 || b > 400) continue
+    if (!out.some(([x, y]) => x === a && y === b)) out.push([a, b])
+  }
+  return out
+}
+
 const JSON_H = { 'Content-Type': 'application/json' }
 const odp = (status: number, dane: unknown) => new Response(JSON.stringify(dane), { status, headers: JSON_H })
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
@@ -232,6 +284,10 @@ ${(mailZrodlowy.tresc ?? '').slice(0, 12_000)}`
 Notatka handlowca:
 ${notatka.slice(0, 6000)}`
     : '(brak transkrypcji)')
+  // 11.12: pełne źródła klienta (to źródło + jego inne maile i rozmowy) idą do każdego kroku AI, nie tylko do maila
+  const dodatkowe = await zrodlaDodatkowe(db, o, { mailId: o.mail_id, rozmowaId: rozmowa?.transkrypcja ? o.rozmowa_id : null, notatkaGlowna: !rozmowa?.transkrypcja && !mailZrodlowy && !!notatka })
+  const zrodla = (rozmowa?.transkrypcja ? `TRANSKRYPCJA ROZMOWY, z której powstała oferta:\n${transkrypcja}` : transkrypcja)
+    + (dodatkowe ? `\n\n=== INNE WIADOMOŚCI I ROZMOWY TEGO KLIENTA (najnowsze pierwsze) ===\n${dodatkowe}` : '')
   const poprawkaTekst = (o.poprawka ?? '').trim()
   const maPozycje = Array.isArray(o.pozycje) && o.pozycje.some((p) => p && typeof p.product_id === 'number')
   const trybPoprawki = poprawkaTekst.length > 0 && (maPozycje || (!!o.product_id && Object.keys(o.wybory ?? {}).length > 0))
@@ -244,7 +300,7 @@ ${notatka.slice(0, 6000)}`
   if (!lista.length) throw new Error('Cennik jest pusty: uruchom import (kalkulator/wgraj_cennik.py)')
   // 27.11: w poprawce kandydaci szukają też po jej treści („w pozycji 1 zabrakło pochwytu w Otto 49”) — dotąd lista była tylko
   // z rozmowy, więc AI pisało „na liście nie ma Otto 49 z pochwytem” i poprawka nic nie zmieniała
-  const kand = kandydaci(lista, trybPoprawki ? { ...analiza, poprawka_handlowca: [analiza.poprawka_handlowca, poprawkaTekst].filter(Boolean).join('\n') } : analiza)
+  const kand = kandydaci(lista, trybPoprawki ? { ...analiza, poprawka_handlowca: [analiza.poprawka_handlowca, poprawkaTekst].filter(Boolean).join('\n') } : analiza, 8, zrodla)
   const zasady = await zaladujZasady(db)
 
   let pozycje: Poz[] = []
@@ -256,6 +312,8 @@ ${notatka.slice(0, 6000)}`
   let mailWzor: Mail | null = null
   let uwagiDoMaila = ''
   let niezrozumiane: string[] = []
+  /** 11.12: rzeczy zrozumiałe, których sklep przy produkcie nie ma (brak pola / opcji) — osobno od „niezrozumiane” */
+  let ograniczenia: string[] = []
   const kandIds = new Set(kand.map((k) => k.id))
   // 27.11: lista → słownik BEZ gubienia powtórzeń nazwy pola (Libre 31: dwa pola „Sposób otwierania”; drugie nadpisywało pierwsze
   // i sklep odrzucał drzwi „Sposób otwierania jest wymaganym polem”) → „Sposób otwierania”, „Sposób otwierania #2”
@@ -287,7 +345,7 @@ ${notatka.slice(0, 6000)}`
       const pids = [...new Set(pozycje.map((p) => p.product_id))]
       const dane = await zaladujDane(db, pids)
       daneP = dane
-      const pr = promptPoprawki(pozycje, kand, poprawkaTekst, pids.map((pid) => opisOpcji(dane, pid)).join('\n\n'), Number(o.kupon_procent) || 0)
+      const pr = promptPoprawki(pozycje, kand, poprawkaTekst, pids.map((pid) => opisOpcji(dane, pid)).join('\n\n'), Number(o.kupon_procent) || 0, zrodla)
       const r = await claudeJson<Poprawka>(pr.system, pr.user, SCHEMA_POPRAWKA, 'high', 'poprawka')
       zuzycie.push(r.zuzycie)
       poprawkaWynik = r.dane
@@ -312,7 +370,7 @@ ${notatka.slice(0, 6000)}`
     const pw = poprawkaWynik!
     mailWzor = o.mail_temat && o.mail_tresc ? { temat: o.mail_temat, tresc: o.mail_tresc } : null
     uwagiDoMaila = pw.do_maila ?? ''
-    if (pw.od_nowa || /\b(od nowa|jeszcze raz|zr[oó]b (to )?(jeszcze|ponownie)|przelicz (wszystko|ca[łl]o[śs][ćc]))/i.test(poprawkaTekst) && !pw.zmiany.length && !pw.usun.length && !(pw.nowe_pozycje ?? []).length && !(pw.doplaty ?? []).length) {
+    if (pw.od_nowa || /\b(od nowa|jeszcze raz|zr[oó]b (to )?(jeszcze|ponownie)|przelicz (wszystko|ca[łl]o[śs][ćc]))/i.test(poprawkaTekst) && !pw.zmiany.length && !(pw.zmiany_pozycji ?? []).length && !pw.usun.length && !(pw.nowe_pozycje ?? []).length && !(pw.doplaty ?? []).length) {
       odNowa = true
       analizaDoboru = { ...analiza, poprawka_handlowca: [analiza.poprawka_handlowca, poprawkaTekst].filter(Boolean).join('\n') }
     }
@@ -338,6 +396,12 @@ ${notatka.slice(0, 6000)}`
         if ((pw.ilosc ?? 0) > 0) p.ilosc = Math.round(pw.ilosc!)
       }
     }
+    // 11.12: różne wartości dla różnych pozycji w jednej poprawce (poz. 1 prawe + OR-3, poz. 2 lewe + OR-3) — dotąd jedna poprawka = jedna pozycja albo wszystkie
+    for (const zp of pw.zmiany_pozycji ?? []) {
+      const p = pozycje[Math.round(Number(zp?.pozycja) || 0) - 1]
+      if (!p || jestDoplata(p)) continue
+      for (const z of zp.zmiany ?? []) ustawWybor(p.wybory, z.pole, z.wybor, daneP, p.product_id)
+    }
     for (const n of pw.nowe_pozycje ?? []) {
       if (!jestDoplata(n)) sprawdzKandydata(n.product_id, 'dopisało')
       pozycje.push({ product_id: n.product_id, ilosc: Math.max(1, Math.round(n.ilosc || 1)), wybory: zWyborow(n.wybory), opis: n.opis ?? '' })
@@ -350,15 +414,22 @@ ${notatka.slice(0, 6000)}`
     // 03.12: nowe dopłaty ręczne na końcu (po usun_pozycje, które numeruje pozycje sprzed poprawki)
     pozycje.push(...pozycjeDoplat(pw.doplaty))
     if (pozycje.length > MAKS_POZYCJI) throw new Error(`Za dużo pozycji w ofercie (${pozycje.length}, maks. ${MAKS_POZYCJI})`)
-    const zmienione = new Set([...pw.zmiany.map((z) => z.pole.toLowerCase()), ...pw.usun.map((u) => u.toLowerCase())])
+    // 11.12 (v3 Pelińska: po wklejonej specyfikacji „sprawdź” dalej mówiło „kierunek przyjęto jako lewe”, „ościeżnicę przyjęto jako Brak”):
+    // każde pole ustawione poprawką (zmiany, zmiany_pozycji, nowe pozycje, usun) unieważnia założenia o nim — dopasowanie po rdzeniach słów
+    // bez polskich znaków („Ościeżnicę” ↔ pole „Ościeżnica”); gdy poprawka zastąpiła WSZYSTKIE drzwi nowymi pozycjami, stare założenia znikają w całości
+    const rdzenie = rdzeniePol([...pw.zmiany.map((z) => z.pole), ...(pw.zmiany_pozycji ?? []).flatMap((zp) => (zp.zmiany ?? []).map((z) => z.pole)), ...pw.usun,
+      ...(pw.nowe_pozycje ?? []).flatMap((n) => (n.wybory ?? []).map((w) => w.pole))])
+    const stareDrzwi = pozycjeZOferty(o).map((p, i) => ({ p, nr: i + 1 })).filter((x) => !jestDoplata(x.p))
+    const zastapioneWszystkie = (pw.nowe_pozycje ?? []).some((n) => !jestDoplata(n)) && stareDrzwi.length > 0 && stareDrzwi.every((x) => (pw.usun_pozycje ?? []).includes(x.nr))
     // 27.11 (v14 FHU KATO): po podmianie Otto 49 #31052 → #65452 w „sprawdź” zostawało „pochwytu nie da się skonfigurować w #31052”
     // (założenia doboru wędrują z wersji na wersję) — znikają założenia o produktach drzwi, których w ofercie już nie ma
     const obecnePid = new Set(pozycje.map((p) => p.product_id))
     const dawnePid = [o.product_id, dobor.product_id, ...(o.pozycje ?? []).map((p) => p.product_id), ...(dobor.pozycje ?? []).map((p) => p.product_id), ...podmienione]
       .filter((x): x is number => typeof x === 'number' && !obecnePid.has(x))
-    const zalozenia = (dobor.zalozenia ?? []).filter((a) => ![...zmienione].some((p) => a.toLowerCase().includes(p)) && !dawnePid.some((pid) => new RegExp(`#${pid}\\b`).test(a)))
+    const zalozenia = zastapioneWszystkie ? [] : (dobor.zalozenia ?? []).filter((a) => !dotyczyPol(a, rdzenie) && !dawnePid.some((pid) => new RegExp(`#${pid}\\b`).test(a)))
     dobor = { ...dobor, zalozenia, uzasadnienie: `po poprawce handlowca: ${pw.streszczenie}` }
     niezrozumiane = pw.niezrozumiane ?? []
+    ograniczenia = (pw.ograniczenia ?? []).map((x) => String(x ?? '').trim()).filter(Boolean)
   }
   if (!trybPoprawki || odNowa) {
     if (!kand.length) {
@@ -366,7 +437,7 @@ ${notatka.slice(0, 6000)}`
       // odpowiedzi wracają w analiza.odpowiedzi_handlowca i oferta liczy się od nowa
       let pytania: string[] = []
       try {
-        const pp = promptPytan(analizaDoboru)
+        const pp = promptPytan(analizaDoboru, zrodla)
         const rp = await claudeJson<{ pytania: string[] }>(pp.system, pp.user, SCHEMA_PYTANIA, 'medium', 'pytania')
         zuzycie.push(rp.zuzycie)
         pytania = (rp.dane.pytania ?? []).map((p) => String(p).trim()).filter(Boolean).slice(0, 5)
@@ -385,7 +456,7 @@ ${notatka.slice(0, 6000)}`
     const top3 = kand.slice(0, 3).map((k) => k.id)
     const dane3 = await zaladujDane(db, top3)
     const spisy = top3.map((id) => opisOpcji(dane3, id)).join('\n\n')
-    const pr = promptDoboru(analizaDoboru, kand, spisy, zasady.dobor)
+    const pr = promptDoboru(analizaDoboru, kand, spisy, zasady.dobor, zrodla)
     const r = await claudeJson<Dobor>(pr.system, pr.user, SCHEMA_DOBOR, 'high', 'dobor')
     zuzycie.push(r.zuzycie)
     dobor = r.dane
@@ -407,7 +478,7 @@ ${notatka.slice(0, 6000)}`
     const wybrane = [...new Set([dobor.product_id, ...(dobor.pozycje ?? []).map((p) => p.product_id)].filter((x) => typeof x === 'number'))]
     if (wybrane.some((id) => !top3.includes(id)) && wybrane.every((id) => kandIds.has(id)) && wybrane.length <= MAKS_POZYCJI) {
       const daneW = await zaladujDane(db, wybrane)
-      const pr2 = promptDoboru(analizaDoboru, kand, wybrane.map((id) => opisOpcji(daneW, id)).join('\n\n'), zasady.dobor)
+      const pr2 = promptDoboru(analizaDoboru, kand, wybrane.map((id) => opisOpcji(daneW, id)).join('\n\n'), zasady.dobor, zrodla)
       const r2 = await claudeJson<Dobor>(pr2.system, pr2.user + '\n\nDRUGA RUNDA: powyższe spisy pól dotyczą produktów, które wybrałeś w pierwszej rundzie '
         + '(wtedy części z nich nie widziałeś). Podaj wybory każdej pozycji DOKŁADNIE wg spisu jej produktu — nazwy pól różnią się między produktami.',
         SCHEMA_DOBOR, 'high', 'dobor2')
@@ -479,7 +550,7 @@ ${notatka.slice(0, 6000)}`
   const uwagiNaprawy: string[] = []
   if (naprawiane.length) {
     try {
-      const pn = promptNaprawy(analizaDoboru, naprawiane.map(({ i, braki }) => ({ lp: i + 1, product_id: pozycje[i].product_id, opis: pozycje[i].opis, wybory: pozycje[i].wybory, braki, spis: opisOpcji(dane, pozycje[i].product_id) })), poprawkaTekst)
+      const pn = promptNaprawy(analizaDoboru, naprawiane.map(({ i, braki }) => ({ lp: i + 1, product_id: pozycje[i].product_id, opis: pozycje[i].opis, wybory: pozycje[i].wybory, braki, spis: opisOpcji(dane, pozycje[i].product_id) })), poprawkaTekst, zrodla)
       const rn = await claudeJson<Naprawa>(pn.system, pn.user, SCHEMA_NAPRAWA, 'high', 'naprawa')
       zuzycie.push(rn.zuzycie)
       for (const np of rn.dane.pozycje ?? []) {
@@ -579,7 +650,7 @@ ${notatka.slice(0, 6000)}`
   const waznyTxt = waznyDo ? waznyDo.toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', ', godz.') : null
   // #159: mail w stylu handlowca oferty (ten, kto zlecił / wpisał poprawkę → ostatnio piszący do klienta → domyślny z ustawień)
   const styl = await stylHandlowca(db, o.handlowiec ?? userId, o.lead_id)
-  const pm = promptMaila(transkrypcja, analiza, konfiguracja, rozbicie, link, waznyTxt, mailWzor, uwagiDoMaila, kanal, zasady.mail, styl)
+  const pm = promptMaila(zrodla, analiza, konfiguracja, rozbicie, link, waznyTxt, mailWzor, uwagiDoMaila, kanal, zasady.mail, styl)
   const rm = await claudeJson<Mail>(pm.system, pm.user, SCHEMA_MAIL, 'medium', 'mail')
   zuzycie.push(rm.zuzycie)
   const mail = rm.dane
@@ -596,12 +667,29 @@ ${notatka.slice(0, 6000)}`
     sprawdz.push(...w.uwagi.map((u) => pref(i) + u))
   })
   sprawdz.push(...uwagiPoprawki)
+  // 11.12: kontrola kodem — klient podał zakres regulacji / grubość muru, a wybrana ościeżnica regulowana go nie obejmuje (albo pozycja jest bez regulowanej)
+  const zakresy = zakresyMuru(zrodla + '\n' + poprawkaTekst)
+  if (zakresy.length) {
+    const opisZ = zakresy.map(([a, b]) => `${a}–${b} mm`).join(', ')
+    pozycje.forEach((p, i) => {
+      if (jestDoplata(p)) return
+      const kl = Object.keys(p.wybory).find((k) => /regulacja/i.test(bazaNazwy(k)))
+      const osc = Object.entries(p.wybory).find(([k]) => bazaNazwy(k).toLowerCase() === 'ościeżnica')?.[1]
+      if (!kl) { if (osc !== undefined && !/regulowan/i.test(String(osc))) sprawdz.push(`${pref(i)}klient podał zakres regulacji / grubość muru (${opisZ}), a pozycja ma ościeżnicę „${osc}” — sprawdź.`); return }
+      const nazwa = dane.produkt(Number(p.wybory[kl]))?.nazwa ?? String(p.wybory[kl])
+      const m = nazwa.match(/(\d{2,3})\s*[-–]\s*(\d{2,3})\s*mm/i)
+      if (!m) return
+      const [a, b] = [Number(m[1]), Number(m[2])]
+      if (!zakresy.some(([x, y]) => x >= a && y <= b)) sprawdz.push(`${pref(i)}klient podał zakres regulacji / grubość muru ${opisZ}, a wybrano „${nazwa}” (${a}–${b} mm) — sprawdź.`)
+    })
+  }
   // 03.12: dopłata ręczna to zawsze decyzja handlowca; gdy sklep nie przyjmuje powodu w koszyku, mówimy, gdzie on jest
   if (nDoplat) sprawdz.push(`Dopłata ręczna w ofercie: ${pozycje.filter(jestDoplata).map((p) => `${num(p.wybory['Dopłata']).toFixed(2)} zł (${p.opis || 'bez powodu'})`).join('; ')}.`
     + (polePowodu ? '' : ' Koszyk sklepu pokazuje samą kwotę („Dopłata”), powód jest tylko w ofercie i w mailu.'))
   // 03.12: rabat — naliczony kuponem albo dlaczego nie
   if (kupon) sprawdz.push(`Rabat ${kupon.procent}% naliczony w koszyku kuponem ${kupon.kod} (−${kupon.kwota.toFixed(2)} zł, jednorazowy, ważny do wygaśnięcia linku).`)
   sprawdz.push(...uwagiRabatu)
+  sprawdz.push(...ograniczenia.map((n) => `Brak w sklepie: ${n}`))
   sprawdz.push(...niezrozumiane.map((n) => `Poprawka niezrozumiana przez system: ${n}`))
   const mailDo = analiza.email || o.mail_do || lead?.email || null
   if (!mailDo) sprawdz.push('Brak adresu e-mail klienta')
@@ -630,8 +718,8 @@ ${notatka.slice(0, 6000)}`
   let ofertaId = o.id
   let wersja = o.wersja
   const zdarzeniePoprawki = (opis: string) => zdarzenie(db, { lead_id: o.lead_id, oferta_id: ofertaId, typ: 'poprawka', kto: userId, opis,
-    dane: { zmiany: poprawkaWynik?.zmiany, usun: poprawkaWynik?.usun, pozycja: poprawkaWynik?.pozycja, ilosc: poprawkaWynik?.ilosc, usun_pozycje: poprawkaWynik?.usun_pozycje,
-      nowe_pozycje: poprawkaWynik?.nowe_pozycje?.length ?? 0, niezrozumiane, koszt_usd: koszt, ...(o.wyslano_at ? {} : { przed_wyslaniem: true }) } })
+    dane: { zmiany: poprawkaWynik?.zmiany, zmiany_pozycji: poprawkaWynik?.zmiany_pozycji ?? [], usun: poprawkaWynik?.usun, pozycja: poprawkaWynik?.pozycja, ilosc: poprawkaWynik?.ilosc, usun_pozycje: poprawkaWynik?.usun_pozycje,
+      nowe_pozycje: poprawkaWynik?.nowe_pozycje?.length ?? 0, niezrozumiane, ograniczenia, koszt_usd: koszt, ...(o.wyslano_at ? {} : { przed_wyslaniem: true }) } })
   if (trybPoprawki && !o.wyslano_at) {
     // 28.11 (Tymek: „oferta powinna się robić, kiedy ja ją zaakceptuję”): poprawka oferty, która jeszcze NIE poszła do klienta,
     // poprawia tę samą ofertę — bez nowej wersji (jedna oferta doszła tak do v19). Historia poprawek = zdarzenia 'poprawka'.
@@ -709,6 +797,18 @@ function ustawWybor(w: Record<string, string | number>, pole: string, wybor: str
   let k = baza
   for (let n = 2; k in w; n++) k = `${baza} #${n}`
   w[k] = wybor
+}
+
+/** 11.12: rdzeń słów nazw pól (bez polskich znaków, słowa od 4 liter, rdzeń 4–6 znaków) — do rozpoznania, których założeń dotyczy poprawka. */
+const bezPl = (s: string) => String(s ?? '').toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[̀-ͯ]/g, '')
+export function rdzeniePol(pola: string[]): string[][] {
+  return [...new Set(pola.map((p) => bazaNazwy(String(p ?? ''))).filter(Boolean))]
+    .map((p) => bezPl(p).split(/[^a-z0-9]+/).filter((w) => w.length >= 4).map((w) => w.slice(0, Math.min(6, Math.max(4, w.length - 2))))).filter((r) => r.length)
+}
+/** Czy tekst (założenie) mówi o którymś z pól: wszystkie rdzenie nazwy pola występują w tekście. */
+export function dotyczyPol(tekst: string, rdzenie: string[][]): boolean {
+  const t = bezPl(tekst)
+  return rdzenie.some((r) => r.every((w) => t.includes(w)))
 }
 
 /** Których pozycji dotyczy poprawka: numer od 1 albo 0 = wszystkie. */
