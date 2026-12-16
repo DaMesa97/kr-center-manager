@@ -578,7 +578,8 @@ async function policzZmiane(db: SupabaseClient, o: Oferta, l0: Liczenie, tekst: 
       if (Number(x.cena_netto_szt)) { netto = Number(x.cena_netto_szt); cena = 'wiadomosc' }
       else if (Number(x.cena_brutto_szt)) { netto = Math.round(Number(x.cena_brutto_szt) / stawka * 100) / 100; cena = 'wiadomosc' }
       else if (wzor) { netto = wzor.netto_szt; cena = 'oferta' }
-      else if (przed && !x.zmienia_cene) { netto = przed.netto_szt; cena = 'bez_zmian' }
+      // 16.12: pozycja bez ceny (0 zł) nie jest „bez zmian” — idzie do cennika (oferta 2026/12/008, okucia czarne)
+      else if (przed && !x.zmienia_cene && przed.netto_szt > 0) { netto = przed.netto_szt; cena = 'bez_zmian' }
       const po = przeliczPozycje({
         lp: 0, nazwa: x.nazwa?.trim() || przed?.nazwa || 'Pozycja', opis: x.opis?.trim() ?? '', ilosc: Number(x.ilosc) > 0 ? Number(x.ilosc) : (przed?.ilosc ?? 1),
         jm: x.jm?.trim() || przed?.jm || 'szt.', netto_szt: netto, netto: 0, brutto_szt_z_pliku: null, zrodlo: 'wiadomosc',

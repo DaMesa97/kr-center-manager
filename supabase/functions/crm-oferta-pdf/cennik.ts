@@ -117,7 +117,9 @@ export async function wycenaZCennika(
   if (wybrane.length) {
     zrodla = wybrane
   } else if (opcje.rodzaj) {
-    const w = zrodla.filter((z) => !z.rodzaj_drzwi || z.rodzaj_drzwi === opcje.rodzaj)
+    // 16.12: Bastion / Titan wyceniane z katalogu Bastion bez względu na to, jak AI rozpiski nazwało rodzaj drzwi
+    const bastion = doWyceny.some((p) => /bastion|titan/i.test(`${p.nazwa} ${p.opis ?? ''}`))
+    const w = zrodla.filter((z) => !z.rodzaj_drzwi || z.rodzaj_drzwi === opcje.rodzaj || (bastion && String(z.grupa ?? '') === 'bastion'))
     if (w.length) zrodla = w
   } else if (opcje.grupy?.length) {
     const w = zrodla.filter((z) => opcje.grupy!.includes(String(z.grupa ?? '')))
@@ -140,8 +142,8 @@ export async function wycenaZCennika(
     + 'wariant zamka (na klucz / WC) wynika z opisu (WC, łazienka = WC); '
     + `(2) ościeżnica: wariant po okleinie${prod === 'KR Center' ? ' (TOP Decor / PRO Line; kolor czarny = TOP Decor, kaszmir/dąb PRO = PRO Line)' : ' (ta sama okleina/kolor co skrzydło, gdy rozpiska nie mówi inaczej)'} i opasce/kącie; zakres regulacji: gdy pozycja podaje zakres ościeżnicy wprost (np. „OR 10–14 cm” = 100–140 mm), weź ten symbol; gdy podaje grubość MURU — weź przedział, w którym mur się mieści z zapasem, a na granicy dwóch przedziałów ZAWSZE wyższy; `
     + '(3) klamka i każdy szyld (klucz / WC / WB) to osobne wiersze; marka + element + kolor; '
-    + '(4) osłonki na zawiasy liczone w sztukach: 1 komplet = 6 szt. (5 kpl = 30 szt.); '
-    + '(5) pozycja może składać się z kilku wierszy (np. „zamek WC z podcięciem wentylacyjnym” przy skrzydle = dopłata za podcięcie z opcji, jeśli skrzydło jest osobną pozycją), ilość w jednostce wiersza; '
+    + (prod === 'KR Center' ? '(4) osłonki na zawiasy KR Center liczone w sztukach: 1 komplet = 6 szt. (5 kpl = 30 szt.); ' : '(4) osłonki na zawiasy: ilość w jednostce wiersza (uwaga wiersza mówi, czy cena jest za sztukę, czy za komplet; bez takiej informacji — za komplet drzwi); ')
+    + '(5) pozycja może składać się z kilku wierszy (np. „zamek WC z podcięciem wentylacyjnym” przy skrzydle = dopłata za podcięcie z opcji, jeśli skrzydło jest osobną pozycją; albo 7 kompletów, z czego 5 z ościeżnicą regulowaną i 2 ze stałą = dwa wiersze kompletu z ilościami 5 i 2), ilość w jednostce wiersza; '
     + '(6) wiersz z „netto BRAK” (dopłata procentowa) — nie wybieraj, opisz w `brakuje`; '
     + '(7) nie wymyślaj wierszy, których nie ma na liście; lp musi być z listy pozycji do wyceny; '
     + '(8) gdy cena wiersza obejmuje element, który w ofercie jest osobną pozycją (np. komplet skrzydło + ościeżnica, a rozpiska ma osobno „Ościeżnica regulowana”) — przy wyborze wiersza dla pozycji głównej uwzględnij dane z tej osobnej pozycji (typ ościeżnicy), a osobnej pozycji daj puste wiersze i w_cenie_lp = lp pozycji głównej; w pozostałych przypadkach w_cenie_lp = 0.'
@@ -184,7 +186,7 @@ export async function wycenaZCennika(
       const dopisek = `wg cennika ${prod}: ${etykieta(w)}${w.strona ? `, str. ${w.strona}` : ''}${naZam ? ' · na zamówienie 4–6 tygodni' : ''}`
       const nazwa = ok.length === 1 || i === 0 ? p.nazwa : etykieta(w)
       const opis = ok.length === 1 || i === 0 ? [p.opis, dopisek].filter(Boolean).join('; ') : dopisek
-      const jm = w.kategoria === 'opcja' && /oslonk/i.test(w.symbol) ? 'szt.' : (ok.length === 1 ? p.jm : 'szt.')
+      const jm = prod === 'KR Center' && w.kategoria === 'opcja' && /oslonk/i.test(w.symbol) ? 'szt.' : (ok.length === 1 ? p.jm : 'szt.')
       out.push({ lp: 0, nazwa, opis, ilosc, jm, netto_szt: w.netto as number, netto: zaokr((w.netto as number) * ilosc), brutto_szt_z_pliku: null })
       skad.push(p.lp)
     })
