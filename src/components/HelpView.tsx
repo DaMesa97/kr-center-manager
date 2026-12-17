@@ -22,9 +22,16 @@ const SECTIONS: Section[] = [
   {
     id: 'co-nowego',
     title: '✨ Co nowego',
-    keywords: 'do zaplanowania produkt licznik titan osobno statystyki zestaw nowości zmiany changelog wersja beta podpowiedź pilne na zapas szybciej para disting plus titan dzień wolny święto przerwa zaległe strzałki kolejność wstrzymana reklamacja stare zlecenia ukryto stare pokaż hala karta zlecenia kliknięcie plan produkcji kategoria zatwierdź tydzień kierownik działu podgląd plan dnia titan disting plus gotowe już odhaczony reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone zmień dzień produkcji hurtem kolumny biuro produkcja dane z na żywo wspólny okres audyt historia zmian kto zmienił szczegóły otwórz zlecenie statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
+    keywords: 'filtr system model przewijanie formularz zlecenia błędy erp optima rozwiązane poza systemem magazyn pobrania komponent do zaplanowania produkt licznik titan osobno statystyki zestaw nowości zmiany changelog wersja beta podpowiedź pilne na zapas szybciej para disting plus titan dzień wolny święto przerwa zaległe strzałki kolejność wstrzymana reklamacja stare zlecenia ukryto stare pokaż hala karta zlecenia kliknięcie plan produkcji kategoria zatwierdź tydzień kierownik działu podgląd plan dnia titan disting plus gotowe już odhaczony reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone zmień dzień produkcji hurtem kolumny biuro produkcja dane z na żywo wspólny okres audyt historia zmian kto zmienił szczegóły otwórz zlecenie statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
     body: (
       <>
+        <h4>Wersja 1.1.65: filtr System i Model, przewijany formularz zlecenia, magazyn pobrania</h4>
+        <ul>
+          <li>Listy zleceń STA, Disting, ST i Bastion: nad tabelą listy wyboru <b>System</b> i <b>Model</b> — dokładna wartość, np. sam DISTING bez DISTING PLUS. Lista modeli zawęża się do wybranego systemu; filtry wchodzą do zapisanych widoków i „Wyczyść filtry”.</li>
+          <li>Okno dodawania i edycji zlecenia znów się przewija przy niskim oknie albo długiej liście braków — przycisk zapisu jest zawsze widoczny.</li>
+          <li>Weryfikacja → Błędy ERP (Optima): kierownik może zamknąć błąd przyciskiem <b>Rozwiązane poza systemem</b> (z powodem; zostaje ślad kto i kiedy). Nowy błąd z Optimy dla tego zlecenia znów je pokaże.</li>
+          <li>Magazyn → Komponenty: nowe pole <b>Magazyn pobrania</b>. Puste = jak dotąd, wg receptury; ustawione = rezerwacje i WZ tego komponentu idą z wybranego magazynu (np. uszczelki i wkręty z Marklowickiej także dla Disting i ST).</li>
+        </ul>
         <h4>Wersja 1.1.64: większe „Do zaplanowania” w Planie produkcji</h4>
         <ul>
           <li>Plan produkcji: lista <b>Do zaplanowania</b> stoi teraz obok dnia, na równi z nim — większy nagłówek z licznikiem zleceń i kolumna <b>Produkt</b> (model, kolor, rozmiar). Na węższym ekranie lista jest pod dniem.</li>
