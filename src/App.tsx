@@ -988,6 +988,29 @@ function App() {
 
   // „Ponów wysyłkę do Optimy" (RO) — edge erp-retry → webhook Make z Ustawienia → Integracje → Make / Optima
   const { retryErp, retryingId: erpRetryingId } = useErpRetry({ pushToast, enabled: isManager })
+  // #175 (Tymek 16.12): błąd ERP rozwiązany poza systemem — kierownik zamyka z powodem (ślad, bez zmian w zleceniu)
+  const [closingErpId, setClosingErpId] = useState<number | null>(null)
+  const handleCloseErp = async (r: { id: number; order_number: string }) => {
+    const powod = await appPrompt(`Zlecenie ${r.order_number}. Powód zamknięcia błędu:`, {
+      title: 'Rozwiązane poza systemem',
+      confirmLabel: 'Zamknij błąd',
+    })
+    if (powod == null) return
+    if (!powod.trim()) {
+      pushToast('Bez powodu błąd zostaje na liście', 'error')
+      return
+    }
+    setClosingErpId(r.id)
+    const { data, error } = await supabase.rpc('zamknij_blad_erp', { p_order_id: r.id, p_powod: powod.trim() })
+    setClosingErpId(null)
+    if (error) {
+      pushToast(`Nie udało się zamknąć błędu: ${error.message}`, 'error')
+      return
+    }
+    const st = (data as { status?: string } | null)?.status
+    pushToast(st === 'brak_bledu' ? `Zlecenie ${r.order_number} nie ma już błędu ERP` : `Błąd ERP zlecenia ${r.order_number} zamknięty`, 'success')
+    await fetchOrdersNeedingReview()
+  }
   // Synchronizacja wydań z Excela (#116): wyniki ostatnich przebiegów do sekcji „Do wyjaśnienia"
   // D11: kierownik działu widzi w Weryfikacji tylko swoje kategorie (lista, błędy Optimy, Excel, duplikaty)
   const reviewScope = isCategoryScoped(currentUser?.role) ? (currentUser?.categories ?? []) : null
@@ -4478,6 +4501,8 @@ function App() {
             onOpenErpOrder={handleOpenReviewOrder}
             onRetryErp={(r) => void retryErp(r)}
             retryingErpId={erpRetryingId}
+            onCloseErp={(r) => void handleCloseErp(r)}
+            closingErpId={closingErpId}
             excelSync={excelSync}
             onCancelOrderById={handleCancelReviewOrder}
             focusSection={reviewFocus}

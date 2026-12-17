@@ -26,6 +26,7 @@ import type {
   WarehouseComponentUpdateInput, WarehouseMovementRow, WarehouseRecipe,
   WarehouseRecipeComponent, WarehouseStockRow, WarehouseSubTab, ErpErrorRow } from '../types'
 import React from 'react'
+import { bezZamknietychBledow, type ErpZamkniecie } from '../lib/erpZamkniete'
 
 type UseWarehouseParams = {
   pushToast: (message: string, variant: ToastVariant) => void
@@ -678,7 +679,18 @@ export function useWarehouse({
     if (erpErr) {
       console.error('[erpErrors]', erpErr)
     } else {
-      setErpErrors((erpData ?? []) as ErpErrorRow[])
+      const rows = (erpData ?? []) as ErpErrorRow[]
+      // #175: błędy zamknięte przez kierownika („rozwiązane poza systemem”) — bez tabeli (brak migracji) lista pełna
+      let zamkniecia: ErpZamkniecie[] = []
+      if (rows.length) {
+        const { data: zData, error: zErr } = await supabase
+          .from('erp_bledy_zamkniete')
+          .select('order_id, erp_updated_at')
+          .in('order_id', rows.map((r) => r.id))
+        if (zErr) console.error('[erp_bledy_zamkniete]', zErr)
+        else zamkniecia = (zData ?? []) as ErpZamkniecie[]
+      }
+      setErpErrors(bezZamknietychBledow(rows, zamkniecia))
     }
   }, [pushToast])
 

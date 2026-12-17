@@ -43,6 +43,9 @@ type Props = {
   /** „Ponów wysyłkę do Optimy" (kierownik) */
   onRetryErp: (row: ErpErrorRow) => void
   retryingErpId: number | null
+  /** #175: zamknij błąd rozwiązany poza systemem (z powodem) */
+  onCloseErp?: (row: ErpErrorRow) => void
+  closingErpId?: number | null
   /** wyniki synchronizacji wydań z Excela (#116) */
   excelSync: ExcelSyncState
   /** anulowanie zlecenia po id — ta sama ścieżka co w tabelach (rezerwacje wracają) */
@@ -85,6 +88,8 @@ export default function OrdersNeedingReviewView({
   onOpenErpOrder,
   onRetryErp,
   retryingErpId,
+  onCloseErp,
+  closingErpId = null,
   excelSync,
   onCancelOrderById,
   focusSection,
@@ -236,11 +241,22 @@ export default function OrdersNeedingReviewView({
             >
               {retryingErpId === r.id ? 'Wysyłanie…' : '↻ Ponów wysyłkę'}
             </button>
+            {onCloseErp && (
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                disabled={closingErpId === r.id}
+                onClick={() => onCloseErp(r)}
+                title="Zamknij błąd z powodem — zlecenie i magazyn bez zmian"
+              >
+                {closingErpId === r.id ? 'Zamykanie…' : 'Rozwiązane poza systemem'}
+              </button>
+            )}
           </div>
         ),
       },
     ],
-    [onOpenErpOrder, onRetryErp, retryingErpId],
+    [onOpenErpOrder, onRetryErp, retryingErpId, onCloseErp, closingErpId],
   )
 
   const duplicateColumns = useMemo<DataTableColumn<DuplicateGroup>[]>(
