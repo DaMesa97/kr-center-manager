@@ -1135,6 +1135,8 @@ export type WarehouseComponent = {
   door_handle_shield?: string | null
   /** true = trzymamy na magazynie (inwentaryzacja, wydania zdejmują stan); false = kartoteka w tle / na zamówienie */
   is_stocked?: boolean
+  /** magazyn pobrania z receptury (rezerwacja / WZ); null = wg przypisania części (#176) */
+  pull_warehouse_id?: number | null
 }
 
 export type WarehouseComponentCreateInput = {
@@ -1150,6 +1152,8 @@ export type WarehouseComponentCreateInput = {
   min_stock_level?: number | null
   target_stock_level?: number | null
   notes?: string | null
+  /** magazyn pobrania z receptury; null = wg przypisania części (#176) */
+  pull_warehouse_id?: number | null
   is_active: boolean
 }
 
@@ -1166,6 +1170,8 @@ export type WarehouseComponentUpdateInput = {
   min_stock_level?: number | null
   target_stock_level?: number | null
   notes?: string | null
+  /** magazyn pobrania z receptury; null = wg przypisania części (#176) */
+  pull_warehouse_id?: number | null
 }
 
 export type RecipePart =

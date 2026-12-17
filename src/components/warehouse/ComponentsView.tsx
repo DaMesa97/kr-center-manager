@@ -77,6 +77,8 @@ const emptyForm = () => ({
   pallets_per_full_tir: '' as number | '',
   order_multiple: '' as number | '',
   notes: '',
+  /** magazyn pobrania z receptury; null = wg receptury / przypisania części (#176) */
+  pull_warehouse_id: null as number | null,
 })
 
 function ComponentsView({
@@ -241,6 +243,7 @@ function ComponentsView({
       pallets_per_full_tir: row.pallets_per_full_tir ?? '',
       order_multiple: row.order_multiple ?? '',
       notes: row.notes ?? '',
+      pull_warehouse_id: row.pull_warehouse_id ?? null,
     })
     setModalOpen(true)
   }, [componentWarehouses])
@@ -335,6 +338,7 @@ function ComponentsView({
       pallets_per_full_tir: pftNum,
       order_multiple: omNum ?? (modalMode === 'create' ? 1 : null),
       notes: form.notes.trim() ? form.notes.trim() : null,
+      pull_warehouse_id: form.pull_warehouse_id,
     }
     if (selectedWarehouseIds.length === 0) {
       void appAlert('Wybierz co najmniej jeden magazyn.')
@@ -742,6 +746,31 @@ function ComponentsView({
                       <option key={cat} value={cat} />
                     ))}
                   </datalist>
+                </label>
+                <label
+                  className="order-field-full"
+                  title="Z którego magazynu rezerwacje i WZ zdejmują ten komponent z receptury"
+                >
+                  <span className="order-field-label-text">Magazyn pobrania</span>
+                  <select
+                    value={form.pull_warehouse_id == null ? '' : String(form.pull_warehouse_id)}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        pull_warehouse_id: e.target.value === '' ? null : Number(e.target.value),
+                      }))
+                    }
+                    disabled={saving}
+                  >
+                    <option value="">wg receptury (domyślnie)</option>
+                    {warehousesSorted
+                      .filter((w) => !isInternalWarehouseCode(w.code) || w.id === form.pull_warehouse_id)
+                      .map((w) => (
+                        <option key={w.id} value={String(w.id)}>
+                          {w.code}
+                        </option>
+                      ))}
+                  </select>
                 </label>
                 <label className="order-field-full">
                   <span className="order-field-label-text">Uwagi</span>
