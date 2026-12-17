@@ -15,6 +15,7 @@ import {
   poniedzialekTygodnia,
   postepZlecenia,
   przestaw,
+  wstawPrzy,
   sortujKandydatow,
   stanProdukcji,
   trasaPasujeDoDnia,
@@ -84,6 +85,18 @@ describe('plan dnia — zaległe na górze', () => {
     expect(przestaw([3, 2, 1], 2, 1)).toEqual([3, 1, 2])
     expect(przestaw([3, 2, 1], 3, -1)).toBeNull()
     expect(przestaw([3, 2, 1], 9, 1)).toBeNull()
+  })
+
+  // #179 (17.12): przeciąganie wiersza na inny wiersz / kandydata do dnia
+  it('wstawPrzy: przed albo za celem, kandydat spoza listy jest dopisywany, bez zmiany → null', () => {
+    expect(wstawPrzy([1, 2, 3, 4], 4, 2, false)).toEqual([1, 4, 2, 3])
+    expect(wstawPrzy([1, 2, 3, 4], 1, 3, true)).toEqual([2, 3, 1, 4])
+    expect(wstawPrzy([1, 2, 3], 9, 2, false)).toEqual([1, 9, 2, 3])
+    expect(wstawPrzy([1, 2, 3], 9, 3, true)).toEqual([1, 2, 3, 9])
+    expect(wstawPrzy([1, 2, 3], 2, 2, true)).toBeNull()
+    expect(wstawPrzy([1, 2, 3], 1, 9, true)).toBeNull()
+    expect(wstawPrzy([1, 2, 3], 1, 2, false)).toBeNull()
+    expect(wstawPrzy([1, 2, 3], 2, 1, true)).toBeNull()
   })
   it('plan stanowiska: pozycje i licznik; brak planu = null', () => {
     const p = planStanowiska(wpisy, '2026-12-14', gotowe)!

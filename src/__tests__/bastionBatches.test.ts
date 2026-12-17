@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   BASTION_BATCH_STAGE_DEFS,
+  batchMissingStageHeaders,
   batchNoByOrderId,
   batchStageProgress,
+  batchStagesComplete,
   mapBastionBatchRow,
+  screwingBlockedByOrderId,
+  screwingBlockedReason,
   screwingRangeLabel,
 } from '../lib/bastionBatches'
 
@@ -43,5 +47,34 @@ describe('bastionBatches', () => {
     expect(m.get(2)).toBe(34)
     expect(m.get(3)).toBe(35)
     expect(m.has(9)).toBe(false)
+  })
+
+  // #181/#182 (17.12): partia robiona w całości — skręcanie dopiero po komplecie etapów partii
+  describe('komplet etapów partii i blokada skręcania', () => {
+    const pelne = Object.fromEntries(BASTION_BATCH_STAGE_DEFS.map((d) => [d.key, { v: 'AW', at: null, by: null }]))
+    const bezDwoch = { ...pelne, panele_lakiernia: { v: ' ', at: null, by: null } }
+    delete (bezDwoch as Record<string, unknown>).opaski_cnc
+
+    it('komplet = każdy z 7 etapów ma niepusty wpis', () => {
+      expect(batchStagesComplete({ stages: pelne })).toBe(true)
+      expect(batchStagesComplete({ stages: bezDwoch })).toBe(false)
+      expect(batchStagesComplete({ stages: {} })).toBe(false)
+      expect(batchMissingStageHeaders({ stages: bezDwoch })).toEqual(['LAKIER.', 'CNC'])
+    })
+
+    it('otwarta partia bez kompletu blokuje skręcanie z listą brakujących etapów; komplet albo zamknięta — nie', () => {
+      expect(screwingBlockedReason({ status: 'open', batch_no: 35, stages: bezDwoch })).toContain('partii 35')
+      expect(screwingBlockedReason({ status: 'open', batch_no: 35, stages: bezDwoch })).toContain('LAKIER., CNC')
+      expect(screwingBlockedReason({ status: 'open', batch_no: 34, stages: pelne })).toBeNull()
+      expect(screwingBlockedReason({ status: 'closed', batch_no: 33, stages: bezDwoch })).toBeNull()
+    })
+
+    it('mapa zlecenie → powód blokady obejmuje tylko zlecenia z zablokowanych partii', () => {
+      const a = mapBastionBatchRow({ id: 1, batch_no: 34, status: 'open', stages: pelne, order_ids: [1, 2], order_numbers: ['a', 'b'], order_screwed: [false, false] })
+      const b = mapBastionBatchRow({ id: 2, batch_no: 35, status: 'open', stages: bezDwoch, order_ids: [3, 4], order_numbers: ['c', 'd'], order_screwed: [false, true] })
+      const m = screwingBlockedByOrderId([a, b])
+      expect([...m.keys()]).toEqual([3, 4])
+      expect(m.get(3)).toContain('partii 35')
+    })
   })
 })

@@ -74,6 +74,7 @@ import { useErpRetry } from './hooks/useErpRetry'
 import { useExcelSync } from './hooks/useExcelSync'
 import type { ReviewFocus } from './components/OrdersNeedingReviewView'
 import { STAGE_NA, holdValue } from './lib/stageSpecial'
+import { screwingBlockedByOrderId } from './lib/bastionBatches'
 import { DATE_FILTER_ALL, dateInRange, isDateFilterActive, resolveDateRange } from './lib/dateRange'
 
 /** Zakładki, w których filtr dnia produkcji jest widoczny (i tylko tam działa) — testy 27.11 (runda 3). */
@@ -2101,6 +2102,8 @@ function App() {
     // dzisTerminy: przeliczenie po zmianie dnia
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isManager, orders, leadTimeRules, dzisTerminy])
+  // #182 (17.12): zlecenia w otwartej partii bez kompletu etapów — OŚĆ SKR. w tabeli nieaktywne z podpowiedzią
+  const bastionScrewingBlocked = useMemo(() => screwingBlockedByOrderId(bastionBatches.batches), [bastionBatches.batches])
   const bastionOrdersById = useMemo(
     () =>
       new Map(
@@ -4997,6 +5000,7 @@ function App() {
                     onUpdateProductionPriority={handleBastionProductionPriorityUpdate}
                     onLabelToggle={handleBastionLabelToggle}
                     batchNoByOrderId={bastionBatches.batchNoById}
+                    screwingBlocked={bastionScrewingBlocked}
                   />
                 )}
                 {activeTab === 'ST' && stOrdersStageLayout && (

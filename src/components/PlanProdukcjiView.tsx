@@ -34,6 +34,7 @@ import {
   przestaw,
   skrotDnia,
   sortujKandydatow,
+  wstawPrzy,
   zIso,
   zakresTygodnia,
   zlecenieGotowe,
@@ -72,6 +73,16 @@ const ZRODLO_ZLECEN = 'plan.zlecenia'
 const TRASA_KROTKO: Record<string, string> = { PONIEDZIAŁEK: 'pn', WTOREK: 'wt', ŚRODA: 'śr', CZWARTEK: 'czw', PIĄTEK: 'pt' }
 type Filtr = 'all' | 'podp' | 'po'
 type KategoriaPlanu = (typeof PLAN_KATEGORIE)[number]
+// #179 (17.12): przeciąganie — co ciągniemy i nad czym jesteśmy
+type Ciagniete = { id: number; zrodlo: 'dzien' | 'kand' }
+type CelUpuszczenia = { typ: 'wiersz'; id: number; po: boolean } | { typ: 'tabela' } | { typ: 'dzien'; dzien: string }
+type WierszDrag = {
+  klasa: string
+  onDragStart: (e: React.DragEvent<HTMLTableRowElement>) => void
+  onDragEnd: () => void
+  onDragOver: (e: React.DragEvent<HTMLTableRowElement>) => void
+  onDrop: (e: React.DragEvent<HTMLTableRowElement>) => void
+}
 const KLUCZ_KATEGORII = 'plan.kategoria'
 
 const katLabel = (k: string | null | undefined) => CATEGORY_LABELS[k as keyof typeof CATEGORY_LABELS] ?? k ?? ''
@@ -269,6 +280,105 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
   }
   const zatwierdz = () => void wykonaj(() => planRpc.zatwierdzTydzien(pnIso, kategoria), `Tydzień ${katLabel(kategoria)} zatwierdzony`)
 
+  // ── #179 (17.12): przeciąganie — kandydat → dzień, wiersz dnia → inny wiersz / inny dzień ─────────
+  const [ciagniete, setCiagniete] = useState<Ciagniete | null>(null)
+  const [cel, setCel] = useState<CelUpuszczenia | null>(null)
+  const przeciaganie = canEdit && !busy
+  const startPrzeciagania = (e: React.DragEvent, id: number, zrodlo: 'dzien' | 'kand') => {
+    e.dataTransfer.setData('text/plain', `${zrodlo}:${id}`)
+    e.dataTransfer.effectAllowed = 'move'
+    setCiagniete({ id, zrodlo })
+  }
+  const koniecPrzeciagania = () => {
+    setCiagniete(null)
+    setCel(null)
+  }
+  const polowa = (e: React.DragEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    return e.clientY > r.top + r.height / 2
+  }
+  const nadWierszem = (e: React.DragEvent<HTMLTableRowElement>, id: number) => {
+    if (!ciagniete || minal) return
+    e.preventDefault()
+    e.stopPropagation()
+    e.dataTransfer.dropEffect = 'move'
+    const po = polowa(e)
+    setCel((c) => (c?.typ === 'wiersz' && c.id === id && c.po === po ? c : { typ: 'wiersz', id, po }))
+  }
+  const nadTabela = (e: React.DragEvent) => {
+    if (!ciagniete || minal) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    setCel((c) => (c?.typ === 'tabela' ? c : { typ: 'tabela' }))
+  }
+  /** upuszczenie na wiersz dnia (przed / za nim) albo na pustą część tabeli (`celId` = null → na koniec) */
+  const upusc = (celId: number | null, po: boolean) => {
+    const c = ciagniete
+    koniecPrzeciagania()
+    if (!c || minal) return
+    const ids = wierszeDnia.map((x) => x.wpis.order_id)
+    let nowa: number[] | null
+    if (celId == null) {
+      if (ids.length > 0 && ids[ids.length - 1] === c.id) return
+      nowa = [...ids.filter((id) => id !== c.id), c.id]
+    } else {
+      nowa = wstawPrzy(ids, c.id, celId, po)
+    }
+    if (!nowa) return
+    const kolejnosc = nowa
+    const spozaDnia = !ids.includes(c.id)
+    // jak w ruszaj: od razu na ekranie (wpisy już w planie); baza potwierdzi
+    const poz = new Map(kolejnosc.map((id, i) => [id, i + 1]))
+    setWpisy((prev: PlanWpis[]) =>
+      prev.map((x) =>
+        poz.has(x.order_id)
+          ? { ...x, dzien, pozycja: poz.get(x.order_id)!, przeniesione_z: x.dzien !== dzien && x.dzien < dzis ? (x.przeniesione_z ?? x.dzien) : x.przeniesione_z }
+          : x,
+      ),
+    )
+    const zWolnego = wierszeDnia.filter((x) => x.wpis.zDniaWolnego).map((x) => x.wpis.order_id)
+    void wykonaj(async () => {
+      // najpierw dzień (kandydat / zaległe / z dnia wolnego — plan_ustaw_dzien zakłada wpis), potem kolejność
+      for (const id of [...zWolnego, ...(spozaDnia ? [c.id] : [])]) {
+        const err = await planRpc.ustawDzien(id, dzien)
+        if (err) return err
+      }
+      return planRpc.przestaw(dzien, kolejnosc)
+    }, spozaDnia ? `Dodano do ${skrotDnia(dzien)}` : undefined)
+  }
+  /** upuszczenie na kafel dnia u góry = przeniesienie / dodanie na koniec tego dnia */
+  const upuscNaDzien = (d: string) => {
+    const c = ciagniete
+    koniecPrzeciagania()
+    if (!c) return
+    if (d < dzis) {
+      pushToast('Ten dzień już minął — plan tylko na dziś i dni następne', 'error')
+      return
+    }
+    const w = c.zrodlo === 'dzien' ? wiersze.find((x) => x.wpis.order_id === c.id) : undefined
+    if (w) {
+      przenies(w, d)
+      return
+    }
+    void wykonaj(() => planRpc.ustawDzien(c.id, d), `Dodano do ${skrotDnia(d)}`)
+  }
+  const dragWiersza = (w: WierszPlanu): WierszDrag | undefined =>
+    przeciaganie
+      ? {
+          klasa:
+            (ciagniete?.id === w.wpis.order_id ? ' plan-wiersz--ciagniety' : '') +
+            (cel?.typ === 'wiersz' && cel.id === w.wpis.order_id ? (cel.po ? ' plan-wiersz--cel-za' : ' plan-wiersz--cel-przed') : ''),
+          onDragStart: (e) => startPrzeciagania(e, w.wpis.order_id, 'dzien'),
+          onDragEnd: koniecPrzeciagania,
+          onDragOver: (e) => nadWierszem(e, w.wpis.order_id),
+          onDrop: (e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            upusc(w.wpis.order_id, polowa(e))
+          },
+        }
+      : undefined
+
   // ── nagłówek tygodnia ─────────────────────────────────────────────
   const tydzienPrzed = dniTygodnia(dodajDni(pn, -7), przerwy)
   const tydzienPo = dniTygodnia(dodajDni(pn, 7), przerwy)
@@ -353,9 +463,19 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
               <button
                 key={d}
                 type="button"
-                className={`pulpit-pasek-pole plan-dzien${on ? ' plan-dzien--on' : ''}`}
+                className={`pulpit-pasek-pole plan-dzien${on ? ' plan-dzien--on' : ''}${cel?.typ === 'dzien' && cel.dzien === d ? ' plan-dzien--cel' : ''}`}
                 aria-pressed={on}
                 onClick={() => setWybrany(d)}
+                onDragOver={(e) => {
+                  if (!ciagniete || d < dzis) return
+                  e.preventDefault()
+                  e.dataTransfer.dropEffect = 'move'
+                  setCel((c) => (c?.typ === 'dzien' && c.dzien === d ? c : { typ: 'dzien', dzien: d }))
+                }}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  upuscNaDzien(d)
+                }}
               >
                 <div className="pulpit-etykieta">{etykietaDnia(d)}{d === dzis ? ' · dziś' : ''}</div>
                 <div className="pulpit-duza">{lista.length}</div>
@@ -400,7 +520,14 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
                 )}
               </span>
             </div>
-            <div className="pulpit-tabela-ramka">
+            <div
+              className={`pulpit-tabela-ramka${cel?.typ === 'tabela' ? ' plan-tabela-cel' : ''}`}
+              onDragOver={nadTabela}
+              onDrop={(e) => {
+                e.preventDefault()
+                upusc(null, true)
+              }}
+            >
               <table className="orders-table dt-table plan-tabela">
                 <thead>
                   <tr>
@@ -432,7 +559,9 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
                     </tr>
                   ) : wiersze.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="data-table-empty">Brak zleceń na ten dzień.</td>
+                      <td colSpan={5} className="data-table-empty">
+                        {ciagniete ? <div className="plan-upusc-tu">Upuść tutaj — {skrotDnia(dzien)}</div> : 'Brak zleceń na ten dzień.'}
+                      </td>
                     </tr>
                   ) : (
                     wiersze.map((w, i) => (
@@ -452,6 +581,7 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
                         onDown={() => ruszaj(w, 1)}
                         onMove={(na) => przenies(w, na)}
                         onRemove={() => usun(w)}
+                        drag={dragWiersza(w)}
                       />
                     ))
                   )}
@@ -511,9 +641,21 @@ export default function PlanProdukcjiView({ canEdit: canEditRola, kategorieEdycj
                     </tr>
                   ) : (
                     kandydaci.map((k) => (
-                      <tr key={k.order.id} className="plan-wiersz-klik" onClick={(e) => otworzZWiersza(e, () => onOpenOrder(k.order.id!))}>
+                      <tr
+                        key={k.order.id}
+                        className={`plan-wiersz-klik${ciagniete?.id === k.order.id ? ' plan-wiersz--ciagniety' : ''}`}
+                        draggable={przeciaganie && mozeDodac}
+                        onDragStart={(e) => startPrzeciagania(e, k.order.id!, 'kand')}
+                        onDragEnd={koniecPrzeciagania}
+                        onClick={(e) => otworzZWiersza(e, () => onOpenOrder(k.order.id!))}
+                      >
                         <td>
                           <div className="my-station-cell-main plan-komorka">
+                            {przeciaganie && mozeDodac && (
+                              <span className="plan-uchwyt" title={`Przeciągnij na listę dnia albo na kafel dnia u góry`} aria-hidden="true">
+                                ⠿
+                              </span>
+                            )}
                             <button type="button" className="plan-nr" onClick={() => onOpenOrder(k.order.id!)}>
                               {k.order.order_number}
                             </button>
@@ -555,7 +697,7 @@ function produktKrotko(order: Order): string {
 }
 
 function WierszDnia({
-  w, order, info, para, dni, canEdit, busy, pierwszy, ostatni, onOpen, onUp, onDown, onMove, onRemove,
+  w, order, info, para, dni, canEdit, busy, pierwszy, ostatni, onOpen, onUp, onDown, onMove, onRemove, drag,
 }: {
   w: WierszPlanu
   order: Order | null
@@ -572,6 +714,8 @@ function WierszDnia({
   onDown: () => void
   onMove: (dzien: string) => void
   onRemove: () => void
+  /** #179: przeciąganie wiersza (undefined = tylko podgląd / zapis w toku) */
+  drag?: WierszDrag
 }) {
   const p = order ? postepZlecenia(order) : null
   const produkt = order ? produktKrotko(order) : ''
@@ -588,10 +732,20 @@ function WierszDnia({
           : ''
   return (
     <tr
-      className={`my-station-row plan-wiersz-klik${p?.gotowe ? ' plan-wiersz--gotowe' : ''}`}
+      className={`my-station-row plan-wiersz-klik${p?.gotowe ? ' plan-wiersz--gotowe' : ''}${drag?.klasa ?? ''}`}
+      draggable={!!drag}
+      onDragStart={drag?.onDragStart}
+      onDragEnd={drag?.onDragEnd}
+      onDragOver={drag?.onDragOver}
+      onDrop={drag?.onDrop}
       onClick={(e) => otworzZWiersza(e, () => onOpen(w.wpis.order_id))}
     >
       <td>
+        {drag && (
+          <span className="plan-uchwyt" title="Przeciągnij, żeby zmienić kolejność albo dzień" aria-hidden="true">
+            ⠿
+          </span>
+        )}
         <span className="plan-lp">{w.lp}</span>
       </td>
       <td>

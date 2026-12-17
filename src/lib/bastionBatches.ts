@@ -92,6 +92,37 @@ export function screwingRangeLabel(b: Pick<BastionBatch, 'screwed_from' | 'screw
 }
 
 /** Postęp etapów partii: ile z 7 odhaczonych. */
+/** Komplet etapów partii (panele + opaski) — #181/#182 (17.12): dopiero wtedy OŚĆ CNC na zleceniach i wolne skręcanie. */
+export function batchStagesComplete(b: Pick<BastionBatch, 'stages'>): boolean {
+  return BASTION_BATCH_STAGE_DEFS.every((d) => (b.stages[d.key]?.v ?? '').trim() !== '')
+}
+
+/** Brakujące etapy partii (nagłówki kolumn, np. „LAKIER., OKLEJ.”) do komunikatu przy zablokowanym skręcaniu. */
+export function batchMissingStageHeaders(b: Pick<BastionBatch, 'stages'>): string[] {
+  return BASTION_BATCH_STAGE_DEFS.filter((d) => (b.stages[d.key]?.v ?? '').trim() === '').map((d) => d.header)
+}
+
+/**
+ * #182: skręcanie ościeżnic zlecenia w OTWARTEJ partii czeka na komplet etapów partii.
+ * Zwraca powód blokady (tekst do podpowiedzi) albo null = wolno skręcać.
+ * Ta sama reguła siedzi w bazie (trigger na orders) — tu tylko, żeby przycisk nie kusił.
+ */
+export function screwingBlockedReason(b: Pick<BastionBatch, 'status' | 'batch_no' | 'stages'>): string | null {
+  if (b.status !== 'open' || batchStagesComplete(b)) return null
+  return `Najpierw komplet etapów partii ${b.batch_no} (brakuje: ${batchMissingStageHeaders(b).join(', ')}), potem skręcanie`
+}
+
+/** zlecenie → powód blokady skręcania (dla tabeli zleceń Bastion; tylko zlecenia w zablokowanych partiach) */
+export function screwingBlockedByOrderId(batches: BastionBatch[]): Map<number, string> {
+  const m = new Map<number, string>()
+  for (const b of batches) {
+    const reason = screwingBlockedReason(b)
+    if (!reason) continue
+    for (const id of b.order_ids) m.set(id, reason)
+  }
+  return m
+}
+
 export function batchStageProgress(b: BastionBatch): number {
   return BASTION_BATCH_STAGE_DEFS.filter((d) => (b.stages[d.key]?.v ?? '').trim() !== '').length
 }

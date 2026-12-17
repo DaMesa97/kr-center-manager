@@ -289,6 +289,23 @@ export function przestaw(ids: number[], orderId: number, kierunek: -1 | 1): numb
   return out
 }
 
+/**
+ * #179 (17.12): przeciągnięcie wiersza na inny wiersz tego samego dnia.
+ * Zwraca nową kolejność: `orderId` ląduje przed (`po` = false) albo za (`po` = true) `celId`.
+ * `orderId` spoza listy (kandydat z „Do zaplanowania”) jest wstawiany — lista rośnie o 1.
+ * null = nic do zmiany (ten sam wiersz albo cel spoza listy).
+ */
+export function wstawPrzy(ids: number[], orderId: number, celId: number, po: boolean): number[] | null {
+  if (orderId === celId) return null
+  if (!ids.includes(celId)) return null
+  const bez = ids.filter((id) => id !== orderId)
+  const i = bez.indexOf(celId)
+  const out = bez.slice()
+  out.splice(po ? i + 1 : i, 0, orderId)
+  if (out.length === ids.length && out.every((id, k) => id === ids[k])) return null
+  return out
+}
+
 // ── kandydaci i podpowiedź szkicu ────────────────────────────────────
 export type InfoZlecenia = {
   order: Order

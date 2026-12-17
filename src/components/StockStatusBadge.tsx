@@ -30,6 +30,8 @@ interface StockIssue {
   shortage?: number
   warehouse?: string
   raw_dim?: string
+  /** disting_plus_info (#186): skąd pochodzi status */
+  message?: string
 }
 
 type Props = {
@@ -48,6 +50,10 @@ function StockStatusBadge({ status, issues, category, glassAllowances }: Props) 
   const isInsufficient = status === 'insufficient'
   const isPartialRecipe = status === 'partial_recipe'
   if (!isNoRecipe && !isInsufficient && !isPartialRecipe) return null
+  // #186 (17.12): noga STA pary Disting Plus — receptura i rezerwacje leżą na nodze Disting; status jest stamtąd przepisany
+  const allIssues = (issues ?? []) as StockIssue[]
+  const partnerNote = allIssues.find((i) => i.type === 'disting_plus_info')?.message
+  const listIssues = allIssues.filter((i) => i.type !== 'disting_plus_info')
 
   return (
     <>
@@ -90,12 +96,13 @@ function StockStatusBadge({ status, issues, category, glassAllowances }: Props) 
             {isNoRecipe && (
               <div className="stock-badge-tooltip-title">Brak pasujących receptur</div>
             )}
+            {partnerNote && <div className="stock-badge-tooltip-item-details">{partnerNote}</div>}
             {(isInsufficient || isPartialRecipe) && (
               <>
                 {(() => {
-                  const hasGlassIssue = (issues ?? []).some((i: StockIssue) => i.type === 'glass_not_received')
-                  const hasShortage = (issues ?? []).some((i: StockIssue) => i.type === 'shortage' || !i.type)
-                  const hasMissingRecipe = (issues ?? []).some((i: StockIssue) => i.type === 'missing_recipe')
+                  const hasGlassIssue = listIssues.some((i: StockIssue) => i.type === 'glass_not_received')
+                  const hasShortage = listIssues.some((i: StockIssue) => i.type === 'shortage' || !i.type)
+                  const hasMissingRecipe = listIssues.some((i: StockIssue) => i.type === 'missing_recipe')
 
                   let title = 'Niedobór magazynowy:'
                   if (hasMissingRecipe && (hasShortage || hasGlassIssue)) title = 'Niedobór i brak receptur:'
@@ -106,7 +113,7 @@ function StockStatusBadge({ status, issues, category, glassAllowances }: Props) 
                   return <div className="stock-badge-tooltip-title">{title}</div>
                 })()}
                 <ul className="stock-badge-tooltip-list">
-                  {(issues ?? []).map((i: StockIssue, idx) => {
+                  {listIssues.map((i: StockIssue, idx) => {
                     if (i.type === 'missing_recipe') {
                       return (
                         <li key={idx}>

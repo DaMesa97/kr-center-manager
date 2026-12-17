@@ -201,10 +201,32 @@ function OrderFormModal(props: OrderFormModalProps) {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onRequestClose()
+      // #183 (17.12): formularz samą klawiaturą — Ctrl+Enter zapisuje (jak przycisk na dole)
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !readOnlyView && !isSaving && !editingCancelled) {
+        e.preventDefault()
+        handleSaveOrder()
+      }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [onRequestClose])
+  }, [onRequestClose, handleSaveOrder, readOnlyView, isSaving, editingCancelled])
+
+  // #183: po otwarciu kursor w pierwszym polu (firma) — bez klikania myszą
+  useEffect(() => {
+    if (readOnlyView) return
+    const t = window.setTimeout(() => {
+      const body = document.querySelector('.order-modal .order-modal-body')
+      if (!body) return
+      if (body.contains(document.activeElement)) return
+      const first = body.querySelector(
+        'input:not([readonly]):not([disabled]):not([type="checkbox"]):not([type="hidden"]), button.searchable-select__trigger:not([disabled]), select:not([disabled]), textarea:not([disabled])',
+      )
+      if (first instanceof HTMLElement) first.focus()
+    }, 60)
+    return () => window.clearTimeout(t)
+    // tylko przy otwarciu okna / zmianie zlecenia
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingOrderId, activeTab])
 
   // Podgląd braków magazynowych — tylko przy TWORZENIU (edycja przerezerwowuje po zapisie)
   const stockPreviewPayload =

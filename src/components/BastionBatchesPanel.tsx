@@ -4,6 +4,7 @@ import { appConfirm, appPrompt } from '../lib/appDialogs'
 import {
   BASTION_BATCH_STAGE_DEFS,
   batchStageProgress,
+  screwingBlockedReason,
   screwingRangeLabel,
   type BastionBatch,
 } from '../lib/bastionBatches'
@@ -191,6 +192,8 @@ export default function BastionBatchesPanel({
   // „Skręć całą partię": OŚĆ SKR. na każdym niedokręconym zleceniu po kolei
   const handleScrewAll = async (b: BastionBatch) => {
     if (!onMarkScrewed) return
+    // #182: skręcanie dopiero po komplecie etapów partii (przycisk i tak jest wtedy schowany)
+    if (screwingBlockedReason(b)) return
     const pending = b.order_ids.filter((_, i) => !(b.order_screwed[i] ?? false))
     if (pending.length === 0) return
     const ok = await appConfirm(
@@ -426,6 +429,8 @@ function BatchRows({ b, isOpen, busy, isManager, canMark, canScrew, canManage, a
   const progress = batchStageProgress(b)
   const range = screwingRangeLabel(b)
   const allScrewed = b.items_count > 0 && b.screwed_count === b.items_count
+  // #182 (17.12): partia robiona w całości — skręcanie zleceń odblokowane po komplecie etapów partii
+  const screwLock = screwingBlockedReason(b)
   return (
     <>
       <tr className={`bastion-batch-row${closed ? ' bastion-batch-row--closed' : ''}`}>
@@ -455,7 +460,12 @@ function BatchRows({ b, isOpen, busy, isManager, canMark, canScrew, canManage, a
             {b.screwed_count}/{b.items_count}
             {range && <span className="bastion-batch-screw-range">{range}</span>}
           </div>
-          {canScrew && onMarkScrewed && !allScrewed && (
+          {screwLock && !allScrewed && (
+            <span className="bastion-batch-screw-lock" title={screwLock}>
+              🔒 po komplecie etapów partii ({progress}/{BASTION_BATCH_STAGE_DEFS.length})
+            </span>
+          )}
+          {canScrew && onMarkScrewed && !allScrewed && !screwLock && (
             <button type="button" className="btn btn-sm btn-secondary bastion-batch-screw-all" disabled={busy || screwingAll} onClick={onScrewAll} title="Oznacz skręcenie ościeżnic na wszystkich niedokręconych zleceniach partii (etap OŚĆ SKR.)">
               {screwingAll ? 'Oznaczam…' : 'Skręć całą partię'}
             </button>
@@ -501,9 +511,12 @@ function BatchRows({ b, isOpen, busy, isManager, canMark, canScrew, canManage, a
                       <td>{o?.width ?? ''}</td>
                       <td>{o?.direction ?? ''}</td>
                       <td className="bastion-batch-item-state">
-                        {screwed || !canScrew || !onMarkScrewed ? (
-                          <span className={screwed ? 'bastion-batch-item-flag bastion-batch-item-flag--ok' : 'bastion-batch-item-flag'}>
-                            {screwed ? 'skręcona' : 'do skręcenia'}
+                        {screwed || !canScrew || !onMarkScrewed || screwLock ? (
+                          <span
+                            className={screwed ? 'bastion-batch-item-flag bastion-batch-item-flag--ok' : 'bastion-batch-item-flag'}
+                            title={!screwed && screwLock ? screwLock : undefined}
+                          >
+                            {screwed ? 'skręcona' : screwLock ? 'do skręcenia (po etapach partii)' : 'do skręcenia'}
                           </span>
                         ) : (
                           <button type="button" className="btn btn-sm btn-secondary" disabled={busy || screwingAll} onClick={() => void onMarkScrewed(id)} title="Oznacz skręconą (etap OŚĆ SKR. na zleceniu)">

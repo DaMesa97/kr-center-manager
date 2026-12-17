@@ -55,6 +55,8 @@ type BastionOrdersTableViewProps = OrderTableCtx & {
   onLabelToggle: (orderId: number, current: string) => void | Promise<void>
   /** zlecenie → numer partii ościeżnic (kolumna PARTIA; partie w podzakładce „Partie") */
   batchNoByOrderId?: Map<number, number>
+  /** #182: zlecenie w otwartej partii bez kompletu etapów → powód blokady OŚĆ SKR. (komórka nieaktywna z podpowiedzią) */
+  screwingBlocked?: Map<number, string>
 }
 
 const titanGroupOf = (o: Order) => titanGroupId(o)
@@ -94,6 +96,7 @@ function BastionOrdersTableView({
   onUpdateProductionPriority,
   onLabelToggle,
   batchNoByOrderId,
+  screwingBlocked,
   ...ctx
 }: BastionOrdersTableViewProps) {
   const ukryjKolumne = useUkryjKolumne()
@@ -126,10 +129,16 @@ function BastionOrdersTableView({
     const stageCell = (o: Order, stageKey: string) => {
       const id = o.id
       const rowBusy = id !== undefined && productionStageUpdating === String(id)
+      // #182: skręcanie w partii dopiero po komplecie etapów partii (pusta komórka nieaktywna; baza i tak odmówi)
+      const screwLock =
+        stageKey === 'oscieznica_skrecanie' && id !== undefined && !String(stagesOf(o)[stageKey] ?? '').trim()
+          ? screwingBlocked?.get(id)
+          : undefined
       return (
         <ProductionStageCell
           value={stagesOf(o)[stageKey] ?? ''}
-          disabled={rowBusy || isCancelledOwn(o) || id === undefined}
+          disabled={rowBusy || isCancelledOwn(o) || id === undefined || !!screwLock}
+          title={screwLock}
           foreign={isForeignStage(ctx, stageKey)}
           onOpenMenu={stageMenuOpener(ctx, o, stageKey)}
           onPickEmpty={() => {
@@ -352,7 +361,7 @@ function BastionOrdersTableView({
     return withOrderStacking(cols)
     // ctx to nowy obiekt przy każdym renderze — zależności pole po polu przez orderCtxDeps
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stagesByOrder, linkedOrders, canSeePrices, productionStageUpdating, onMarkProductionStageWithProfileInitials, onSetStageRevertTarget, bastionFrameOptions, canEditSalesChanges, onUpdateSalesChanges, onUpdateProductionPriority, onLabelToggle, batchNoByOrderId, ...orderCtxDeps(ctx)])
+  }, [stagesByOrder, linkedOrders, canSeePrices, productionStageUpdating, screwingBlocked, onMarkProductionStageWithProfileInitials, onSetStageRevertTarget, bastionFrameOptions, canEditSalesChanges, onUpdateSalesChanges, onUpdateProductionPriority, onLabelToggle, batchNoByOrderId, ...orderCtxDeps(ctx)])
 
   return (
     <DataTable

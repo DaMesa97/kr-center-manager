@@ -1842,6 +1842,21 @@ html, body, #root {
   pointer-events: none;
 }
 
+/* #183 (17.12): pole jest przyciskiem (Tab trafia w nie jak w <select>) — reset wyglądu przycisku + wyraźny fokus z klawiatury */
+button.searchable-select__trigger {
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  color: inherit;
+  margin: 0;
+}
+
+button.searchable-select__trigger:focus-visible {
+  outline: none;
+  border-color: var(--input-focus-border);
+  box-shadow: var(--input-focus-shadow);
+}
+
 .searchable-select__placeholder {
   color: var(--color-text-muted);
   opacity: 0.65;
@@ -8673,6 +8688,14 @@ html.hl-off-priority:not(.hl-off-notes) .orders-table tbody tr.orders-table-row-
 .bastion-batches-table td { vertical-align: top; }
 .bastion-th-no { min-width: 110px; }
 .bastion-th-actions { width: 70px; }
+/* #180 (17.12): etapy partii odhacza się z hali — większe pola (jak kafle na stanowisku), wyższe wiersze */
+.bastion-batches-table th.col-stage { min-width: 58px; }
+.bastion-batches-table td.production-stage-td { padding: 8px 6px; }
+.bastion-batches-table .production-stage-cell { width: 48px; height: 44px; font-size: 14px; margin: 0 auto; }
+.bastion-batches-table .bastion-stage-date { font-size: 0.72rem; color: #64748b; margin-top: 3px; text-align: center; }
+.bastion-batches-table .bastion-batch-row > td { padding-top: 10px; padding-bottom: 10px; }
+.bastion-batch-screw-lock { display: block; margin-top: 4px; font-size: 0.76rem; font-weight: 500; color: #b45309; max-width: 190px; white-space: normal; }
+.bastion-batch-stage-progress { display: block; font-size: 0.74rem; color: #64748b; margin-top: 2px; }
 .bastion-batch-row--closed td { background: #f6f7f9; color: var(--color-text-muted); }
 .bastion-batch-no { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: inherit; }
 .bastion-batch-caret { color: #64748b; font-size: 0.8rem; width: 10px; }
@@ -11210,6 +11233,16 @@ button.pulpit-pasek-pole:hover { background: #F8F9FB; }
 .plan-nr { background: none; border: 0; padding: 0; font: inherit; color: #1d4ed8; font-weight: 600; cursor: pointer; }
 .plan-wiersz-klik { cursor: pointer; }
 .plan-wiersz-klik:hover td { background: #f1f5f9; }
+/* #179 (17.12): przeciąganie zleceń w planie (kandydat → dzień, wiersz → inny wiersz / inny dzień) */
+.plan-uchwyt { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 26px; margin-right: 4px; color: #94a3b8; cursor: grab; font-size: 16px; line-height: 1; user-select: none; border-radius: 6px; }
+.plan-uchwyt:hover { background: #e2e8f0; color: #334155; }
+tr[draggable="true"].plan-wiersz-klik { cursor: grab; }
+tr.plan-wiersz--ciagniety td { opacity: 0.45; }
+tr.plan-wiersz--cel-przed td { box-shadow: inset 0 3px 0 #4f46e5; }
+tr.plan-wiersz--cel-za td { box-shadow: inset 0 -3px 0 #4f46e5; }
+.plan-tabela-cel .pulpit-tabela-ramka, .pulpit-tabela-ramka.plan-tabela-cel { outline: 2px dashed #4f46e5; outline-offset: -2px; background: #eef2ff; }
+.pulpit-pasek-pole.plan-dzien--cel { background: #eef2ff; box-shadow: inset 0 0 0 2px #4f46e5; }
+.plan-upusc-tu { padding: 14px; text-align: center; color: #4f46e5; font-weight: 600; border: 2px dashed #c7d2fe; border-radius: 8px; margin: 8px; }
 .plan-stare { margin-left: 8px; }
 .plan-para { color: #6d28d9; }
 .plan-zalegle-podpowiedz { font-size: 12px; margin-right: 4px; }
