@@ -8689,6 +8689,9 @@ html.hl-off-priority:not(.hl-off-notes) .orders-table tbody tr.orders-table-row-
 .bastion-th-no { min-width: 110px; }
 .bastion-th-actions { width: 70px; }
 /* #180 (17.12): etapy partii odhacza się z hali — większe pola (jak kafle na stanowisku), wyższe wiersze */
+/* 1.1.68: tabela partii nie rozciąga się na cały ekran (DataTable ma min-width 100%) — szerokość treści, od lewej */
+.orders-table.dt-table.bastion-batches-table { width: max-content; min-width: max-content; max-width: 100%; }
+.bastion-batches-table th, .bastion-batches-table td { white-space: nowrap; }
 .bastion-batches-table th.col-stage { min-width: 58px; }
 .bastion-batches-table td.production-stage-td { padding: 8px 6px; }
 .bastion-batches-table .production-stage-cell { width: 48px; height: 44px; font-size: 14px; margin: 0 auto; }
