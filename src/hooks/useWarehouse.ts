@@ -1438,7 +1438,7 @@ export function useWarehouse({
   const handleAddRecipeComponent = useCallback(() => {
     setRecipeFormData((prev) => ({
       ...prev,
-      components: [...prev.components, { component_id: 0, quantity: 1, notes: '', stage_key: null }],
+      components: [...prev.components, { component_id: 0, quantity: 1, notes: '', stage_key: null, pull_warehouse_id: null }],
     }))
   }, [])
 
@@ -1527,6 +1527,7 @@ export function useWarehouse({
             quantity: c.quantity,
             notes: c.notes?.trim() || null,
             stage_key: c.stage_key || null,
+            pull_warehouse_id: c.pull_warehouse_id ?? null,
           })),
         )
         if (error) {

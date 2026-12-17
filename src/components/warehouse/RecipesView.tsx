@@ -31,6 +31,8 @@ type RecipeComponentLine = {
   quantity: number
   stage_key: string | null
   notes: string | null
+  /** magazyn pobrania pozycji (#176); null = wg części */
+  pull_warehouse_id: number | null
   code: string
   name: string
   unit: string
@@ -67,6 +69,15 @@ function RecipesView({
   const [expandedId, setExpandedId] = useState<number | null>(null)
   const [componentsCache, setComponentsCache] = useState<Record<number, RecipeComponentLine[]>>({})
   const [componentsLoadingId, setComponentsLoadingId] = useState<number | null>(null)
+  // nazwy magazynów do podglądu pozycji z ustawionym magazynem pobrania (#176)
+  const [warehouseNames, setWarehouseNames] = useState<Map<number, string>>(new Map())
+  useEffect(() => {
+    void (async () => {
+      const { data, error } = await supabase.from('warehouses').select('id, name')
+      if (error) return
+      setWarehouseNames(new Map(((data ?? []) as Array<{ id: number; name: string }>).map((w) => [w.id, w.name])))
+    })()
+  }, [])
 
   // Indeks składników do wyszukiwania: receptura → "nazwy + kody komponentów"
   // (zgłoszenie #55 Dawida: wpisuję "SKRZYDŁO DS68 STRATUS..." i widzę
@@ -103,7 +114,7 @@ function RecipesView({
     void (async () => {
       const { data, error } = await supabase
         .from('warehouse_recipe_components')
-        .select('id, component_id, quantity, stage_key, notes, warehouse_components(code, name, unit)')
+        .select('id, component_id, quantity, stage_key, notes, pull_warehouse_id, warehouse_components(code, name, unit)')
         .eq('recipe_id', recipeId)
       setComponentsLoadingId(null)
       if (error) {
@@ -122,6 +133,7 @@ function RecipesView({
           quantity: Number(r.quantity),
           stage_key: (r.stage_key as string | null) ?? null,
           notes: (r.notes as string | null) ?? null,
+          pull_warehouse_id: (r.pull_warehouse_id as number | null) ?? null,
           code: c?.code ?? '',
           name: c?.name ?? `#${r.component_id}`,
           unit: c?.unit ?? '',
@@ -329,6 +341,15 @@ function RecipesView({
                             <td style={{ padding: '4px 8px' }}>
                               {l.name}
                               {l.code && !l.name.toUpperCase().includes(l.code.toUpperCase()) ? ` (${l.code})` : ''}
+                              {l.pull_warehouse_id != null && (
+                                <span
+                                  className="component-category-badge"
+                                  style={{ marginLeft: 6 }}
+                                  title="Magazyn pobrania tej pozycji"
+                                >
+                                  {warehouseNames.get(l.pull_warehouse_id) ?? `magazyn #${l.pull_warehouse_id}`}
+                                </span>
+                              )}
                             </td>
                             <td style={{ padding: '4px 8px' }}>
                               {l.quantity} {l.unit}

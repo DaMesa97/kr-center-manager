@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useUnsavedGuard } from '../../lib/useUnsavedGuard'
 import { createPortal } from 'react-dom'
 import { RECIPE_CRITERIA_FIELD_DEFS, RECIPE_PARTS } from '../../constants'
@@ -14,6 +14,9 @@ import FormInput from '../FormInput'
 import SearchableSelect from '../SearchableSelect'
 import DataTable from '../DataTable'
 import { componentOptionLabel } from '../../lib/magazynFormat'
+import { supabase } from '../../supabaseClient'
+import { isInternalWarehouseCode } from '../../utils'
+import { partWarehouseId, type AssignmentRow } from '../../lib/recipeWarehouse'
 
 const RECIPE_CATEGORIES = ['STA', 'Disting', 'ST', 'Techniczne', 'Bastion'] as const
 
@@ -29,6 +32,8 @@ function optionsForCriterionField(fieldKey: string, byType: Record<string, strin
   }
   return byType[def.dict ?? ''] ?? []
 }
+
+type WarehouseLite = { id: number; code: string; name: string; is_active: boolean }
 
 
 type RecipeEditorModalProps = {
@@ -119,6 +124,38 @@ function RecipeEditorModal({
   const noStageCount = formData.components.filter(
     (c) => c.component_id > 0 && !c.stage_key,
   ).length
+
+  // #176: magazyn pobrania pozycji — „wg części (…)” z warehouse_assignment albo konkretny magazyn
+  const [warehouses, setWarehouses] = useState<WarehouseLite[]>([])
+  const [assignments, setAssignments] = useState<AssignmentRow[]>([])
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    void (async () => {
+      const [{ data: wh }, { data: wa }] = await Promise.all([
+        supabase.from('warehouses').select('id, code, name, is_active').order('name'),
+        supabase.from('warehouse_assignment').select('category, system, part, warehouse_id'),
+      ])
+      if (cancelled) return
+      setWarehouses((wh ?? []) as WarehouseLite[])
+      setAssignments((wa ?? []) as AssignmentRow[])
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [open])
+  const recipeSystems = useMemo(
+    () => (formData.criteria ?? []).find((c) => c.field === 'system')?.values.filter((v) => v.trim()) ?? [],
+    [formData.criteria],
+  )
+  const partWarehouseName = useMemo(() => {
+    const id = partWarehouseId(assignments, formData.category, formData.part, recipeSystems)
+    return id != null ? (warehouses.find((w) => w.id === id)?.name ?? null) : null
+  }, [assignments, warehouses, formData.category, formData.part, recipeSystems])
+  const pullWarehouseOptions = useMemo(
+    () => warehouses.filter((w) => w.is_active && !isInternalWarehouseCode(w.code)),
+    [warehouses],
+  )
 
   if (!open) return null
 
@@ -316,7 +353,7 @@ function RecipeEditorModal({
                     label: 'KOMPONENT',
                     thClassName: 'recipe-editor-component-th',
                     tdClassName: 'recipe-editor-component-cell',
-                    thStyle: { width: '40%' },
+                    thStyle: { width: '34%' },
                     render: (row, index) => (
                       <SearchableSelect
                         value={row.component_id > 0 ? (idToOption.get(row.component_id) ?? '') : ''}
@@ -333,7 +370,7 @@ function RecipeEditorModal({
                   {
                     key: 'qty',
                     label: 'ILOŚĆ',
-                    thStyle: { width: '11%' },
+                    thStyle: { width: '10%' },
                     render: (row, index) => (
                       <input
                         type="number"
@@ -349,7 +386,7 @@ function RecipeEditorModal({
                     key: 'stage',
                     label: 'ETAP WYDANIA',
                     title: 'Etap produkcji, na którym komponent schodzi fizycznie z magazynu',
-                    thStyle: { width: '21%' },
+                    thStyle: { width: '18%' },
                     render: (row, index) =>
                       stageDefs.length > 0 ? (
                         <select
@@ -375,9 +412,39 @@ function RecipeEditorModal({
                       ),
                   },
                   {
+                    key: 'warehouse',
+                    label: 'MAGAZYN',
+                    title: 'Z którego magazynu rezerwacja i WZ zdejmują tę pozycję',
+                    thStyle: { width: '16%' },
+                    render: (row, index) => {
+                      const current = row.pull_warehouse_id ?? null
+                      const extra =
+                        current != null && !pullWarehouseOptions.some((w) => w.id === current)
+                          ? warehouses.filter((w) => w.id === current)
+                          : []
+                      return (
+                        <select
+                          value={current == null ? '' : String(current)}
+                          onChange={(e) =>
+                            onComponentChange(index, 'pull_warehouse_id', e.target.value === '' ? null : Number(e.target.value))
+                          }
+                          disabled={saving}
+                          style={{ width: '100%' }}
+                        >
+                          <option value="">{partWarehouseName ? `wg części (${partWarehouseName})` : 'wg części'}</option>
+                          {[...pullWarehouseOptions, ...extra].map((w) => (
+                            <option key={w.id} value={String(w.id)}>
+                              {w.name}
+                            </option>
+                          ))}
+                        </select>
+                      )
+                    },
+                  },
+                  {
                     key: 'notes',
                     label: 'UWAGI',
-                    thStyle: { width: '20%' },
+                    thStyle: { width: '14%' },
                     render: (row, index) => (
                       <input
                         type="text"
