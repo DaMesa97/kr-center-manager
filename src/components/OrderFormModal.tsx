@@ -345,6 +345,8 @@ function OrderFormModal(props: OrderFormModalProps) {
                 </div>
               )}
               {/* 09.12: podgląd dla biura / hali — wszystkie pola zablokowane jednym fieldsetem */}
+              {/* #177: przewija się ten div, nie fieldset (Chromium nie przewija fieldsetu) */}
+              <div className="order-modal-body">
               <fieldset disabled={readOnlyView} className="order-form-fieldset" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
               {editingCancelled && (
                 <div
@@ -1993,6 +1995,7 @@ function OrderFormModal(props: OrderFormModalProps) {
               )}
 
               </fieldset>
+              </div>
 
               <div className="order-form-actions">
                 {readOnlyView && (

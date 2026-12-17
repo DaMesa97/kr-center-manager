@@ -1444,13 +1444,16 @@ html, body, #root {
   min-height: 0;
 }
 
-/* Fieldset (podgląd tylko do odczytu) siedzi między nagłówkiem a paskiem akcji —
-   musi być elementem flex, inaczej siatka nie przewija się i pasek „Zapisz” jest ucięty. */
+/* #177 (16.12): fieldset (podgląd tylko do odczytu) w Chromium nie przewija się ani nie
+   przekazuje wysokości siatce — siatka rosła bez końca i była ucinana razem z paskiem
+   „Dodaj”. Przewija się otaczający .order-modal-body (cały środek: wykonawca, baner
+   braków, siatka); fieldset i siatka to zwykłe bloki. */
 .order-form-fieldset {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
+  display: block;
+}
+
+.order-form-fieldset .order-form-grid {
+  overflow: visible;
 }
 
 .order-form-fieldset:disabled .order-form-grid select:disabled,
