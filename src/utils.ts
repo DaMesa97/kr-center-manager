@@ -147,6 +147,23 @@ export function bastionFrameOptionForOrder<T extends { value: string }>(
   return best
 }
 
+/**
+ * #185 (17.12): ilość etykiet Bastion — reguła z arkusza „Zamówienia Bastion” (kolumna ILOŚĆ ETYKIET):
+ * ilość × mnożnik ościeżnicy (Konfiguracja → Ościeżnice/Zabudowy → Etykiety), kolekcja LACOBEL: ilość × (1 + mnożnik).
+ * To samo liczy baza (bastion_ilosc_etykiet) przy zapisie — tu tylko podgląd w formularzu.
+ */
+export function bastionLabelQty<T extends { value: string; label_multiplier?: number | null }>(
+  quantity: unknown,
+  frameType: string | null | undefined,
+  collection: string | null | undefined,
+  options: T[],
+): number {
+  const qty = Math.max(1, Math.floor(Number(quantity) || 1))
+  const multiplier = bastionFrameOptionForOrder(frameType, options)?.label_multiplier ?? 1
+  const lacobel = String(collection ?? '').trim().toUpperCase() === 'LACOBEL'
+  return qty * (multiplier + (lacobel ? 1 : 0))
+}
+
 /** Czy nazwa firmy odpowiada dokładnie (znormalizowanie) jakiemuś kontrahentowi z bazy */
 export function isCompanyInBase(input: string | null | undefined, companies: Company[]): boolean {
   const norm = normalizeCompanyName(input)

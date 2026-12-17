@@ -6,7 +6,7 @@ import SearchableConfigSelect from './SearchableConfigSelect'
 import CompanyAutocomplete from './CompanyAutocomplete'
 import FormInput from './FormInput'
 import { getBotMetadata, getBotWarnings, isBotOrder } from '../utils/botOrder'
-import { bastionFrameOptionForOrder, findBestCompanyMatch, isCompanyInBase, isTitanSystem, quantityFromInput } from '../utils'
+import { bastionLabelQty, findBestCompanyMatch, isCompanyInBase, isTitanSystem, quantityFromInput } from '../utils'
 import StockWarningBanner from './StockWarningBanner'
 import OrderErpSection from './OrderErpSection'
 import DamageReportModal from './DamageReportModal'
@@ -180,11 +180,8 @@ function OrderFormModal(props: OrderFormModalProps) {
 
   useEffect(() => {
     if (activeTab !== 'Bastion') return
-    const frameOption = bastionFrameOptionForOrder(bastionFormData.frame_type, bastionFrameOptions)
-    const multiplier = frameOption?.label_multiplier ?? 1
-    // testy 27.11 (runda 3): ilość może być chwilowo niepoprawna (walidacja przy zapisie)
-    const qty = Math.max(1, Math.floor(Number(bastionFormData.quantity) || 1))
-    const labelQty = multiplier * qty
+    // #185 (17.12): reguła z arkusza — ilość × mnożnik ościeżnicy, LACOBEL +1 na sztukę (baza liczy to samo przy zapisie)
+    const labelQty = bastionLabelQty(bastionFormData.quantity, bastionFormData.frame_type, bastionFormData.collection, bastionFrameOptions)
     if (labelQty !== bastionFormData.label_qty) {
       autoPatchBastionForm({ label_qty: labelQty })
     }
@@ -193,6 +190,7 @@ function OrderFormModal(props: OrderFormModalProps) {
   }, [
     activeTab,
     bastionFormData.frame_type,
+    bastionFormData.collection,
     bastionFormData.quantity,
     bastionFormData.label_qty,
     bastionFrameOptions,
@@ -1757,7 +1755,7 @@ function OrderFormModal(props: OrderFormModalProps) {
                       readOnly
                       className="input-readonly"
                       value={bastionFormData.label_qty || 0}
-                      title="Obliczane: mnożnik ościeżnicy × ilość drzwi"
+                      title="Obliczane jak w arkuszu: ilość × mnożnik ościeżnicy (Konfiguracja → Ościeżnice/Zabudowy → Etykiety); kolekcja LACOBEL: ilość × (1 + mnożnik)"
                     />
                   </label>
 

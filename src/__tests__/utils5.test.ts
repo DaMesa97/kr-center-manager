@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   bastionFrameOptionForOrder,
+  bastionLabelQty,
   buildRecipeAutoName,
   calcGlassDim,
   mapConfigTypeToFormField,
@@ -122,5 +123,31 @@ describe('bastionFrameOptionForOrder — dopasowanie ościeżnic Bastion przez z
     expect(bastionFrameOptionForOrder('zab.ośc.metal.', opts)?.value).toBe('ZAB.OŚC.METAL.')
     expect(bastionFrameOptionForOrder('SYS.RENOW.OŚC.METAL.', opts)).toBeNull()
     expect(bastionFrameOptionForOrder('ościeżnica drewniana regulowana interior', [{ value: 'Regulowana' }])?.value).toBe('Regulowana')
+  })
+})
+
+// #185 (17.12): reguła etykiet z arkusza „Zamówienia Bastion” (ILOŚĆ ETYKIET)
+describe('bastionLabelQty — ilość × mnożnik ościeżnicy, LACOBEL +1', () => {
+  const OPTS = [
+    { value: 'REGULOWANA', label_multiplier: 2 },
+    { value: 'DREWNIANA PEŁNA', label_multiplier: 2 },
+    { value: 'STALOWA PEŁNA', label_multiplier: 1 },
+    { value: 'ZABUDOWA', label_multiplier: 2 },
+    { value: 'ZABUDOWA BOLD', label_multiplier: 1 },
+    { value: 'BRAK', label_multiplier: 1 },
+  ]
+  it('mnożnik z najdłuższego dopasowania słownika', () => {
+    expect(bastionLabelQty(1, 'DREWNIANA REGULOWANA', 'ALU', OPTS)).toBe(2)
+    expect(bastionLabelQty(3, 'DREWNIANA PEŁNA', 'STANDARD', OPTS)).toBe(6)
+    expect(bastionLabelQty(1, 'STALOWA PEŁNA', 'STANDARD', OPTS)).toBe(1)
+    expect(bastionLabelQty(2, 'ZABUDOWA BOLD', 'ALU', OPTS)).toBe(2)
+    expect(bastionLabelQty(2, 'ZABUDOWA KĄTOWA', 'ALU', OPTS)).toBe(4)
+    expect(bastionLabelQty(1, 'BRAK', '', OPTS)).toBe(1)
+  })
+  it('LACOBEL: ilość × (1 + mnożnik); brak dopasowania = mnożnik 1; ilość niepoprawna = 1', () => {
+    expect(bastionLabelQty(1, 'DREWNIANA PEŁNA', 'LACOBEL', OPTS)).toBe(3)
+    expect(bastionLabelQty(2, 'BRAK', 'lacobel ', OPTS)).toBe(4)
+    expect(bastionLabelQty(2, 'COŚ INNEGO', 'ALU', OPTS)).toBe(2)
+    expect(bastionLabelQty('', 'DREWNIANA PEŁNA', 'ALU', OPTS)).toBe(2)
   })
 })
