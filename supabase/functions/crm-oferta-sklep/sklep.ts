@@ -129,6 +129,24 @@ export async function zaladujListe(db: SupabaseClient) {
   return lista
 }
 
+/** 17.12: krótkie opisy kandydatów prosto ze sklepu (publiczne Store API WooCommerce). Katalog w CRM ma tylko nazwy, a modele
+ *  Bastion L-01/L-02/L-03 (i inne serie z numerami) różnią się w nazwie tylko numerem — AI nie miało jak dopasować „lacobel przy klamce”.
+ *  Błąd albo brak odpowiedzi w 5 s = bez opisów, jak dotąd. */
+export async function opisyKandydatow<T extends { id: number }>(kand: T[]): Promise<(T & { opis?: string })[]> {
+  if (!kand.length) return kand
+  try {
+    const url = `https://podrzwi.pl/wp-json/wc/store/v1/products?include=${kand.map((k) => k.id).join(',')}&per_page=${kand.length}&_fields=id,short_description`
+    const r = await fetch(url, { signal: AbortSignal.timeout(5000) })
+    if (!r.ok) return kand
+    const j = await r.json() as { id: number; short_description?: string }[]
+    const opisy = new Map(j.map((x) => [x.id, String(x.short_description ?? '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim().slice(0, 300)]))
+    return kand.map((k) => (opisy.get(k.id) ? { ...k, opis: opisy.get(k.id) } : k))
+  } catch (e) {
+    console.error('opisy kandydatów:', e instanceof Error ? e.message : String(e))
+    return kand
+  }
+}
+
 export async function zaladujZasadyDoboru(db: SupabaseClient): Promise<string[]> {
   const { data } = await db.from('zasady').select('grupa, tresc').eq('aktywna', true).eq('grupa', 'dobor').order('kolejnosc').order('created_at')
   return (data ?? []).map((z: { tresc: string | null }) => String(z.tresc ?? '').trim()).filter(Boolean)
@@ -224,7 +242,7 @@ export async function doborSklepu(db: SupabaseClient, analiza: Analiza, zuzycie:
   const produkty = await zaladujListe(db)
   const zrodla = we.zrodla
   const doPrefiltra: Analiza = { ...analiza, poprawka_handlowca: [analiza.poprawka_handlowca, we.prefiltr].filter(Boolean).join('\n') }
-  const kand = kandydaci(produkty, doPrefiltra, 8, zrodla)
+  const kand = await opisyKandydatow(kandydaci(produkty, doPrefiltra, 8, zrodla))
   if (!kand.length) {
     // jak crm-oferta v40: zamiast „nie dobrano” pytania, które pozwolą dobrać produkt
     let pytania: string[] = []

@@ -230,7 +230,8 @@ export function opisDostawy(d: Dostawa): string {
   return d.rodzaj === 'kurier' ? `Dostawa kurierem: ${d.koszt.toFixed(2)} zł` : 'Odbiór osobisty: bez dopłaty'
 }
 
-type Kandydat = { id: number; nazwa: string; cena: number | null; permalink?: string | null }
+// 17.12: `opis` = krótki opis produktu ze sklepu (crm-oferta-sklep dociąga go dla kandydatów) — modele Bastion L-01/L-02/L-03 różnią się nazwą tylko numerem
+type Kandydat = { id: number; nazwa: string; cena: number | null; permalink?: string | null; opis?: string | null }
 
 export function promptDoboru(analiza: Analiza, kand: Kandydat[], spisy: string, zasady: string[] = [], zrodla = '') {
   const zasadyTekst = zasady.length
@@ -275,7 +276,7 @@ export function promptDoboru(analiza: Analiza, kand: Kandydat[], spisy: string, 
     // 03.12: rabat procentowy = kupon w koszyku (liczy kod)
     + 'RABAT: jeśli handlowiec wprost podał rabat procentowy na ofertę (np. „rabat 7% na całość”), wpisz liczbę do `rabat_procent`; cen nie przeliczasz.\n\n'
     + REGULY_ZRODEL + '\n\n' + zasadyTekst + SLOWNIK
-  const lista = kand.map((p) => `- #${p.id}: ${p.nazwa} (cena bazowa ${p.cena} zł)`).join('\n')
+  const lista = kand.map((p) => `- #${p.id}: ${p.nazwa} (cena bazowa ${p.cena} zł)${p.opis ? ` — ${p.opis}` : ''}`).join('\n')
   const user = `Dane z rozmowy:\n${JSON.stringify(analiza, null, 1)}${blokZrodel(zrodla)}\n\nKandydaci (produkt główny i produkty pozycji tylko z tej listy):\n${lista}\n\nSpis pól i wyborów dla 3 najlepszych kandydatów:\n${spisy}`
   return { system, user }
 }
@@ -374,7 +375,7 @@ export function promptPoprawki(pozycje: PozycjaPoprawki[], kand: Kandydat[], pop
     + 'idzie do `ograniczenia`. Reguły poniżej każą wpisywać braki do `zalozenia` — w poprawce wpisujesz je do `ograniczenia`. Zanim zgłosisz brak, sprawdź, '
     + 'czy wybrany wariant/wzór już tego nie zawiera (np. wariant łazienkowy ma podcięcie wentylacyjne) — wtedy to nie jest brak.\n\n' + REGULY_ZRODEL + '\n\n' + SLOWNIK
   const obecne = new Set(pozycje.map((p) => p.product_id))
-  const lista = kand.filter((p) => !obecne.has(p.id)).map((p) => `- #${p.id}: ${p.nazwa} (cena bazowa ${p.cena} zł)`).join('\n')
+  const lista = kand.filter((p) => !obecne.has(p.id)).map((p) => `- #${p.id}: ${p.nazwa} (cena bazowa ${p.cena} zł)${p.opis ? ` — ${p.opis}` : ''}`).join('\n')
   const spis = pozycje.map((p, i) => `${i + 1}. produkt #${p.product_id}${p.ilosc > 1 ? ` × ${p.ilosc} szt.` : ''}${p.opis ? ` (${p.opis})` : ''}: ${JSON.stringify(p.wybory)}`).join('\n')
   const user = (wiele ? `Obecne pozycje oferty:\n${spis}` : `Obecny produkt: #${pozycje[0].product_id}${pozycje[0].ilosc > 1 ? ` × ${pozycje[0].ilosc} szt.` : ''}\nObecne wybory: ${JSON.stringify(pozycje[0].wybory)}`)
     + (rabat > 0 ? `\nObecny rabat na całą ofertę: ${rabat}%` : '')
