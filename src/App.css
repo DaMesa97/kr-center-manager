@@ -2028,6 +2028,17 @@ html, body, #root {
   min-width: 200px;
 }
 
+/* #178: System / Model nad listą zleceń */
+.day-filter.kolumna-filter {
+  min-width: 150px;
+  max-width: 220px;
+}
+
+.kolumna-filter--active {
+  border-color: #005faf;
+  box-shadow: 0 0 0 2px rgba(0, 95, 175, 0.12);
+}
+
 .orders-filter-checkbox {
   display: inline-flex;
   align-items: center;

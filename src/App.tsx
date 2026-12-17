@@ -82,6 +82,8 @@ const pokazFiltrDnia = (tab: string) => tab !== 'Aluminium' && tab !== 'DrzwiWew
 const pokazFiltrZrodla = (tab: string) => ['STA', 'Disting', 'ST', 'Techniczne', 'Bastion'].includes(tab)
 /** Kategorie, dla których jest karta zlecenia (DW i Aluminium mają własne okna). */
 const KATEGORIE_Z_KARTA: readonly string[] = ['STA', 'Disting', 'ST', 'Bastion', 'Techniczne']
+/** #178: filtr System / Model (dokładna wartość) — Techniczne mają jeden system, DW i Aluminium żadnego. */
+const pokazFiltrKolumn = (tab: string) => ['STA', 'Disting', 'ST', 'Bastion'].includes(tab)
 import ReleaseClearPopup from './components/ReleaseClearPopup'
 import UsersView from './components/UsersView'
 import ContractorsView from './components/ContractorsView'
@@ -141,6 +143,8 @@ import {
   filtrujSzybkie,
   licznikiSzybkich as policzSzybkie,
   normalizujFiltry,
+  opcjeKolumny,
+  pasujeDoKolumny,
   takieSameFiltry,
   zapiszWidoki,
   type StanFiltrow,
@@ -306,6 +310,9 @@ function App() {
   const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirmState | null>(null)
   const [globalLoading, setGlobalLoading] = useState(false)
   const [wykonawcaFilter, setWykonawcaFilter] = useState<string[]>([])
+  // #178 (Tymek 16.12): System / Model — dokładna wartość (szukajka „disting” łapie też DISTING PLUS)
+  const [systemFilter, setSystemFilter] = useState('')
+  const [modelFilter, setModelFilter] = useState('')
   // audyt UX etap 5: szybkie filtry nad listą (Pilne, Problem z hali, Wstrzymane, Po terminie, Zbliża się)
   const [szybkie, setSzybkie] = useState<SzybkiFiltr[]>([])
   const [isFilterPending, startFilterTransition] = useTransition()
@@ -1132,6 +1139,8 @@ function App() {
     setShowCancelledOrders(false)
     setSourceFilter('all')
     setWykonawcaFilter([])
+    setSystemFilter('')
+    setModelFilter('')
     setActiveSubTab('Zamówienia')
     setGlobalSearchOpen(false)
   }
@@ -1331,6 +1340,8 @@ function App() {
       setSzybkie([])
       setDateFilter(DATE_FILTER_ALL)
       setBastionTitanOnly(false)
+      setSystemFilter('')
+      setModelFilter('')
     }
   }, [setActiveTab, setActiveSubTab, setSearchTerm, setShowCancelledOrders, setHideCompletedOrders, setSelectedProductionDay, setSourceFilter, setWykonawcaFilter, setDateFilter])
   // 11.12 (U93/U29): wynik szukania dla kategorii z kartą otwiera kartę NA MIEJSCU — bez zmiany zakładki
@@ -1920,6 +1931,7 @@ function App() {
     // działać po cichu (wybrany w STA chował wszystko np. w Technicznych: 0/589)
     const useWykonawca = wykonawcaFilter.length > 0 && (activeTab === 'STA' || activeTab === 'Disting')
     const titanOnly = bastionTitanOnly && activeTab === 'Bastion'
+    const kolumny = pokazFiltrKolumn(activeTab)
     const intDoor = activeTab === 'DrzwiWewnetrzne'
     const summaryByOrder = new Map<number, ItemsSummary>()
     if (intDoor && (intDoorFilter.bezKomponentu || intDoorFilter.zawartosc !== 'all')) {
@@ -1941,9 +1953,27 @@ function App() {
         const wyk = (order.extra_fields as Record<string, unknown> | null)?.wykonawca as string | undefined
         if (!wyk || !wykonawcaFilter.includes(wyk)) return false
       }
+      if (kolumny && !(pasujeDoKolumny(order, 'system', systemFilter) && pasujeDoKolumny(order, 'model', modelFilter))) return false
       return true
     })
-  }, [categoryFilteredOrders, sourceFilter, wykonawcaFilter, activeTab, bastionTitanOnly, intDoorFilter, internalDoorItems])
+  }, [categoryFilteredOrders, sourceFilter, wykonawcaFilter, systemFilter, modelFilter, activeTab, bastionTitanOnly, intDoorFilter, internalDoorItems])
+  // #178: listy System / Model z bieżącej zakładki (po szukajce i dacie); model zawężony wybranym systemem
+  const systemOpcje = useMemo(
+    () => (pokazFiltrKolumn(activeTab) ? opcjeKolumny(categoryFilteredOrders, 'system', systemFilter) : []),
+    [activeTab, categoryFilteredOrders, systemFilter],
+  )
+  const modelOpcje = useMemo(
+    () =>
+      pokazFiltrKolumn(activeTab)
+        ? opcjeKolumny(categoryFilteredOrders.filter((o) => pasujeDoKolumny(o, 'system', systemFilter)), 'model', modelFilter)
+        : [],
+    [activeTab, categoryFilteredOrders, systemFilter, modelFilter],
+  )
+  // wartości są per kategoria — po zmianie zakładki filtr nie może chować listy po cichu
+  useEffect(() => {
+    setSystemFilter('')
+    setModelFilter('')
+  }, [activeTab])
   // audyt UX etap 5: liczniki pigułek z listy PRZED szybkimi filtrami (widać, ile by zostało)
   const szybkieLiczniki = useMemo(() => policzSzybkie(przedSzybkimi, leadTimeRules), [przedSzybkimi, leadTimeRules])
   const filteredOrders = useMemo(
@@ -2394,8 +2424,10 @@ function App() {
       pokazAnulowane: showCancelledOrders,
       wykonawca: wykonawcaFilter,
       szybkie,
+      system: systemFilter,
+      model: modelFilter,
     }),
-    [searchTerm, selectedProductionDay, dateFilter, hideCompletedOrders, showCancelledOrders, wykonawcaFilter, szybkie],
+    [searchTerm, selectedProductionDay, dateFilter, hideCompletedOrders, showCancelledOrders, wykonawcaFilter, szybkie, systemFilter, modelFilter],
   )
   const saFiltry =
     stanFiltrow.szukaj !== '' ||
@@ -2404,6 +2436,8 @@ function App() {
     !hideCompletedOrders ||
     showCancelledOrders ||
     wykonawcaFilter.length > 0 ||
+    systemFilter !== '' ||
+    modelFilter !== '' ||
     szybkie.length > 0
   const aktywnyWidokId = widoki.find((w) => takieSameFiltry(w.filtry, stanFiltrow))?.id ?? null
   const zastosujWidok = (w: ZapisanyWidok) => {
@@ -2416,6 +2450,8 @@ function App() {
       setHideCompletedOrders(f.ukryjWydane)
       setShowCancelledOrders(f.pokazAnulowane)
       setWykonawcaFilter(f.wykonawca)
+      setSystemFilter(f.system ?? '')
+      setModelFilter(f.model ?? '')
       setSzybkie(f.szybkie)
     })
   }
@@ -2444,6 +2480,8 @@ function App() {
       setDateFilter(DATE_FILTER_ALL)
       setSourceFilter('all')
       setWykonawcaFilter([])
+      setSystemFilter('')
+      setModelFilter('')
       setBastionTitanOnly(false)
       setSzybkie([])
       setShowCancelledOrders(false)
@@ -4675,6 +4713,12 @@ function App() {
               onShowCancelledChange={(v) => startFilterTransition(() => setShowCancelledOrders(v))}
               onSourceFilterChange={(v) => startFilterTransition(() => setSourceFilter(v))}
               onWykonawcaFilterChange={(v) => startFilterTransition(() => setWykonawcaFilter(v))}
+              systemFilter={systemFilter}
+              modelFilter={modelFilter}
+              systemOptions={systemOpcje}
+              modelOptions={modelOpcje}
+              onSystemFilterChange={(v) => startFilterTransition(() => { setSystemFilter(v); setModelFilter('') })}
+              onModelFilterChange={(v) => startFilterTransition(() => setModelFilter(v))}
             />
             {activeSubTab !== 'Reklamacje' && (
               <SzybkieFiltryPasek
@@ -4747,6 +4791,8 @@ function App() {
                           isDateFilterActive(dateFilter) ? 'data zamówienia' : '',
                           pokazFiltrZrodla(activeTab) && sourceFilter !== 'all' ? `źródło ${sourceFilter === 'bot' ? 'bot' : 'ręczne'}` : '',
                           (activeTab === 'STA' || activeTab === 'Disting') && wykonawcaFilter.length ? 'wykonawca' : '',
+                          pokazFiltrKolumn(activeTab) && systemFilter ? `system ${systemFilter}` : '',
+                          pokazFiltrKolumn(activeTab) && modelFilter ? `model ${modelFilter}` : '',
                           activeTab === 'Bastion' && bastionTitanOnly ? 'tylko TITAN' : '',
                           ...szybkie.map((f) => SZYBKIE_FILTRY.find((x) => x.id === f)?.label.toLowerCase() ?? f),
                           // 11.12 (U9): te dwa też zmieniają listę — wcześniej „Wyczyść filtry” ich nie ruszał

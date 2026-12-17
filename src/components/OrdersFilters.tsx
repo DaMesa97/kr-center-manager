@@ -30,6 +30,13 @@ type OrdersFiltersProps = {
   onShowCancelledChange: (v: boolean) => void
   onSourceFilterChange: (v: 'all' | 'manual' | 'bot') => void
   onWykonawcaFilterChange: (vals: string[]) => void
+  /** #178: dokładny system / model; listy puste = pola ukryte */
+  systemFilter?: string
+  modelFilter?: string
+  systemOptions?: string[]
+  modelOptions?: string[]
+  onSystemFilterChange?: (v: string) => void
+  onModelFilterChange?: (v: string) => void
 }
 
 export default function OrdersFilters({
@@ -48,6 +55,12 @@ export default function OrdersFilters({
   onHideCompletedChange,
   onShowCancelledChange,
   onWykonawcaFilterChange,
+  systemFilter = '',
+  modelFilter = '',
+  systemOptions = [],
+  modelOptions = [],
+  onSystemFilterChange,
+  onModelFilterChange,
 }: OrdersFiltersProps) {
 
   const toggleWykonawca = (val: string) => {
@@ -83,6 +96,34 @@ export default function OrdersFilters({
           ))}
           {/* testy 27.11 (runda 3): 52 otwarte zlecenia mają ten dzień, a nie dało się go wybrać */}
           <option>ODBIÓR OSOBISTY</option>
+        </select>
+      )}
+      {onSystemFilterChange && (systemOptions.length > 0 || systemFilter) && (
+        <select
+          className={`day-filter kolumna-filter${systemFilter ? ' kolumna-filter--active' : ''}`}
+          value={systemFilter}
+          title="System"
+          aria-label="System"
+          onChange={(e) => onSystemFilterChange(e.target.value)}
+        >
+          <option value="">Wszystkie systemy</option>
+          {systemOptions.map((v) => (
+            <option key={v} value={v}>{v}</option>
+          ))}
+        </select>
+      )}
+      {onModelFilterChange && (modelOptions.length > 0 || modelFilter) && (
+        <select
+          className={`day-filter kolumna-filter${modelFilter ? ' kolumna-filter--active' : ''}`}
+          value={modelFilter}
+          title="Model"
+          aria-label="Model"
+          onChange={(e) => onModelFilterChange(e.target.value)}
+        >
+          <option value="">Wszystkie modele</option>
+          {modelOptions.map((v) => (
+            <option key={v} value={v}>{v}</option>
+          ))}
         </select>
       )}
       <div className={`date-filter${isDateFilterActive(dateFilter) ? ' date-filter--active' : ''}`} title="Data zamówienia">

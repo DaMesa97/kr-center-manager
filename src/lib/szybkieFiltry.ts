@@ -79,6 +79,9 @@ export type StanFiltrow = {
   pokazAnulowane: boolean
   wykonawca: string[]
   szybkie: SzybkiFiltr[]
+  /** #178: dokładna wartość kolumny (pusto = wszystkie) */
+  system?: string
+  model?: string
 }
 
 export type ZapisanyWidok = { id: string; nazwa: string; filtry: StanFiltrow }
@@ -128,9 +131,37 @@ export function normalizujFiltry(f: Partial<StanFiltrow> | null | undefined): St
     pokazAnulowane: f?.pokazAnulowane === true,
     wykonawca: Array.isArray(f?.wykonawca) ? f.wykonawca.map(String) : [],
     szybkie: Array.isArray(f?.szybkie) ? f.szybkie.filter(czySzybkiFiltr) : [],
+    system: String(f?.system ?? ''),
+    model: String(f?.model ?? ''),
   }
 }
 
 export function takieSameFiltry(a: StanFiltrow, b: StanFiltrow): boolean {
   return JSON.stringify(normalizujFiltry(a)) === JSON.stringify(normalizujFiltry(b))
+}
+
+// ── Filtr po kolumnie (#178) ───────────────────────────────────────────
+// Szukajka łapie podciągi: „disting” trafia i w DISTING, i w DISTING PLUS,
+// „normal” w NORMAL, NORMAL PLUS i NORMAL PLUS RC2 — tu wybór dokładnej wartości.
+
+export type KolumnaFiltra = 'system' | 'model'
+
+const wartoscKolumny = (o: Pick<Order, KolumnaFiltra>, k: KolumnaFiltra): string => String(o[k] ?? '').trim()
+
+/** Wartości kolumny z listy (bez pustych, bez powtórzeń wielkości liter), alfabetycznie; wybrana zawsze na liście. */
+export function opcjeKolumny(orders: Pick<Order, KolumnaFiltra>[], k: KolumnaFiltra, wybrana = ''): string[] {
+  const m = new Map<string, string>()
+  for (const o of orders) {
+    const v = wartoscKolumny(o, k)
+    if (v && !m.has(v.toUpperCase())) m.set(v.toUpperCase(), v)
+  }
+  const w = wybrana.trim()
+  if (w && !m.has(w.toUpperCase())) m.set(w.toUpperCase(), w)
+  return [...m.values()].sort((a, b) => a.localeCompare(b, 'pl', { numeric: true }))
+}
+
+/** Dokładnie ta wartość (bez wielkości liter i spacji na brzegach); pusta = każde zlecenie. */
+export function pasujeDoKolumny(o: Pick<Order, KolumnaFiltra>, k: KolumnaFiltra, wybrana: string | undefined): boolean {
+  const w = String(wybrana ?? '').trim()
+  return !w || wartoscKolumny(o, k).toUpperCase() === w.toUpperCase()
 }

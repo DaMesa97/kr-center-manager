@@ -7,6 +7,8 @@ import {
   licznikiSzybkich,
   maWstrzymanyEtap,
   normalizujFiltry,
+  opcjeKolumny,
+  pasujeDoKolumny,
   takieSameFiltry,
   zapiszWidoki,
 } from '../lib/szybkieFiltry'
@@ -97,6 +99,31 @@ describe('Zapisane widoki', () => {
     expect(normalizujFiltry({ szybkie: ['pilne', 'zle' as never] }).szybkie).toEqual(['pilne'])
     expect(takieSameFiltry(normalizujFiltry({ szybkie: ['pilne'] }), normalizujFiltry({ szybkie: ['pilne'] }))).toBe(true)
     expect(takieSameFiltry(normalizujFiltry({ szybkie: ['pilne'] }), d)).toBe(false)
+  })
+})
+
+describe('Filtr System / Model (#178)', () => {
+  const lista = [
+    zl(1, { category: 'Disting', system: 'DISTING' }),
+    zl(2, { category: 'Disting', system: 'DISTING PLUS' }),
+    zl(3, { category: 'Disting', system: ' disting ' }),
+    zl(4, { category: 'Disting', system: '' }),
+  ]
+
+  it('DISTING nie łapie DISTING PLUS (szukajka łapała)', () => {
+    expect(lista.filter((o) => pasujeDoKolumny(o, 'system', 'DISTING')).map((o) => o.id)).toEqual([1, 3])
+    expect(lista.filter((o) => pasujeDoKolumny(o, 'system', 'DISTING PLUS')).map((o) => o.id)).toEqual([2])
+    expect(lista.filter((o) => pasujeDoKolumny(o, 'system', '')).length).toBe(4)
+  })
+
+  it('opcje bez pustych i powtórzeń, wybrana zostaje na liście', () => {
+    expect(opcjeKolumny(lista, 'system')).toEqual(['DISTING', 'DISTING PLUS'])
+    expect(opcjeKolumny(lista, 'system', 'NORMAL')).toEqual(['DISTING', 'DISTING PLUS', 'NORMAL'])
+  })
+
+  it('widok zapisany przed #178 = bez filtra kolumn', () => {
+    expect(normalizujFiltry({ szybkie: ['pilne'] })).toMatchObject({ system: '', model: '' })
+    expect(takieSameFiltry(normalizujFiltry({ system: 'DISTING' }), normalizujFiltry(null))).toBe(false)
   })
 })
 
