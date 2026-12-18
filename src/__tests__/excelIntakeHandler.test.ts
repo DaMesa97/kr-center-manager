@@ -428,34 +428,79 @@ describe('orders-excel-intake — handler HTTP', () => {
     expect(calls.inserted).toHaveLength(1)
   })
 
-  it('konflikt numeru arkusza + identyczny wiersz z Excela sprzed chwili → duplicate, bez nowego numeru (28.10: 958 → 7173)', async () => {
+  const MT73_TWIN = {
+    id: 15678, order_number: '958', company: 'MT 73 SYSTEM  Wodzisław Śląski', client_order_number: '228W', system: 'BASIC',
+    model: 'A-112-INOX', width: '80 NW', height: '197 Z OŚC WĘŻSZE O 10mm', wing_color: 'GRAFIT STARY', direction: 'PRAWE', quantity: 1,
+  }
+  const MT73_ROW = {
+    'Nazwa firmy': 'MT 73 SYSTEM  Wodzisław Śląski', System: 'BASIC', 'Numer zlecenia': '7170', 'Numer zamówienia': '228W',
+    Model: 'A-112-INOX', 'Szerokość': '80 NW', 'Wysokość': '197 Z OŚC WĘŻSZE O 10mm', 'Kolor skrzydła cał.': 'GRAFIT STARY', Kierunek: 'PRAWE', 'Ilość': '1',
+  }
+  const OTHER_ORDER_7170 = { data: [{ id: 1, model: 'LUX-401', width: '90', company: 'INNA FIRMA', client_order_number: 'Q/9' }], error: null }
+
+  it('ponowienie wysyłki: konflikt numeru + identyczny wiersz z TYM SAMYM numerem arkusza → duplicate, bez nowego numeru', async () => {
     const { supabase, calls } = makeFakeSupabase(
       [
-        // dedup: numer 7170 zajęty przez INNE zamówienie (LUX-401)
-        { data: [{ id: 1, model: 'LUX-401', width: '90', company: 'INNA FIRMA', client_order_number: 'Q/9' }], error: null },
-        {
-          // findExcelTwin: ten sam wiersz wszedł godzinę temu jako 958
-          data: [{
-            id: 15678, order_number: '958', company: 'MT 73 SYSTEM  Wodzisław Śląski', client_order_number: '228W',
-            model: 'A-112-INOX', width: '80 NW', height: '197 Z OŚC WĘŻSZE O 10mm', wing_color: 'GRAFIT STARY', direction: 'PRAWE', quantity: 1,
-          }],
-          error: null,
-        },
+        OTHER_ORDER_7170, // dedup: numer 7170 zajęty przez INNE zamówienie
+        // findExcelTwin: ten sam wiersz (arkusz 7170) wszedł przed chwilą jako 7173
+        { data: [{ ...MT73_TWIN, order_number: '7173', extra_fields: { sheet_number_conflict: '7170' } }], error: null },
       ],
       { ...VALID_KEY_RPCS, get_next_order_number: { data: '7173', error: null } },
     )
     __setSupabaseClient(supabase)
 
-    const row = {
-      'Nazwa firmy': 'MT 73 SYSTEM  Wodzisław Śląski', System: 'BASIC', 'Numer zlecenia': '7170', 'Numer zamówienia': '228W',
-      Model: 'A-112-INOX', 'Szerokość': '80 NW', 'Wysokość': '197 Z OŚC WĘŻSZE O 10mm', 'Kolor skrzydła cał.': 'GRAFIT STARY', Kierunek: 'PRAWE', 'Ilość': '1',
-    }
-    const res = await handler()(post([row]))
+    const res = await handler()(post([MT73_ROW]))
     const body = (await res.json()) as { summary: Record<string, number>; results: Array<Record<string, unknown>> }
     expect(body.summary).toMatchObject({ received: 1, created: 0, duplicates: 1 })
     expect(body.results[0]).toMatchObject({ status: 'duplicate' })
     expect(calls.inserted).toHaveLength(0)
     expect(calls.rpc.map(([n]) => n)).not.toContain('get_next_order_number')
+  })
+
+  it('identyczny wiersz pod INNYM numerem arkusza (28.10: 958 → 7170) → wchodzi z flagą do Weryfikacji, nie znika', async () => {
+    const base = { id: 21, order_number: '7173', category: 'STA', system: 'BASIC', extra_fields: {}, linked_order_id: null }
+    const { supabase, calls } = makeFakeSupabase(
+      [
+        OTHER_ORDER_7170,
+        { data: [MT73_TWIN], error: null }, // findExcelTwin: identyczny, ale z arkusza 958
+        { data: [], error: null }, // findBotTwin
+        { data: base, error: null }, // insert
+        { data: base, error: null },
+        { data: base, error: null },
+      ],
+      { ...VALID_KEY_RPCS, get_next_order_number: { data: '7173', error: null } },
+    )
+    __setSupabaseClient(supabase)
+
+    const res = await handler()(post([MT73_ROW]))
+    const body = (await res.json()) as { results: Array<{ status: string }> }
+    expect(body.results[0].status).toBe('created')
+    const ef = (calls.inserted[0][0] as Record<string, unknown>).extra_fields as Record<string, unknown>
+    expect(ef.needs_review).toBe(true)
+    expect(String((ef.warnings as string[])[0])).toContain('958')
+  })
+
+  it('IGOREX 18.12: ten sam model/wymiar/strona, inne naświetle → zwykłe nowe zlecenie (nie dubel)', async () => {
+    const base = { id: 21, order_number: '4770', category: 'STA', system: 'BASIC', extra_fields: {}, linked_order_id: null }
+    const { supabase, calls } = makeFakeSupabase(
+      [
+        OTHER_ORDER_7170,
+        { data: [{ ...MT73_TWIN, top_light: '1495×399', extra_fields: { sheet_number_conflict: '7169' } }], error: null },
+        { data: [], error: null }, // findBotTwin
+        { data: base, error: null },
+        { data: base, error: null },
+        { data: base, error: null },
+      ],
+      { ...VALID_KEY_RPCS, get_next_order_number: { data: '4770', error: null } },
+    )
+    __setSupabaseClient(supabase)
+
+    const res = await handler()(post([{ ...MT73_ROW, 'Szerokość naświetla': '1495', 'Wysokość naświetla': '389' }]))
+    const body = (await res.json()) as { results: Array<{ status: string }> }
+    expect(body.results[0].status).toBe('created')
+    const ef = (calls.inserted[0][0] as Record<string, unknown>).extra_fields as Record<string, unknown>
+    expect(ef.needs_review).toBeUndefined()
+    expect(ef.sheet_number_conflict).toBe('7170')
   })
 
   it('akceptuje też pojedynczy obiekt (nie tylko tablicę)', async () => {

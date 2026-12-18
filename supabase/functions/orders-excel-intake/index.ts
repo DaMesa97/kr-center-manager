@@ -409,29 +409,52 @@ const findBotTwin = async (
   return null
 }
 
-// Ten sam wiersz z arkusza wysłany drugi raz pod INNYM numerem (np. po
-// przesunięciu wierszy): identyczny produkt tej samej firmy (i ten sam numer
-// klienta, gdy porównywalny) z ostatnich godzin. 28.10: 958 → 7173.
+// Pełna treść wiersza (bez numeru, dat i metadanych). 18.12: porównanie samego
+// modelu/wymiaru/koloru/strony uznało IGOREX 2712 za dubel 2711, choć różniły się
+// naświetlem (1495×399 vs 1495×389) — zamówienie zginęło po cichu.
+const FULL_CONTENT_FIELDS = [
+  'system', 'model', 'width', 'height', 'wing_color', 'frame_color', 'threshold_color', 'direction', 'opening',
+  'glazing', 'decorative_panel', 'hardware', 'handle', 'electric_strike', 'peephole', 'oslonki', 'samozamykacz',
+  'wentylacja', 'top_light', 'top_light_glazing', 'side_panel', 'side_panel_glazing', 'side_panel_a', 'side_panel_b',
+  'side_panel_a_glazing', 'side_panel_b_glazing', 'extension', 'notes', 'client_order_number', 'intarsja',
+  'bastion_frame_type', 'bastion_frame_range', 'bastion_notes_2', 'bastion_side_panel_k', 'bastion_side_panel_p',
+  'bastion_top_panel',
+]
+const sameFullContent = (a: Record<string, unknown>, b: Record<string, unknown>): boolean => {
+  const n = (v: unknown) => String(v ?? '').trim().toUpperCase()
+  if ((Number(a.quantity) || 1) !== (Number(b.quantity) || 1)) return false
+  return FULL_CONTENT_FIELDS.every((f) => !(f in b) || n(a[f]) === n(b[f]))
+}
+
+// Ten sam wiersz z arkusza wysłany drugi raz (ponowienie Make po błędzie, gdy
+// pierwszy zapis dostał nowy numer): identyczna pełna treść tej samej firmy z
+// ostatnich godzin. sameRow = bliźniak wszedł z TYM SAMYM numerem arkusza
+// (sheet_number_conflict) — tylko wtedy wiersz pomijamy; identyczny wiersz pod
+// innym numerem arkusza może być drugą sztuką → wchodzi z flagą do Weryfikacji.
 const findExcelTwin = async (
   supabase: any,
   payload: Record<string, unknown>,
-): Promise<{ id: number; order_number: string } | null> => {
+  sheetNumber: string,
+): Promise<{ id: number; order_number: string; sameRow: boolean } | null> => {
   const company = String(payload.company ?? '').trim().toUpperCase()
   if (!company) return null
-  const clientNo = String(payload.client_order_number ?? '').trim().toUpperCase()
   const since = new Date(Date.now() - CONTENT_TWIN_WINDOW_MS).toISOString()
   const { data } = await supabase
     .from('orders')
-    .select(PRODUCT_COLUMNS)
+    .select('*')
     .eq('category', String(payload.category ?? ''))
     .eq('source', 'excel')
     .gte('created_at', since)
+  let found: { id: number; order_number: string; sameRow: boolean } | null = null
   for (const row of (data ?? []) as Array<Record<string, unknown>>) {
-    if (!companiesMatch(row.company, company) || !sameProduct(row, payload)) continue
-    if (isComparableClientNumber(clientNo) && String(row.client_order_number ?? '').trim().toUpperCase() !== clientNo) continue
-    return { id: Number(row.id), order_number: String(row.order_number ?? '') }
+    if (!companiesMatch(row.company, company) || !sameFullContent(row, payload)) continue
+    const ef = row.extra_fields && typeof row.extra_fields === 'object' ? (row.extra_fields as Record<string, unknown>) : {}
+    const sameRow = String(ef.sheet_number_conflict ?? '').trim() === sheetNumber
+    const twin = { id: Number(row.id), order_number: String(row.order_number ?? ''), sameRow }
+    if (sameRow) return twin
+    if (!found) found = twin
   }
-  return null
+  return found
 }
 
 // ---- Auto-parowanie DISTING PLUS (jedno zlecenie → para STA+Disting) ----
@@ -604,11 +627,11 @@ serve(async (req) => {
           // KONFLIKT NUMERU: zanim nadamy nowy numer — czy to nie ten sam wiersz
           // arkusza wysłany drugi raz pod innym numerem? (identyczny produkt tej
           // samej firmy z ostatnich godzin → duplikat, nie nowe zlecenie)
-          const excelTwin = await findExcelTwin(supabase, payload)
-          if (excelTwin) {
+          const excelTwin = await findExcelTwin(supabase, payload, orderNumber)
+          if (excelTwin?.sameRow) {
             results.push({
               index: i, status: 'duplicate', order_number: orderNumber, category,
-              reason: `identyczny wiersz już wszedł jako ${excelTwin.order_number} (id ${excelTwin.id})`,
+              reason: `ten sam wiersz arkusza już wszedł jako ${excelTwin.order_number} (id ${excelTwin.id})`,
             })
             continue
           }
@@ -620,7 +643,16 @@ serve(async (req) => {
           // tygodniowo). Taki wiersz wchodzi bez flagi; numer z arkusza zostaje w sheet_number_conflict (plakietka
           // „ark. N” przy zleceniu). Do Weryfikacji idzie tylko kolizja z tą samą firmą (możliwa poprawka / dubel).
           const tejSamejFirmy = companiesMatch(ex.company, payload.company)
-          payload.extra_fields = tejSamejFirmy
+          payload.extra_fields = excelTwin
+            ? {
+                ...((payload.extra_fields as Record<string, unknown>) ?? {}),
+                needs_review: true,
+                warnings: [
+                  `Identyczny wiersz tej samej firmy wszedł przed chwilą jako ${excelTwin.order_number} (inny numer arkusza) — sprawdź, czy to druga sztuka, czy dubel`,
+                ],
+                sheet_number_conflict: orderNumber,
+              }
+            : tejSamejFirmy
             ? {
                 ...((payload.extra_fields as Record<string, unknown>) ?? {}),
                 needs_review: true,
