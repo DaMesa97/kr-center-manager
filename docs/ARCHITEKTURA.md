@@ -137,8 +137,8 @@ ale baza mogła odjechać od pliku — przed edycją i tak porównaj z `pg_get_f
 | Kanał | Funkcja | Dedup | Numeracja |
 |---|---|---|---|
 | Formularz w aplikacji | `useOrders.handleSaveOrder` | — | max+1 w kategorii |
-| Konfigurator (BOT) | Edge `orders-intake` → RPC `create_bot_order` | po `recordId` (airtable_id) | max+1 w kategorii |
-| Excel | Edge `orders-excel-intake` (w Supabase pod nazwą **`dynamic-handler`**) | po (kategoria + numer zlecenia) z porównaniem treści; bliźniak z bota po numerze klienta (21 dni) albo — gdy numer nieporównywalny („-") — po treści (firma+model+szer+wys+kolor+strona+ilość, 6 h); przy konflikcie numeru arkusza identyczny wiersz z Excela z ostatnich 6 h = duplikat (4.11.2026) | numer z arkusza |
+| Konfigurator (BOT) | Edge `orders-intake` → RPC `create_bot_order` | po `recordId` (airtable_id); identyczny payload: < 2 min po poprzednim = kolejna sztuka (flaga), > 2 min = ponowna wysyłka → 409 (18.12.2026) | max+1 w kategorii |
+| Excel | Edge `orders-excel-intake` (w Supabase pod nazwą **`dynamic-handler`**) | po (kategoria + numer zlecenia) z porównaniem treści; bliźniak z bota po numerze klienta (21 dni) albo — gdy numer nieporównywalny („-") — po treści (firma+model+szer+wys+kolor+strona+ilość, 6 h); przy konflikcie numeru arkusza wiersz o identycznej PEŁNEJ treści z ostatnich 6 h: ten sam numer arkusza (sheet_number_conflict) = ponowienie → duplikat, inny numer arkusza → wchodzi z flagą do Weryfikacji (18.12.2026, zginął IGOREX 2712) | numer z arkusza |
 
 Wszystkie trzy kanały po utworzeniu zlecenia wołają `reserve_stock_for_order`
 (rezerwacja magazynowa — sekcja 6).
