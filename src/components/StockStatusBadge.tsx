@@ -19,6 +19,8 @@ const PART_LABELS: Record<string, string> = {
   naswietle: 'Naświetle',
   dostawka: 'Dostawka boczna A',
   dostawka_b: 'Dostawka boczna B',
+  dostawka_prog: 'Próg dostawki A',
+  dostawka_b_prog: 'Próg dostawki B',
   top_light_glass: 'Szyba naświetla',
   side_panel_a_glass: 'Szyba dostawki A',
   side_panel_b_glass: 'Szyba dostawki B',

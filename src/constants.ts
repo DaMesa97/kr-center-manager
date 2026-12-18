@@ -215,6 +215,9 @@ export const RECIPE_PARTS: { value: RecipePart; label: string }[] = [
   { value: 'dostawka', label: 'Dostawka boczna A' },
   // 18.12: dostawka B osobno (przedziały szerokości side_panel_b_w), magazyn MARKLOWICKA
   { value: 'dostawka_b', label: 'Dostawka boczna B' },
+  // 18.12: próg pod dostawkę (szerokość dostawki + kolor progu), magazyn MARKLOWICKA
+  { value: 'dostawka_prog', label: 'Próg dostawki A' },
+  { value: 'dostawka_b_prog', label: 'Próg dostawki B' },
   { value: 'naswietle', label: 'Naświetle górne' },
   // 18.12: okucia na komplet naświetla/dostawki (warunek „Naświetle lub dostawka”), magazyn MARKLOWICKA
   { value: 'naswietle_okucia', label: 'Naświetle/dostawka — okucia' },
