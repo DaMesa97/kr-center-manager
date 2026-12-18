@@ -22,9 +22,15 @@ const SECTIONS: Section[] = [
   {
     id: 'co-nowego',
     title: '✨ Co nowego',
-    keywords: 'partie bastion ość cnc skręcanie komplet etapów przeciąganie plan produkcji drag drop klawiatura tab ctrl enter disting plus noga sta brak receptury filtr system model przewijanie formularz zlecenia błędy erp optima rozwiązane poza systemem magazyn pobrania komponent do zaplanowania produkt licznik titan osobno statystyki zestaw nowości zmiany changelog wersja beta podpowiedź pilne na zapas szybciej para disting plus titan dzień wolny święto przerwa zaległe strzałki kolejność wstrzymana reklamacja stare zlecenia ukryto stare pokaż hala karta zlecenia kliknięcie plan produkcji kategoria zatwierdź tydzień kierownik działu podgląd plan dnia titan disting plus gotowe już odhaczony reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone zmień dzień produkcji hurtem kolumny biuro produkcja dane z na żywo wspólny okres audyt historia zmian kto zmienił szczegóły otwórz zlecenie statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
+    keywords: 'naświetle dostawka boczna b okucia liczba dostawek receptury zdjęcia partie bastion ość cnc skręcanie komplet etapów przeciąganie plan produkcji drag drop klawiatura tab ctrl enter disting plus noga sta brak receptury filtr system model przewijanie formularz zlecenia błędy erp optima rozwiązane poza systemem magazyn pobrania komponent do zaplanowania produkt licznik titan osobno statystyki zestaw nowości zmiany changelog wersja beta podpowiedź pilne na zapas szybciej para disting plus titan dzień wolny święto przerwa zaległe strzałki kolejność wstrzymana reklamacja stare zlecenia ukryto stare pokaż hala karta zlecenia kliknięcie plan produkcji kategoria zatwierdź tydzień kierownik działu podgląd plan dnia titan disting plus gotowe już odhaczony reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone zmień dzień produkcji hurtem kolumny biuro produkcja dane z na żywo wspólny okres audyt historia zmian kto zmienił szczegóły otwórz zlecenie statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
     body: (
       <>
+        <h4>Wersja 1.1.71: receptury naświetli i dostawek STA</h4>
+        <ul>
+          <li>Receptury: nowe części „Dostawka boczna B” i „Naświetle/dostawka — okucia” (dotychczasowa „Dostawka boczna” to dostawka A).</li>
+          <li>Receptury: nowe warunki „Ma naświetle”, „Liczba dostawek” i „Naświetle lub dostawka” — liczone z wymiarów zlecenia.</li>
+          <li>Zdjęcia zleceń otwierają się przez bezpieczne, czasowe linki.</li>
+        </ul>
         <h4>Wersja 1.1.70: mniejsze pola etapów partii Bastion</h4>
         <ul>
           <li>Bastion → Partie: pola etapów partii mają ten sam rozmiar co w tabelach zleceń (w 1.1.67 były powiększone).</li>
