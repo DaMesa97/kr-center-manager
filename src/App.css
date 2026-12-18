@@ -8688,15 +8688,12 @@ html.hl-off-priority:not(.hl-off-notes) .orders-table tbody tr.orders-table-row-
 .bastion-batches-table td { vertical-align: top; }
 .bastion-th-no { min-width: 110px; }
 .bastion-th-actions { width: 70px; }
-/* #180 (17.12): etapy partii odhacza się z hali — większe pola (jak kafle na stanowisku), wyższe wiersze */
 /* 1.1.68: tabela partii nie rozciąga się na cały ekran (DataTable ma min-width 100%) — szerokość treści, od lewej */
 .orders-table.dt-table.bastion-batches-table { width: max-content; min-width: max-content; max-width: 100%; }
 .bastion-batches-table th, .bastion-batches-table td { white-space: nowrap; }
-.bastion-batches-table th.col-stage { min-width: 58px; }
-.bastion-batches-table td.production-stage-td { padding: 8px 6px; }
-.bastion-batches-table .production-stage-cell { width: 48px; height: 44px; font-size: 14px; margin: 0 auto; }
-.bastion-batches-table .bastion-stage-date { font-size: 0.72rem; color: #64748b; margin-top: 3px; text-align: center; }
-.bastion-batches-table .bastion-batch-row > td { padding-top: 10px; padding-bottom: 10px; }
+/* 18.12: pola etapów partii jak w tabelach zleceń (48×44 z #180 było za duże) */
+.bastion-batches-table .production-stage-cell { margin: 0 auto; }
+.bastion-batches-table .bastion-stage-date { font-size: 0.7rem; color: #64748b; margin-top: 2px; text-align: center; }
 .bastion-batch-screw-lock { display: block; margin-top: 4px; font-size: 0.76rem; font-weight: 500; color: #b45309; max-width: 190px; white-space: normal; }
 .bastion-batch-stage-progress { display: block; font-size: 0.74rem; color: #64748b; margin-top: 2px; }
 .bastion-batch-row--closed td { background: #f6f7f9; color: var(--color-text-muted); }

@@ -25,6 +25,10 @@ const SECTIONS: Section[] = [
     keywords: 'partie bastion ość cnc skręcanie komplet etapów przeciąganie plan produkcji drag drop klawiatura tab ctrl enter disting plus noga sta brak receptury filtr system model przewijanie formularz zlecenia błędy erp optima rozwiązane poza systemem magazyn pobrania komponent do zaplanowania produkt licznik titan osobno statystyki zestaw nowości zmiany changelog wersja beta podpowiedź pilne na zapas szybciej para disting plus titan dzień wolny święto przerwa zaległe strzałki kolejność wstrzymana reklamacja stare zlecenia ukryto stare pokaż hala karta zlecenia kliknięcie plan produkcji kategoria zatwierdź tydzień kierownik działu podgląd plan dnia titan disting plus gotowe już odhaczony reklamacje stanowisko eksport csv druk offline przerwij cofanie korekta pz mm kor błąd wczytania spróbuj ponownie menu logistyka ekran startowy zlecenia wydane hala obsada problem z hali następne przyjąłem wstrzymaj odhacz szybkie filtry pokaż tylko widoki zapisz widok pilne po terminie akcje masowe zaznaczone zmień dzień produkcji hurtem kolumny biuro produkcja dane z na żywo wspólny okres audyt historia zmian kto zmienił szczegóły otwórz zlecenie statystyki cała firma okres dziś wczoraj tydzień miesiąc zakres przyjęte wydane średni czas realizacji',
     body: (
       <>
+        <h4>Wersja 1.1.70: mniejsze pola etapów partii Bastion</h4>
+        <ul>
+          <li>Bastion → Partie: pola etapów partii mają ten sam rozmiar co w tabelach zleceń (w 1.1.67 były powiększone).</li>
+        </ul>
         <h4>Wersja 1.1.69: ilość etykiet Bastion jak w arkuszu</h4>
         <ul>
           <li>Bastion: ilość etykiet liczy się sama dla każdego zlecenia — także z Excela i z konfiguratora — według reguły z arkusza: ilość × mnożnik ościeżnicy, kolekcja LACOBEL dodatkowo +1 na sztukę. Mnożniki są w Konfiguracja → Bastion → Ościeżnice/Zabudowy (kolumna „Etykiety”); lista ościeżnic uzupełniona o nazwy z arkusza.</li>
