@@ -6,6 +6,8 @@ import { humanizeAndLog } from '../../lib/friendlyError'
 import { CAT_COLORS } from './mobileKategorie'
 import { LIMIT_ZDJECIA_MS, czyLimitCzasu, komunikatWyjatku, zLimitemCzasu } from '../../lib/zLimitemCzasu'
 import { przygotujZdjecie } from '../../lib/zmniejszZdjecie'
+import { ORDER_PHOTOS_BUCKET, sciezkaZdjecia } from '../../lib/zdjeciaZlecen'
+import { useZdjeciaUrl, zapomnijUrlZdjecia } from '../../hooks/useZdjeciaUrl'
 
 type SearchResult = {
   id: number
@@ -22,7 +24,8 @@ type Photo = {
   storage_path: string
 }
 
-const BUCKET = 'order-photos'
+// #114 (17.12.2026): bucket prywatny — zdjęcia przez podpisane URL-e (useZdjeciaUrl), nie getPublicUrl
+const BUCKET = ORDER_PHOTOS_BUCKET
 
 
 type Props = {
@@ -40,6 +43,7 @@ export default function MobilePackingView({ userInitials, userId, kategorie = nu
   const [searching, setSearching] = useState(false)
   const [selected, setSelected] = useState<SearchResult | null>(null)
   const [photos, setPhotos] = useState<Photo[]>([])
+  const urlZdjecia = useZdjeciaUrl(photos)
   // runda 10 (tester telefonu): błąd odczytu zdjęć wyglądał jak „Brak zdjęć — dodaj pierwsze”
   const [photosError, setPhotosError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
@@ -163,13 +167,13 @@ export default function MobilePackingView({ userInitials, userId, kategorie = nu
             LIMIT_ZDJECIA_MS,
           )
           if (up.error) { failed++; continue }
-          const { data: urlData } = supabase.storage.from(BUCKET).getPublicUrl(path)
           const ins = await zLimitemCzasu(supabase
             .from('order_photos')
             .insert({
               order_id: selected.id,
               storage_path: path,
-              public_url: urlData.publicUrl,
+              // bucket prywatny: sama ścieżka zamiast publicznego URL-a (kolumna NOT NULL)
+              public_url: path,
               uploaded_by: userId || null,
               uploaded_by_initials: userInitials || null,
             })
@@ -239,7 +243,11 @@ export default function MobilePackingView({ userInitials, userId, kategorie = nu
       if (!deleted || deleted.length === 0) { flash('Zdjęcia może usuwać tylko kierownik'); return }
       if (mountedRef.current) setPhotos((prev) => prev.filter((p) => p.id !== photo.id))
       // wpis już skasowany — plik sprzątamy w tle (błąd / brak odpowiedzi nie blokuje ekranu)
-      void supabase.storage.from(BUCKET).remove([photo.storage_path])
+      const sciezka = sciezkaZdjecia(photo)
+      if (sciezka) {
+        zapomnijUrlZdjecia(sciezka)
+        void supabase.storage.from(BUCKET).remove([sciezka])
+      }
     } catch (e) {
       // D66: bez odpowiedzi — mogło się usunąć
       if (mountedRef.current) flash(komunikatWyjatku(e, 'Błąd usuwania'), true)
@@ -326,7 +334,7 @@ export default function MobilePackingView({ userInitials, userId, kategorie = nu
               <div className="mpack-photo-grid">
                 {photos.map((p) => (
                   <div key={p.id} className="mpack-photo">
-                    <img src={p.public_url} alt="Zdjęcie" loading="lazy" />
+                    {urlZdjecia(p) && <img src={urlZdjecia(p) ?? undefined} alt="Zdjęcie" loading="lazy" />}
                     <button type="button" className="mpack-photo-del" onClick={() => void deletePhoto(p)}>
                       <Trash2 size={15} />
                     </button>

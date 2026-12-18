@@ -4,6 +4,8 @@ import { Camera, Trash2, X } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import type { OrderPhoto, ToastVariant } from '../types'
 import { przygotujZdjecie } from '../lib/zmniejszZdjecie'
+import { ORDER_PHOTOS_BUCKET, sciezkaZdjecia } from '../lib/zdjeciaZlecen'
+import { useZdjeciaUrl, zapomnijUrlZdjecia } from '../hooks/useZdjeciaUrl'
 
 type Props = {
   orderId: number
@@ -12,12 +14,14 @@ type Props = {
   pushToast?: (msg: string, variant: ToastVariant) => void
 }
 
-const BUCKET = 'order-photos'
+// #114 (17.12.2026): bucket prywatny — zdjęcia przez podpisane URL-e (useZdjeciaUrl), nie getPublicUrl
+const BUCKET = ORDER_PHOTOS_BUCKET
 
 export default function OrderPhotos({ orderId, currentUserId, currentUserInitials, pushToast }: Props) {
   const [photos, setPhotos] = useState<OrderPhoto[]>([])
   const [uploading, setUploading] = useState(false)
-  const [lightbox, setLightbox] = useState<string | null>(null)
+  const [lightbox, setLightbox] = useState<OrderPhoto | null>(null)
+  const urlZdjecia = useZdjeciaUrl(photos)
   const inputRef = useRef<HTMLInputElement>(null)
 
   const fetchPhotos = useCallback(async () => {
@@ -59,15 +63,13 @@ export default function OrderPhotos({ orderId, currentUserId, currentUserInitial
           continue
         }
 
-        const { data: urlData } = supabase.storage.from(BUCKET).getPublicUrl(path)
-        const publicUrl = urlData.publicUrl
-
         const { data: inserted, error: insErr } = await supabase
           .from('order_photos')
           .insert({
             order_id: orderId,
             storage_path: path,
-            public_url: publicUrl,
+            // bucket prywatny: zamiast publicznego URL-a sama ścieżka (kolumna NOT NULL, wymagana przy przywracaniu z archiwum)
+            public_url: path,
             uploaded_by: currentUserId || null,
             uploaded_by_initials: currentUserInitials || null,
           })
@@ -108,7 +110,11 @@ export default function OrderPhotos({ orderId, currentUserId, currentUserInitial
       return
     }
     // Storage usuwamy best-effort — rekord w DB już skasowany
-    await supabase.storage.from(BUCKET).remove([photo.storage_path])
+    const sciezka = sciezkaZdjecia(photo)
+    if (sciezka) {
+      await supabase.storage.from(BUCKET).remove([sciezka])
+      zapomnijUrlZdjecia(sciezka)
+    }
     setPhotos((prev) => prev.filter((p) => p.id !== photo.id))
   }
 
@@ -139,12 +145,16 @@ export default function OrderPhotos({ orderId, currentUserId, currentUserInitial
         <div className="order-photos-grid">
           {photos.map((p) => (
             <div key={p.id} className="order-photo-thumb">
-              <img
-                src={p.public_url}
-                alt="Zdjęcie zamówienia"
-                onClick={() => setLightbox(p.public_url)}
-                loading="lazy"
-              />
+              {urlZdjecia(p) ? (
+                <img
+                  src={urlZdjecia(p) ?? undefined}
+                  alt="Zdjęcie zamówienia"
+                  onClick={() => setLightbox(p)}
+                  loading="lazy"
+                />
+              ) : (
+                <span className="order-photo-loading">…</span>
+              )}
               <button
                 type="button"
                 className="order-photo-delete"
@@ -161,12 +171,12 @@ export default function OrderPhotos({ orderId, currentUserId, currentUserInitial
         </div>
       )}
 
-      {lightbox && (
+      {lightbox && urlZdjecia(lightbox) && (
         <div className="order-photo-lightbox" onClick={() => setLightbox(null)}>
           <button type="button" className="order-photo-lightbox-close" onClick={() => setLightbox(null)}>
             <X size={20} />
           </button>
-          <img src={lightbox} alt="Podgląd" onClick={(e) => e.stopPropagation()} />
+          <img src={urlZdjecia(lightbox) ?? undefined} alt="Podgląd" onClick={(e) => e.stopPropagation()} />
         </div>
       )}
     </div>

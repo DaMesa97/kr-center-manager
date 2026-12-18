@@ -3,7 +3,7 @@ import { supabase } from '../supabaseClient'
 
 /**
  * Zrzuty ekranu do zgłoszeń (#125, Łukasz 12.11.2026): pliki w bucket
- * `feedback-attachments` (publiczny odczyt jak order-photos), lista w kolumnie
+ * `feedback-attachments` (publiczny odczyt; order-photos od 17.12 prywatny — #114), lista w kolumnie
  * `feedback.attachments` jako [{path, url, name, size}]. Obsługa: wybór pliku,
  * przeciągnięcie, Ctrl+V ze schowka (Wycinanie → Ctrl+V w polu treści).
  */
