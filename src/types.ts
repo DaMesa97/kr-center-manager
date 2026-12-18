@@ -1182,6 +1182,7 @@ export type RecipePart =
   | 'prog'
   | 'dostawka'
   | 'naswietle'
+  | 'naswietle_okucia'
   | 'other'
   | 'other2'
   | 'other3'

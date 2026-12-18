@@ -214,6 +214,8 @@ export const RECIPE_PARTS: { value: RecipePart; label: string }[] = [
   // Przypisania magazynów: migracja recipe_parts_dostawka_naswietle (w bazie).
   { value: 'dostawka', label: 'Dostawka boczna' },
   { value: 'naswietle', label: 'Naświetle górne' },
+  // 18.12: okucia na komplet naświetla/dostawki (warunek „Naświetle lub dostawka”), magazyn MARKLOWICKA
+  { value: 'naswietle_okucia', label: 'Naświetle/dostawka — okucia' },
   { value: 'other', label: 'Inne' },
   // 1.12 (Dawid #170): w „Inne” dwie receptury z tym samym zestawem kryteriów konkurują (schodzi jedna) — osobne części
   // schodzą niezależnie. Magazyn jak „Inne” (migracja okapnik_receptury_inne_2_5).
@@ -254,6 +256,10 @@ export const RECIPE_CRITERIA_FIELD_DEFS: Array<{
   { key: 'side_panel_b_h', label: 'Dostawka B — wysokość (mm, zakres od-do)' },
   { key: 'top_light_w', label: 'Naświetle — szerokość (mm, zakres od-do)' },
   { key: 'top_light_h', label: 'Naświetle — wysokość (mm, zakres od-do)' },
+  // 18.12: liczone z wymiarów zlecenia (recipes_matching → _naswietle_pola)
+  { key: 'ma_naswietle', label: 'Ma naświetle', options: ['TAK', 'NIE'] },
+  { key: 'liczba_dostawek', label: 'Liczba dostawek', options: ['0', '1', '2'] },
+  { key: 'naswietle_lub_dostawka', label: 'Naświetle lub dostawka', options: ['TAK', 'NIE'] },
   { key: 'decorative_panel', label: 'Panel dekoracyjny', dict: 'panel' },
   { key: 'hardware', label: 'Okucia', dict: 'okucia' },
   { key: 'handle', label: 'Pochwyt', dict: 'pochwyt' },
