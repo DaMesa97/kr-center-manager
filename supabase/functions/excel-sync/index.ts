@@ -96,6 +96,8 @@ const BASTION_RULES: StageRule[] = [
 // D25 (28.11): kategorie, w których data w kolumnie etapu = etap zrobiony tego dnia (ST / Bastion — decyzja właściciela);
 // w pozostałych data w kolumnie etapu zostaje „nietypowa” (raport, bez zapisu) jak dotąd
 const DATY_ETAPOW = new Set(["ST", "Techniczne", "ST_TITAN", "Bastion"]);
+const DISTING_REF = "NR. W ARKUSZU DISTING";
+
 const STAGE_RULES: Record<string, StageRule[]> = {
   STA: STA_RULES, STA_TITAN: STA_TITAN_RULES, Disting: DISTING_RULES, ST: ST_RULES, Techniczne: ST_RULES, ST_TITAN: ST_TITAN_RULES, Bastion: BASTION_RULES,
 };
@@ -254,6 +256,8 @@ Deno.serve(async (req) => {
 
     const allSheets = [...new Set(parts.flatMap((p) => Object.keys(p.sheets)))];
     const headers = [...new Set(["FIRMA", "DATA", "MODEL", "AIRTABLE ID", "NUMER ZAMÓWIENIA KLIENTA", ...parts.flatMap((p) => [p.nr, p.wyd, ...(p.done ? [p.done] : [])])])];
+    // 18.12: STA — „NR. W ARKUSZU DISTING” łączy wiersz STA z nogą STA pary DISTING PLUS (SQL: dopasowanie „nr w arkuszu Disting”)
+    if (fileKey === "STA") headers.push(DISTING_REF);
     const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Warsaw" });
 
     // etapy (24.11): tryb z ustawień + kolumny etapów rozpoznane po nagłówkach z pierwszego wiersza każdego arkusza
@@ -416,6 +420,7 @@ Deno.serve(async (req) => {
             airtable_id: x["AIRTABLE ID"] ? String(x["AIRTABLE ID"]).trim() || null : null,
             client_no: x["NUMER ZAMÓWIENIA KLIENTA"] != null ? String(x["NUMER ZAMÓWIENIA KLIENTA"]).trim() : "",
             szac,
+            ...(part.category === "STA" && x[DISTING_REF] != null && String(x[DISTING_REF]).trim() !== "" ? { disting_ref: String(x[DISTING_REF]).trim() } : {}),
           });
           n++;
         }
