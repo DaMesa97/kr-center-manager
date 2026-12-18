@@ -1181,6 +1181,7 @@ export type RecipePart =
   | 'intarsja'
   | 'prog'
   | 'dostawka'
+  | 'dostawka_b'
   | 'naswietle'
   | 'naswietle_okucia'
   | 'other'

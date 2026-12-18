@@ -212,7 +212,9 @@ export const RECIPE_PARTS: { value: RecipePart; label: string }[] = [
   // Dostawka boczna i naświetle górne — osobne części, żeby ich receptury
   // SUMOWAŁY SIĘ z ościeżnicą/szkleniem zamiast z nimi konkurować.
   // Przypisania magazynów: migracja recipe_parts_dostawka_naswietle (w bazie).
-  { value: 'dostawka', label: 'Dostawka boczna' },
+  { value: 'dostawka', label: 'Dostawka boczna A' },
+  // 18.12: dostawka B osobno (przedziały szerokości side_panel_b_w), magazyn MARKLOWICKA
+  { value: 'dostawka_b', label: 'Dostawka boczna B' },
   { value: 'naswietle', label: 'Naświetle górne' },
   // 18.12: okucia na komplet naświetla/dostawki (warunek „Naświetle lub dostawka”), magazyn MARKLOWICKA
   { value: 'naswietle_okucia', label: 'Naświetle/dostawka — okucia' },
